@@ -17,6 +17,8 @@ public partial class App : Application
     {
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
         {
+            SteamShortcutCleanup.RemoveLegacyAppIds(Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "phaket"));
             var keyStore = new DeviceKeyStore(SecretStoreFactory.Create(), CatalogSettings.DefaultSettingsPath);
             var identity = new DeviceIdentityServices(keyStore, new DeviceKeySigner(keyStore));
             DeviceIdentityServices.SetCurrent(identity);

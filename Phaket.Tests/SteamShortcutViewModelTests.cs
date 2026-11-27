@@ -124,6 +124,8 @@ public class SteamShortcutViewModelTests : IDisposable
         // SteamAppId differs from the shortcut id: the toggle must not trust the store id.
         Assert.Equal(945360, int.Parse(vm.Game.SteamAppId));
         Assert.NotEqual(945360, entry.GetInt32("appid"));
+        Assert.False(Directory.Exists(Path.Combine(root, "appdata", "steam-shortcuts")),
+            "the obsolete .appid sidecar must not be written");
     }
 
     [AvaloniaFact]

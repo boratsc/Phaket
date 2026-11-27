@@ -23,9 +23,11 @@ public partial class GameViewModel
     internal string? HelperArguments { get; set; }
     internal LaunchOutcome? LastLaunch { get; private set; }
 
-    // Where a managed launch points: the modded copy Phaket installed (registry.first is the
-    // newest), its saves stay beside it; otherwise the game folder the library detected.
-    internal string LaunchRoot => ManagedGameRoot() ?? Game.SelectedInstallation?.RootPath ?? "";
+    // Vanilla uses the detected store folder (and Steam's store id); a selected package uses its
+    // own prepared tree. The selector is per game page, so the choice lasts for this session.
+    internal string LaunchRoot => SelectedPackage is { IsVanilla: false } package
+        ? package.Root
+        : Game.SelectedInstallation?.RootPath ?? "";
 
     private string LaunchExe => Path.Combine(LaunchRoot, Game.Definition.MainExecutable ?? "");
 
@@ -75,23 +77,29 @@ public partial class GameViewModel
     // Steam's list carries ids only; the service's phaket-tagged listing is the source of truth
     // (it parses the same file the same way). Of those entries the page keeps the one it wrote
     // for this game — the exe Phaket computed for it — so the toggle never claims another entry.
-    private bool InSteam()
+    private bool InSteam() => ShortcutAppId() != 0;
+
+    // The phaket-tagged shortcuts.vdf entry is the only source of truth. The old
+    // steam-shortcuts/<slug>.appid sidecar could be stale and is never read.
+    private int ShortcutAppId()
     {
         try
         {
-            if (SteamTarget() is not { } target) return false;
+            if (SteamTarget() is not { } target) return 0;
             var path = SteamShortcutService.ShortcutsPath(Path.GetFullPath(target.Root), target.User);
             var ours = SteamService.ListPhaketShortcuts(target.Root, target.User).Select(result => result.AppId).ToHashSet();
-            if (ours.Count == 0) return false;
+            if (ours.Count == 0) return 0;
             var exe = CraftedEntry().GetString("Exe");
             return SteamShortcutsFile.Entries(SteamShortcutsFile.Parse(File.ReadAllBytes(path)))
-                .Any(entry => ours.Contains(entry.GetInt32("appid")) && entry.GetString("Exe") == exe);
+                .Where(entry => ours.Contains(entry.GetInt32("appid")) && entry.GetString("Exe") == exe)
+                .Select(entry => entry.GetInt32("appid"))
+                .FirstOrDefault();
         }
         catch (Exception e) when (e is PhaketException or FormatException or ArgumentException or IOException)
         {
             // Includes STEAM_SHORTCUTS_CORRUPT: nothing was written, the words are the service's.
             StatusMessage = e is PhaketException phaket ? phaket.LocalizedMessage(Loc.CurrentLanguage) : Loc["SteamShortcut.Failed"];
-            return false;
+            return 0;
         }
     }
 
@@ -99,32 +107,6 @@ public partial class GameViewModel
     // know which exe is ours; nothing is applied from it.
     private BinaryVdfNode CraftedEntry() =>
         SteamShortcutsFile.CreateEntry(Game.Title, LaunchExe, LaunchRoot, "");
-
-    // The shortcut this page wrote for this game: recorded next to the other app state.
-    private string SteamRecordPath => Path.Combine(appDataRoot, "steam-shortcuts", Game.Definition.Slug + ".appid");
-
-    private int RecordedAppId
-    {
-        get
-        {
-            try
-            {
-                return int.TryParse(File.Exists(SteamRecordPath) ? File.ReadAllText(SteamRecordPath).Trim() : "", out var appId)
-                    ? appId : 0;
-            }
-            catch (IOException) { return 0; }
-        }
-        set
-        {
-            try
-            {
-                if (value == 0) { if (File.Exists(SteamRecordPath)) File.Delete(SteamRecordPath); return; }
-                Directory.CreateDirectory(Path.GetDirectoryName(SteamRecordPath)!);
-                File.WriteAllText(SteamRecordPath, value.ToString(System.Globalization.CultureInfo.InvariantCulture));
-            }
-            catch (IOException e) { System.Diagnostics.Trace.WriteLine($"phaket: shortcut record failed: {e.Message}"); }
-        }
-    }
 
     // Called when the page opens and after every change: the toggle depends on it.
     public void RefreshSteamShortcut()
@@ -163,7 +145,6 @@ public partial class GameViewModel
                 ? await SteamService.RemoveShortcutAsync(target.Root, target.User, null, SteamShortcutsFile.Quote(LaunchExe), consent: true)
                 : await SteamService.AddShortcutAsync(target.Root, target.User,
                     new SteamShortcut(Game.Title, LaunchExe, LaunchRoot, "", CoverJpg(), null, null), consent: true);
-            if (result is not null) RecordedAppId = remove ? 0 : result.AppId;
             StatusMessage = result switch
             {
                 null => Loc["SteamShortcut.NotFound"],
@@ -206,41 +187,44 @@ public partial class GameViewModel
         }
     }
 
-    // "Graj": a Phaket shortcut means Steam starts the package (its own id); with no shortcut the
-    // game starts by Steam (the store id) or, for a package without Steam, from its folder. Saves
-    // kept beside the package only for a direct launch (PAK-146 B): Steam never carries our env.
+    // "Graj": vanilla goes through Steam; a selected package is always started directly from its
+    // prepared tree so Phaket can pass the isolated environment. A failed preparation stops here,
+    // never with a silent vanilla fallback.
     private async Task PlayDirectAsync()
     {
-        var root = LaunchRoot;
-        var managed = ManagedGameRoot();
+        if (IsPreparingPackage) return;
+        var package = SelectedPackage is { IsVanilla: false } choice ? choice : null;
         var parallelLaunch = new ParallelLaunchContext(Game.Definition, "steam", HostOs);
-        // Exists only when this page really wrote the shortcut; a stale record is a store id.
-        var shortcutAppId = HasSteamShortcut ? RecordedAppId : 0;
         try
         {
             IsBusy = true;
             IsSavesSharedNoticeVisible = false;
             StatusMessage = "";
-            // Only a direct launch of a package has saves to keep beside it: vanilla (no plan)
-            // keeps the user's own profile, exactly as before.
+            if (package is not null && !await EnsurePackageReadyAsync(package)) return;
+
+            var root = LaunchRoot;
             var plan = new PackageSavesIsolation.Result(SavesIsolationPlanner.Plan(HostOs,
                 Game.Definition.SavesIsolationFor(HostOs), null), null);
-            if (managed is not null)
+            if (package is not null)
             {
-                // The first launch of a package copies the existing saves beside it; saying so —
-                // only when there is really something to copy — beats a page that looks frozen.
-                plan = await Task.Run(() => SavesLaunchPreparation.Prepare(HostOs, Game.Definition, managed, ProfileRootFor(managed)));
+                // Reuse the PAK-146 B path: seed once, then pass the same redirect environment.
+                plan = await Task.Run(() => SavesLaunchPreparation.Prepare(HostOs, Game.Definition, root, ProfileRootFor(root)));
                 IsPreparingSaves = plan.Seed?.Status == PackageSavesSeed.SeedStatus.Seeded;
             }
+
             LaunchOutcome started;
-            if (shortcutAppId != 0 || managed is null)
-                // Through Steam: the shortcut runs the package, the store id the vanilla game.
-                // Either way Steam starts it, so the saves are the user's own (SavesShared).
-                started = Launch.LaunchShortcut(shortcutAppId != 0 ? shortcutAppId.ToString(System.Globalization.CultureInfo.InvariantCulture) : null,
-                    Game.SteamAppId, Game.ProfileName, parallelLaunch);
-            else
+            if (package is not null)
                 started = Launch.LaunchExecutable(LaunchExe, root, Game.SteamAppId, Game.ProfileName,
                     HelperArguments ?? null, plan.Isolation.Environment, plan.Isolation.SavesShared, parallelLaunch);
+            else
+            {
+                // Vanilla may use the user's Phaket shortcut, but its id always comes from the
+                // tagged shortcuts.vdf entry — never from the removed .appid sidecar.
+                var shortcutAppId = HasSteamShortcut ? ShortcutAppId() : 0;
+                started = Launch.LaunchShortcut(shortcutAppId != 0
+                    ? shortcutAppId.ToString(System.Globalization.CultureInfo.InvariantCulture)
+                    : null, Game.SteamAppId, Game.ProfileName, parallelLaunch);
+            }
             LastLaunch = started;
             if (!started.Started)
             {
@@ -251,7 +235,7 @@ public partial class GameViewModel
             }
             // Saves that cannot be kept beside the game are said once and the game still starts.
             IsSavesSharedNoticeVisible = started.SavesShared;
-            StatusMessage = Loc["Game.Launched"];
+            StatusMessage = package is null ? Loc["Game.Launched"] : Loc["Game.PackageLaunched"];
             OnPropertyChanged(nameof(CanStopGame));
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or PhaketException)
@@ -267,23 +251,9 @@ public partial class GameViewModel
     }
 
 
-    // The modded copy of this game Phaket installed (a deleted one is not used), and one path:
-    // the shortcut and the launch always point at the same folder.
-    internal string? ManagedGameRoot()
-    {
-        try
-        {
-            var slug = Game.Definition.Slug;
-            var installed = new InstallRegistry(Path.Combine(appDataRoot, "installs.json")).All()
-                .Where(entry => entry.GameSlug == slug && Directory.Exists(entry.GameRoot))
-                .FirstOrDefault();
-            return installed?.GameRoot;
-        }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
-        {
-            return null; // an unreadable registry is "no managed copy", never a crash on "play"
-        }
-    }
+    // Kept for the existing launch/shortcut callers: the selected package is the only managed
+    // root. Vanilla never inherits the first registry row by accident.
+    internal string? ManagedGameRoot() => SelectedPackage is { IsVanilla: false } package ? package.Root : null;
 
     // Vanilla saves live in this installation's own profile; only that folder is ever read.
     private string ProfileRootFor(string installationRoot) => Path.Combine(appDataRoot, "profiles", Game.Definition.Slug,

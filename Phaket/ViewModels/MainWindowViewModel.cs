@@ -51,6 +51,7 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable
     public DownloadsViewModel Downloads { get; }
 
     private readonly string appDataRoot;
+    private readonly PackageSessionState packageSession = new();
     private readonly IModpackApiClient modpackApi;
     private readonly ICommunitiesApiClient communitiesApi;
     private readonly PropertyChangedEventHandler localizationChanged;
@@ -243,7 +244,8 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable
     {
         currentGame = game;
         SelectedGame = game;
-        Game = new GameViewModel(game, () => Navigate("library"), OpenMods, OpenProfiles, OpenBackup, OpenCompatibility, OpenInstall, OpenBuilds, OpenShare, OpenGraph, OpenReport);
+        Game = new GameViewModel(game, () => Navigate("library"), OpenMods, OpenProfiles, OpenBackup, OpenCompatibility, OpenInstall, OpenBuilds, OpenShare, OpenGraph, OpenReport,
+            packageSession: packageSession);
         CurrentPage = Game;
         ActiveNav = "library";
         OnPropertyChanged(nameof(Game));

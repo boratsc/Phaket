@@ -91,6 +91,9 @@ public class GameLaunchIsolationTests : IDisposable
     // Its default suits the Steam-only tests, whose game never starts.
     private static void Play(GameViewModel vm, (string Executable, string Arguments) helper = default)
     {
+        // PAK-146 D: vanilla is the default. Tests of the managed path choose its package first.
+        if (vm.HasPackages && vm.SelectedPackage is not { IsVanilla: false })
+            vm.SelectedPackage = vm.PackageChoices.First(choice => !choice.IsVanilla);
         var task = vm.PlayCommand.ExecuteAsync(null);
         var deadline = DateTime.UtcNow.AddSeconds(20);
         while (!task.IsCompleted && DateTime.UtcNow < deadline) { Dispatcher.UIThread.RunJobs(); Thread.Sleep(5); }

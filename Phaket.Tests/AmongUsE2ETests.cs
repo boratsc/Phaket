@@ -387,6 +387,8 @@ public sealed class AmongUsE2ETests
             SteamRoots = [Path.Combine(fixture.Root, "steam")],
         };
         vm.RefreshSteamShortcut();
+        Assert.True(vm.HasPackages);
+        vm.SelectedPackage = vm.PackageChoices.First(choice => !choice.IsVanilla);
         Assert.Equal(fixture.GameRoot, vm.LaunchRoot);
         var steamCalls = SteamLaunchGuard.RequestedUris.Count;
         ProcessRecord? record = null;

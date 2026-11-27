@@ -112,14 +112,33 @@
                 <TextBlock Grid.Row="2" Classes="muted" Text="{Binding [Game.Path], Source={x:Static services:LocalizationService.Instance}}" />
                 <TextBlock Grid.Row="2" Grid.Column="1" Text="{Binding Game.RootPath}" TextWrapping="Wrap" />
               </Grid>
+              <StackPanel Spacing="8" IsVisible="{Binding HasPackages}">
+                <TextBlock Classes="muted" Text="{Binding [Game.PlayingVersion], Source={x:Static services:LocalizationService.Instance}}" />
+                <ComboBox x:Name="PackageSelector"
+                          ItemsSource="{Binding PackageChoices}"
+                          SelectedItem="{Binding SelectedPackage}"
+                          IsEnabled="{Binding !IsPreparingPackage}"
+                          Foreground="{DynamicResource InkBrush}"
+                          MinWidth="240" HorizontalAlignment="Left"
+                          AutomationProperties.AutomationId="PackageSelector"
+                          AutomationProperties.Name="{Binding [Game.SelectPackage], Source={x:Static services:LocalizationService.Instance}}">
+                  <ComboBox.ItemTemplate>
+                    <DataTemplate x:DataType="vm:GamePackageChoice">
+                      <TextBlock Text="{Binding Label}" />
+                    </DataTemplate>
+                  </ComboBox.ItemTemplate>
+                </ComboBox>
+              </StackPanel>
               <StackPanel Orientation="Horizontal" Spacing="9">
-                <Button Classes="primary" Command="{Binding PlayCommand}"
+                <Button Classes="primary" Command="{Binding PlayCommand}" IsEnabled="{Binding !IsPreparingPackage}"
                         AutomationProperties.Name="{Binding [Library.Play], Source={x:Static services:LocalizationService.Instance}}">
                   <StackPanel Orientation="Horizontal" Spacing="7">
                     <mi:MaterialIcon Kind="Play" Width="16" Height="16" />
                     <TextBlock Text="{Binding [Library.Play], Source={x:Static services:LocalizationService.Instance}}" />
                   </StackPanel>
                 </Button>
+                <Button Classes="secondary" Command="{Binding PreparePackageCommand}" IsVisible="{Binding CanPreparePackage}"
+                        Content="{Binding [Game.PreparePackage], Source={x:Static services:LocalizationService.Instance}}" />
                 <Button Classes="secondary" Command="{Binding StopGameCommand}" IsVisible="{Binding CanStopGame}"
                         AutomationProperties.Name="{Binding [Game.Stop], Source={x:Static services:LocalizationService.Instance}}">
                   <StackPanel Orientation="Horizontal" Spacing="7">
@@ -150,6 +169,17 @@
                   </Button.Flyout>
                 </Button>
               </StackPanel>
+            </StackPanel>
+          </Border>
+          <Border Classes="card" Background="{DynamicResource RaisedBrush}" IsVisible="{Binding IsPreparingPackage}">
+            <StackPanel Spacing="9">
+              <TextBlock FontWeight="SemiBold" Text="{Binding [Game.PreparingPackage], Source={x:Static services:LocalizationService.Instance}}"
+                         AutomationProperties.LiveSetting="Polite" />
+              <ProgressBar Minimum="0" Maximum="100" Value="{Binding PackageProgress}" Height="8"
+                           AutomationProperties.Name="{Binding [Game.PreparingPackage], Source={x:Static services:LocalizationService.Instance}}" />
+              <TextBlock Classes="muted" Text="{Binding PackageProgressText}" AutomationProperties.LiveSetting="Polite" />
+              <Button Classes="secondary" HorizontalAlignment="Left" Command="{Binding CancelPackagePreparationCommand}"
+                      Content="{Binding [Game.CancelPackagePreparation], Source={x:Static services:LocalizationService.Instance}}" />
             </StackPanel>
           </Border>
           <Border Classes="card" Background="{DynamicResource RaisedBrush}" IsVisible="{Binding PendingStop, Converter={x:Static ObjectConverters.IsNotNull}}">

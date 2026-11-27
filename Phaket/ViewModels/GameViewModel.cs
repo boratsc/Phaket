@@ -160,6 +160,7 @@ public partial class GameViewModel : ViewModelBase
     private readonly Action openGraph;
     private readonly Action openReport;
     private readonly string appDataRoot;
+    private readonly PackageSessionState? packageSession;
     private string? lastBackup;
 
     // Seams for PAK-145/146-B tests; the app leaves them at their defaults.
@@ -171,11 +172,12 @@ public partial class GameViewModel : ViewModelBase
         Action? openCompatibility = null, Action? openInstall = null, Action? openBuilds = null,
         Action? openShare = null, Action? openGraph = null, Action? openReport = null,
         // Test seam: the app data root the save copies live under.
-        string? appDataRoot = null)
+        string? appDataRoot = null, PackageSessionState? packageSession = null)
     {
         Game = game;
         this.appDataRoot = appDataRoot ?? Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "phaket");
+        this.packageSession = packageSession;
         this.back = back;
         this.openMods = openMods ?? (() => { });
         this.openProfiles = openProfiles ?? (() => { });
@@ -191,6 +193,8 @@ public partial class GameViewModel : ViewModelBase
         Game.ModCount = profile?.Mods.Count(m => m.Enabled) ?? 0;
         // PAK-141: the copies of this game's saves, right where the game's other actions are.
         SaveBackups = SaveBackupsViewModel.ForGame(this.appDataRoot, game.Definition.Slug);
+        // PAK-146 D: vanilla is the session default; packages appear only when the registry has one.
+        LoadPackages();
         // The Steam question and "play" depend on what is on disk, never on a guess.
         RefreshSteamShortcut();
     }

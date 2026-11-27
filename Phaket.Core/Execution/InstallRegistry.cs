@@ -16,7 +16,10 @@ public sealed record InstalledRecipe(
     // PAK-144 version pin: while pinned, the game build the mods were installed
     // against is compared with what Steam has now, and a mismatch is reported
     // instead of being silently updated over. Null = not pinned.
-    DateTimeOffset? PinnedAt = null, string? PinnedBuildId = null, string? PinnedManifestId = null)
+    DateTimeOffset? PinnedAt = null, string? PinnedBuildId = null, string? PinnedManifestId = null,
+    // PAK-146 D: optional package identity. Older in-place installs leave these null;
+    // a package can then be materialized on first launch from its immutable cache.
+    string? PackageId = null, string? PackageName = null, string? VanillaCacheDirectory = null)
 {
     [JsonIgnore] public bool IsPinned => PinnedAt is not null;
 }
