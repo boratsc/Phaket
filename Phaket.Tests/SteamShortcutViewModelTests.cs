@@ -17,10 +17,20 @@ namespace Phaket.Tests;
 // PAK-145/146-B: "add/remove the shortcut in Steam" never writes before the yes, the toggle
 // reflects the file, and "play" keeps the package's saves beside the game or says once that it
 // cannot. Every fixture lives in temp; the real Steam folder is never touched.
+//
+// PAK-147: two tests below assert Polish sentences without switching the shared language; an
+// earlier test leaving it on "en" made them fail. Every test here is an AvaloniaFact (the session
+// gives each one the UI thread), so this pins Polish for each body and puts the previous language
+// back in Dispose.
 public class SteamShortcutViewModelTests : IDisposable
 {
+    private readonly string previousLanguage = LocalizationService.Instance.CurrentLanguage;
+
     private readonly string root = Directory.CreateTempSubdirectory("phaket-steam-vm-").FullName;
     private const int AppId = -1742743473; // the fixture's real among-us shortcut id
+
+    // PAK-147: the constructor runs on the UI thread, like every body here.
+    public SteamShortcutViewModelTests() => LocalizationService.Instance.CurrentLanguage = "pl-PL";
 
     // A Steam root with one user, the same layout Steam keeps.
     private string SteamRoot()
@@ -216,6 +226,7 @@ public class SteamShortcutViewModelTests : IDisposable
 
     public void Dispose()
     {
+        LocalizationService.Instance.CurrentLanguage = previousLanguage;
         try { Directory.Delete(root, recursive: true); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
     }

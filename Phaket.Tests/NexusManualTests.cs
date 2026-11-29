@@ -24,7 +24,9 @@ public sealed class NexusManualTests
     public void Nexus_mod_url_is_validated(string url, bool expected) =>
         Assert.Equal(expected, NexusManualViewModel.IsValidNexusModUrl(url));
 
-    [Fact]
+    // PAK-147: PinSelection writes its validation sentence from the shared language, which is
+    // switched on the UI thread, so a test that pins a selection runs on it.
+    [AvaloniaFact]
     public void Archive_requires_existing_supported_file_extension()
     {
         string root = Path.Combine(Path.GetTempPath(), "phaket-nexus-" + Guid.NewGuid().ToString("N"));
@@ -43,7 +45,7 @@ public sealed class NexusManualTests
         finally { Directory.Delete(root, true); }
     }
 
-    [Fact]
+    [AvaloniaFact]
     public async Task Pin_returns_validated_manual_source_and_archive_path()
     {
         string root = Path.Combine(Path.GetTempPath(), "phaket-nexus-" + Guid.NewGuid().ToString("N"));

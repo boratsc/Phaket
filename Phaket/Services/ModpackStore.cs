@@ -55,20 +55,37 @@ public sealed class ModpackStore
     {
         Directory.CreateDirectory(appDataRoot);
         path = Path.Combine(appDataRoot, "modpacks.json");
-        if (!File.Exists(path)) return;
-        try
-        {
-            packs = JsonSerializer.Deserialize<List<ModpackDefinition>>(File.ReadAllText(path), JsonOptions) ?? [];
-            foreach (var pack in packs)
-            {
-                pack.Items ??= [];
-                Validate(pack);
-            }
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or ArgumentException)
+        try { packs = ReadFile(); }
+        catch (Exception ex) when (IsUnreadable(ex))
         {
             // Preserve unreadable user data; do not overwrite it with an empty catalog.
             IsReadOnly = true;
+        }
+    }
+
+    private static bool IsUnreadable(Exception ex) =>
+        ex is IOException or UnauthorizedAccessException or JsonException or ArgumentException;
+
+    private List<ModpackDefinition> ReadFile()
+    {
+        if (!File.Exists(path)) return [];
+        var read = JsonSerializer.Deserialize<List<ModpackDefinition>>(File.ReadAllText(path), JsonOptions) ?? [];
+        foreach (var pack in read)
+        {
+            pack.Items ??= [];
+            Validate(pack);
+        }
+        return read;
+    }
+
+    // Every write starts from the file as it is now: another store (another page, an earlier
+    // session) may have saved since this one was read, and its records must survive this write.
+    private List<ModpackDefinition> Current()
+    {
+        try { return ReadFile(); }
+        catch (Exception ex) when (IsUnreadable(ex))
+        {
+            throw new IOException("The local modpack catalog became unreadable and was left untouched.", ex);
         }
     }
 
@@ -86,7 +103,7 @@ public sealed class ModpackStore
         lock (gate)
         {
             if (IsReadOnly) throw new IOException("The local modpack catalog is unreadable and was left untouched.");
-            var next = packs.Select(Clone).ToList();
+            var next = Current();
             var index = next.FindIndex(p => string.Equals(p.Id, pack.Id, StringComparison.Ordinal));
             if (index < 0) next.Add(Clone(pack)); else next[index] = Clone(pack);
             Write(next);
@@ -99,7 +116,7 @@ public sealed class ModpackStore
         lock (gate)
         {
             if (IsReadOnly) throw new IOException("The local modpack catalog is unreadable and was left untouched.");
-            var next = packs.Where(p => !string.Equals(p.Id, id, StringComparison.Ordinal)).Select(Clone).ToList();
+            var next = Current().Where(p => !string.Equals(p.Id, id, StringComparison.Ordinal)).ToList();
             Write(next);
             packs = next;
         }

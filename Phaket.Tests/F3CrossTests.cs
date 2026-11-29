@@ -333,7 +333,7 @@ public class F3CrossTests
             Assert.Same(vm.RetryChatPollingCommand, button.Command);
             Assert.True(button.IsEnabled);
         }
-        finally { window.Close(); if (Directory.Exists(root)) Directory.Delete(root, true); }
+        finally { window.Close(); vm.Dispose(); if (Directory.Exists(root)) Directory.Delete(root, true); }
     }
 
     // Runs on the UI thread: switching the language raises PropertyChanged on views other tests left behind.

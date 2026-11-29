@@ -13,13 +13,38 @@ namespace Phaket.Services;
 public sealed record ModpackInstallPlan(string Target, IReadOnlyList<string> Steps,
     IReadOnlyList<InstallPreparation> Preparations, string? BlockReason = null, bool ReadyForExecution = false,
     ModpackSourceInstallPlan? SourcePlan = null, ModpackSourceInstallContext? SourceContext = null,
-    string? ProfileId = null, IReadOnlyList<string>? WarningCodes = null)
+    string? ProfileId = null, IReadOnlyList<string>? WarningCodes = null,
+    // PAK-146 D: the installation is replaced by a package tree prepared from the verified
+    // vanilla cache. These are the package id, its tree, the executor's ledger beside it
+    // (PackageStateRoot), the cache it came from and the version the installation was verified as.
+    string? PackageId = null, string? PackageGameRoot = null, string? VanillaCacheDirectory = null,
+    string? BaseVersion = null, string? PackageStateRoot = null,
+    // PAK-146: the exact base game the plan needs and whether the shared cache already has it.
+    // Without the cache the plan is a preview only (BaseFetchRequired): nothing is downloaded
+    // until the user accepts, and CanInstall stays false until the fetch is verified.
+    string? BaseStore = null, string? BaseManifestId = null, bool BaseFetchRequired = false,
+    string? BaseFetchBlockReason = null,
+    // PAK-146 review: the Steam depot id the manifest above belongs to. A pair is a pin; a build
+    // id is never one, and a store that pins by build id has no depot.
+    string? BaseDepotId = null)
 {
-    public bool CanInstall => BlockReason is null && (Preparations.Count > 0 || SourcePlan?.CanInstall == true || ReadyForExecution);
+    // Nothing is installed from a preview and nothing from an unverified base: the first consent
+    // only fetches, and the full plan that follows is a second question.
+    public bool CanInstall => BlockReason is null && !BaseFetchRequired
+        && (Preparations.Count > 0 || SourcePlan?.CanInstall == true || ReadyForExecution);
+    // The preview is runnable only as "fetch exactly this build": a pinned depot+manifest pair,
+    // or Epic's manifest file.
+    public bool CanFetch => BlockReason is null && BaseFetchRequired && BaseFetchBlockReason is null
+        && BaseDepotId is not null && BaseManifestId is not null;
     public IReadOnlyList<string> Warnings => WarningCodes ?? [];
 }
 
-public sealed record ModpackInstallResult(bool Success, string ProfileId, string? Error);
+// What accepting a plan did. One call never does both: Fetched means only the base went into the
+// shared cache and the full plan came back; Installed means the plan's writes were applied.
+public enum ModpackInstallStage { None, Fetched, Installed }
+
+public sealed record ModpackInstallResult(bool Success, string ProfileId, string? Error,
+    ModpackInstallStage Stage = ModpackInstallStage.None, ModpackInstallPlan? Plan = null);
 
 public interface IModpackInstallService
 {
@@ -29,6 +54,12 @@ public interface IModpackInstallService
 }
 
 // Adapts catalog entries to the existing Thunderstore and transactional Core installers.
+//
+// PAK-146 D: a normal install never writes into the user's game. The plan first proves the
+// installation is one exact cached vanilla build; the mods then go into a separate tree
+// prepared from that read-only cache (PackageMaterializer), and only a fully successful run
+// registers the package. Two packs on the same base get two trees, and vanilla and the cache
+// are never touched. Without a verified base the install is refused instead of guessed.
 public sealed class ModpackInstallService : IModpackInstallService
 {
     private readonly string appDataRoot;
@@ -39,8 +70,7 @@ public sealed class ModpackInstallService : IModpackInstallService
     private readonly SteamCredentialStore steamCredentials;
     private readonly Func<DepotPrompt, CancellationToken, Task<string>>? steamPrompt;
 
-    public ModpackInstallService() : this(Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "phaket")) { }
+    public ModpackInstallService() : this(DefaultAppDataRoot()) { }
 
     internal ModpackInstallService(string appDataRoot, ModpackSourceInstaller? sourceInstaller = null,
         ICatalogTransport? catalogTransport = null, IPackageTransport? packageTransport = null,
@@ -62,6 +92,59 @@ public sealed class ModpackInstallService : IModpackInstallService
     internal Func<ModCatalogClient, ProfileStore, SteamCredentialStore,
         Func<DepotPrompt, CancellationToken, Task<string>>, ModInstallService>? InstallServiceFactory;
 
+    // PAK-146 D: the shared vanilla cache. The game page materializes a package from this same
+    // root, so a prepared package tree and a launched one are the same tree. The default app data
+    // (no root was given) uses the user's cache; any other root — a test's temp app data — keeps
+    // its cache beside it and never reads the user's.
+    internal string CacheRoot => SamePath(appDataRoot, DefaultAppDataRoot())
+        ? VanillaCache.DefaultRoot
+        : Path.Combine(appDataRoot, "vanilla-cache");
+
+    // PAK-146: before the cache was unified, an ordinary install wrote its vanilla beside the app
+    // data (appDataRoot/vanilla-cache) while a package read the user's cache. That earlier entry
+    // is still a valid, verified base; it is READ where it is found and never copied or deleted,
+    // so nothing the user already fetched is lost and no migration runs behind their back.
+    internal string? LegacyCacheRoot => SamePath(appDataRoot, DefaultAppDataRoot())
+        ? Path.Combine(appDataRoot, "vanilla-cache")
+        : null;
+
+    // Entry directories to read for one game+store+version, canonical first. A new fetch always
+    // goes to CacheRoot; this list is lookup only.
+    internal IReadOnlyList<string> CacheDirectories(string game, string store, string version) =>
+        (LegacyCacheRoot is { } legacy && !SamePath(legacy, CacheRoot)
+            ? new[] { CacheEntryDirectory(CacheRoot, game, store, version), CacheEntryDirectory(legacy, game, store, version) }
+            : [CacheEntryDirectory(CacheRoot, game, store, version)]);
+
+    private static string DefaultAppDataRoot() => Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "phaket");
+
+    // Test seam: a fixture provisioned into the cache instead of DepotDownloader.
+    internal IBaseGameSource? BaseGameSourceOverride { get; set; }
+
+
+    // The package tree the game page materializes and launches from (same layout).
+    internal static string PackageRoot(string appDataRoot, string gameSlug, string packageId) =>
+        PathBoundary.Resolve(Path.Combine(appDataRoot, "state", "packages", gameSlug), SafePackageKey(packageId));
+
+    // PAK-146 D: the executor's ledger, backups and journals for one package. Kept outside the
+    // package tree: inside it they would become content of the copy the game page materializes.
+    internal static string PackageStateRoot(string appDataRoot, string gameSlug, string packageId) =>
+        PathBoundary.Resolve(Path.Combine(appDataRoot, "state", "packages", gameSlug),
+            SafePackageKey(packageId) + ".state");
+
+    private static string SafePackageKey(string value) =>
+        value.Length > 0 && char.IsAsciiLetterOrDigit(value[0])
+            && value.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_' or '.')
+            ? value
+            : Convert.ToHexStringLower(SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(value)))[..24];
+
+    // A folder name this app derives from a package id: what SafePackageKey answers for some id.
+    private static bool IsPackageKey(string value) => SamePath(SafePackageKey(value), value);
+
+    // PAK-146 D: the id a plan names its tree by. One per prepared package; a fixture pins it
+    // through this seam to reproduce an occupied target.
+    internal Func<string> NewPackageId { get; set; } = () => Guid.NewGuid().ToString("N");
+
     public async Task<ModpackInstallPlan> PrepareAsync(GameCatalogItem game, ModpackDefinition pack,
         CancellationToken cancellationToken = default)
     {
@@ -77,14 +160,74 @@ public sealed class ModpackInstallService : IModpackInstallService
         string packagesRoot = Path.Combine(appDataRoot, "packages", "modpacks", profileId);
         string stagingRoot = Path.Combine(appDataRoot, "staging", "modpacks", profileId);
         string installerProfileRoot = Path.Combine(profileBase, "sources");
-        string stateRoot = Path.Combine(appDataRoot, "state", pack.GameId,
-            Convert.ToHexStringLower(SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(Path.GetFullPath(selected.RootPath)))));
+        string vanillaRoot = Path.GetFullPath(selected.RootPath);
         var warnings = new List<string>();
         var preparations = new List<InstallPreparation>();
         ModpackSourceInstallPlan? sourcePlan = null;
         ModpackSourceInstallContext? sourceContext = null;
+        // PAK-146: everything the user decides on before the first write — what will run and what
+        // it needs from the base game. A preview carries these even when it cannot run yet.
+        var steps = new List<string> { "Catalog.PlanCheck", "Catalog.PlanDownload", "Catalog.PlanRestore", "Catalog.PlanPrepare" };
+        string packageId = "";
+        string packageRoot = "";
+        string packageState = "";
+        // Only a verified cached build becomes a package: the installation's own appmanifest facts
+        // name its version. The preview names that exact version and manifest even when the cache
+        // is still missing, so accepting it fetches one build, never "latest".
+        var installed = InstalledVersionFor(pack.GameId, selected);
+        if (installed is null) return Block("Catalog.InstallBaseUnverified");
+        // PAK-146 review: every plan this build answers runs into the disabled materialization
+        // (InstallAsync/ProvisionBaseAsync), so preparation refuses it here, before any directory
+        // (packages/staging/modpack-profiles) is created and before the pack's archives are
+        // downloaded. The base is looked up first (a read, as before): a cached one is refused.
+        // A missing one keeps the preview below, whose page gate answers "downloading is off" and
+        // writes nothing either: the absent-cache branch stays the single place a preview is built.
+        // shortcut: drop this gate together with InstallAsync's DisabledCode refusal below.
+        var cached = CacheEntry(pack.GameId, selected.Store, installed);
+        if (cached is not null)
+        {
+            // The failure key the page derives from this code is "Catalog.InstallPackageUnavailable".
+            // shortcut: drop this refusal with InstallAsync's DisabledCode one; the
+            // PackageMaterializer.Matches check in the kept (disabled) body below is what it replays.
+            if (!PackageMaterializer.Matches(vanillaRoot, cached.CacheDirectory, cancellationToken,
+                    game.Definition.WritableAreas, buildId: installed.BuildId,
+                    store: cached.Marker.Store, version: cached.Marker.Version, manifestId: cached.Marker.ManifestId))
+                return Block("Catalog.InstallBaseUnverified");
+            return new(vanillaRoot, [], [], BlockReason: PackageMaterializer.DisabledCode);
+        }
+        packageId = NewPackageId();
+        packageRoot = PackageRoot(appDataRoot, pack.GameId, packageId);
+        packageState = PackageStateRoot(appDataRoot, pack.GameId, packageId);
+        if (!PackageTargetFree(packageRoot, packageState)) return Block("Catalog.InstallTargetExists");
+        // No cache entry (the gate above answered every cached one): the install is a preview.
+        // Nothing is fetched and nothing is planned against a tree that does not exist; the host
+        // asks, then InstallAsync provisions this exact build and plans against the verified
+        // result. A store that cannot be fetched has a readable reason instead of a silent dead end.
+        return PreparePreview(game, pack, vanillaRoot, packageId, packageRoot, packageState,
+            selected, installed);
+#pragma warning disable CS0162, CS0168 // the full plan below is unreachable until materialization is re-enabled
+        string cacheDirectory;
+        string baseVersion;
+        FetchPin? fetchPin = null;
         try
         {
+            var facts = PackageFacts(game, selected, out var verified);
+            if (facts is null) return Block("Catalog.InstallBaseUnverified");
+            (cacheDirectory, baseVersion) = (verified!.CacheDirectory, facts.GameVersion!);
+            fetchPin = PinOf(selected, installed);
+            // The installation only proves the base; the read-only cache is where the plan is
+            // computed (the tree is identical), and the install writes its own package tree.
+            var installTarget = new InstallTarget(verified.CacheDirectory, selected.Store, false);
+            warnings.Add("PACKAGE_SEPARATE_TREE");
+            // PAK-146 D: only an exact cached build becomes a package. The installation must be
+            // the cached build, not merely report it: an in-place mod or an edited game file
+            // would otherwise be copied into the package as "vanilla". Checked before the mods
+            // are planned, so a user's own missing archive keeps its readable hint.
+            if (!PackageMaterializer.Matches(vanillaRoot, verified.CacheDirectory, cancellationToken,
+                    game.Definition.WritableAreas, buildId: installed.BuildId,
+                    store: verified.Marker.Store, version: verified.Marker.Version, manifestId: verified.Marker.ManifestId))
+                return Block("Catalog.InstallBaseUnverified");
+
             // SusModder compositions go through the same catalog pipeline as Thunderstore
             // (PAK-105): the server stores name/version only, so the mod is resolved from
             // the synced catalog by full name or, for SusModder, by its external id.
@@ -118,7 +261,7 @@ public sealed class ModpackInstallService : IModpackInstallService
                 if (findings.FirstOrDefault(item => item.Signal == ModCompatibilitySignal.Warn) is { } untested)
                     warnings.Add($"MOD_COMPATIBILITY_UNTESTED|{untested.FullName}|{untested.DllName}");
                 var install = new ModInstallService(appDataRoot, client, packageTransport ?? new HttpPackageTransport(),
-                    catalogTransport: catalogTransport);
+                    catalogTransport: catalogTransport, vanillaCacheRoot: CacheRoot);
                 for (int i = 0; i < catalogItems.Length; i++)
                 {
                     cancellationToken.ThrowIfCancellationRequested();
@@ -127,7 +270,7 @@ public sealed class ModpackInstallService : IModpackInstallService
                     if (found is null)
                         return Block(item.Source == "susmodder" ? "Catalog.InstallSusModderUnavailable" : "Catalog.InstallPlanFailed");
                     var preparation = await install.PrepareAsync(pack.GameId, found.FullName, item.Version,
-                        endpoint, new(selected.RootPath, selected.Store, false), ct: cancellationToken,
+                        endpoint, installTarget, ct: cancellationToken,
                         profileRootOverride: Path.Combine(profileBase, item.Source, i.ToString("D4", System.Globalization.CultureInfo.InvariantCulture)),
                         modId: found.Id);
                     if (preparation.Conflicts.Count > 0) return Block("Catalog.InstallVersionConflict");
@@ -158,14 +301,19 @@ public sealed class ModpackInstallService : IModpackInstallService
                     sourceItems.Add(await ToCoreItemAsync(item, github, cancellationToken));
                 }
             }
+
+            // PAK-146 D: the package id is minted before the GitHub/Nexus plan is made, so that plan
+            // and the run below use one package tree and one ledger (both names are already set).
             if (sourceItems.Count > 0)
             {
                 Directory.CreateDirectory(packagesRoot);
                 Directory.CreateDirectory(stagingRoot);
                 Directory.CreateDirectory(profileBase);
+                // The source plans are built for the package tree they will run in (both contexts
+                // name that tree), so nothing is rendered into the cache and no retargeting is needed.
                 sourceContext = new ModpackSourceInstallContext("install-" + profileId, profileId,
-                    Path.GetFullPath(selected.RootPath), installerProfileRoot, stagingRoot, packagesRoot, stateRoot,
-                    game.Definition, Facts(game, selected));
+                    packageRoot, installerProfileRoot, stagingRoot, packagesRoot, packageState,
+                    game.Definition, facts);
                 sourcePlan = await sourceInstaller.PrepareAsync(sourceItems, sourceContext, cancellationToken);
                 if (!sourcePlan.CanInstall) return Block("Catalog.InstallPlanEmpty");
                 warnings.AddRange(sourcePlan.Warnings);
@@ -178,19 +326,149 @@ public sealed class ModpackInstallService : IModpackInstallService
             return Block("Catalog.InstallPlanFailed");
         }
 
-        var steps = new List<string> { "Catalog.PlanCheck", "Catalog.PlanDownload", "Catalog.PlanRestore" };
-        if (preparations.Count > 0) steps.AddRange(preparations.SelectMany(p => p.Plans.SelectMany(plan => plan.Operations))
+        return new(vanillaRoot, Steps(steps, preparations, sourcePlan), preparations, ReadyForExecution: true,
+            SourcePlan: sourcePlan, SourceContext: sourceContext, ProfileId: profileId,
+            WarningCodes: warnings.Distinct(StringComparer.Ordinal).ToArray(),
+            PackageId: packageId, PackageGameRoot: packageRoot, VanillaCacheDirectory: cacheDirectory,
+            BaseVersion: baseVersion, PackageStateRoot: packageState,
+            BaseStore: selected.Store, BaseManifestId: fetchPin?.ManifestId,
+            BaseDepotId: fetchPin?.DepotId);
+#pragma warning restore CS0162, CS0168
+    }
+
+    // The plan's own write list, after the fixed reading/downloading steps.
+    private static List<string> Steps(List<string> steps, IReadOnlyList<InstallPreparation> preparations,
+        ModpackSourceInstallPlan? sourcePlan)
+    {
+        steps.AddRange(preparations.SelectMany(p => p.Plans.SelectMany(plan => plan.Operations))
             .Select(operation => operation.Kind + " · " + operation.TargetPath));
         if (sourcePlan is not null) steps.AddRange(sourcePlan.Items.SelectMany(item => item.Plan.Operations)
             .Select(operation => operation.Kind + " · " + operation.TargetPath));
-        return new(selected.RootPath, steps, preparations, ReadyForExecution: true, SourcePlan: sourcePlan,
-            SourceContext: sourceContext, ProfileId: profileId, WarningCodes: warnings.Distinct(StringComparer.Ordinal).ToArray());
+        return steps;
     }
 
+    // PAK-146: the plan a user sees before the cache exists. It names the exact build (version
+    // and depot manifest, from the installation's own appmanifest) and every mod the pack would
+    // install, and states that accepting fetches that one build. No tree is planned (there is no
+    // verified base to plan against) and nothing is written; the plan is not runnable until the
+    // fetch is verified (BaseFetchRequired), which happens in InstallAsync after the user accepts.
+    // The depot first: the mod list is only shown when this build can be fetched at all, so a
+    // preview never pretends there is something to accept.
+    private static ModpackInstallPlan PreparePreview(GameCatalogItem game, ModpackDefinition pack, string vanillaRoot,
+        string packageId, string packageRoot, string packageState, InstallationChoice selected,
+        InstalledVersion installed)
+    {
+        var pin = PinOf(selected, installed);
+        var fetchBlock = FetchBlockReason(selected, installed);
+        // A preview that cannot be fetched is a readable refusal, not a plan: it names no tree.
+        if (fetchBlock is not null)
+            return new(vanillaRoot, ["Catalog.PlanCheck"], [], BlockReason: "Catalog.InstallBaseUnverified",
+                BaseStore: selected.Store, BaseVersion: installed.Version, BaseFetchBlockReason: fetchBlock,
+                BaseFetchRequired: true);
+        var steps = new List<string>
+        {
+            "Catalog.PlanBaseFetch · " + string.Join(" · ",
+                new[] { selected.Store, installed.Version, pin?.DepotId, pin?.ManifestId }.Where(value => !string.IsNullOrEmpty(value))),
+        };
+        steps.AddRange(pack.Items.Where(item => item.Enabled)
+            .Select(item => "Catalog.PlanModSource · " + DescribeItem(item)));
+        // BlockReason stays null: the plan IS readable, it just is not runnable yet (CanInstall).
+        return new(vanillaRoot, steps, [], BlockReason: null, ReadyForExecution: false, ProfileId: null,
+            PackageId: packageId, PackageGameRoot: packageRoot, PackageStateRoot: packageState,
+            BaseStore: selected.Store, BaseVersion: installed.Version, BaseManifestId: pin?.ManifestId,
+            BaseDepotId: pin?.DepotId, BaseFetchRequired: true, BaseFetchBlockReason: null);
+    }
+
+    // The pair that pins one Steam build: the depot id and that depot's manifest id, both from
+    // the installation's own appmanifest. A build id is not a manifest (DepotDownloader would
+    // download the current build), so without a pair there is no pin.
+    private sealed record FetchPin(string DepotId, string ManifestId);
+
+    // PAK-146 review: a game may have several installed depots (content, language, DLC), and the
+    // game's own files are the content depot's. That depot is the one this installation names in
+    // the build registry, and the manifest must be exactly the one installed for it. Two
+    // candidates, an unregistered depot, an unpinned depot or a build id dressed up as a manifest
+    // are all "no pin": the fetch is refused instead of downloading another depot's build.
+    private static FetchPin? PinOf(InstallationChoice selected, InstalledVersion installed)
+    {
+        if (selected.Store != "steam" || installed.Depots is not { Count: > 0 } depots) return null;
+        var named = installed.DepotIds.Distinct(StringComparer.Ordinal).ToArray();
+        if (named.Length != 1) return null;
+        var depot = named[0];
+        if (!depots.TryGetValue(depot, out var manifest)) return null;
+        return PublishedManifest(depot, manifest, installed.BuildId) is { } pinned ? new FetchPin(depot, pinned) : null;
+    }
+
+    // A manifest id is a number the store published for that depot. The build id is a number
+    // too, and listing it in the registry's manifest ids does not make it one.
+    private static string? PublishedManifest(string depot, string manifest, string buildId) =>
+        !string.IsNullOrWhiteSpace(manifest) && manifest != buildId && depot != buildId
+        && manifest.All(char.IsAsciiDigit) && depot.All(char.IsAsciiDigit) ? manifest : null;
+
+    private static string DescribeItem(ModpackMod item) =>
+        string.Join(" · ", new[] { item.Source, item.Name, item.Version }.Where(value => !string.IsNullOrEmpty(value)));
+
+    // PAK-146: only the stores with an official fetch tool (DepotDownloader for Steam, legendary
+    // for Epic) can be fetched; any other store is refused in readable words instead of a silent
+    // dead end. The build is always pinned to one exact build: Steam by its depot+manifest pair,
+    // Epic by its manifest file. Never "latest", never a build id: a store that cannot name one
+    // exact build is refused.
+    private static string? FetchBlockReason(InstallationChoice selected, InstalledVersion installed) =>
+        selected.Store switch
+        {
+            "steam" when PinOf(selected, installed) is not null => null,
+            "epic" when !string.IsNullOrWhiteSpace(installed.ManifestIds.FirstOrDefault()) => null,
+            _ => "Catalog.InstallBaseUnverified",
+        };
+
+    // PAK-146 D: a package is only a package on the base it was verified against. The
+    // installation and the cache are only read here (the cache's recorded hash is the
+    // executor's trust anchor), so this check changes neither.
     public async Task<ModpackInstallResult> InstallAsync(GameCatalogItem game, ModpackDefinition pack,
         ModpackInstallPlan plan, IProgress<double>? progress = null, CancellationToken cancellationToken = default)
     {
+        // PAK-146 review: accepting a preview is the consent to FETCH the base only. This call
+        // returns the full plan made against the verified cache, and the user consents to that
+        // plan separately: one action never both downloads a build and writes a package.
+        if (plan.BaseFetchRequired)
+            return await ProvisionBaseAsync(game, pack, plan, cancellationToken);
+        // A plan this build can only carry out by preparing a package (the tree it names proves
+        // that) is answered with that reason even when its own mods blocked the prepare: the page
+        // uses the plan's reason to tell a refusal taken before any read (no block) from one that
+        // came after reading (its own words).
+        if (plan.PackageGameRoot is not null && plan.VanillaCacheDirectory is not null && !plan.CanInstall)
+            return new(false, plan.ProfileId ?? "", plan.BlockReason ?? PackageMaterializer.DisabledCode);
         if (!plan.CanInstall || plan.ProfileId is null) return new(false, "", plan.BlockReason ?? "Catalog.InstallPlanFailed");
+        if (plan.PackageGameRoot is null || plan.VanillaCacheDirectory is null || plan.PackageId is null
+            || plan.PackageStateRoot is null
+            || game.SelectedInstallation is not { } selected
+            || InstalledVersionFor(pack.GameId, selected) is not { } installed
+            || installed.Version != plan.BaseVersion
+            // The cache is the executor's trust anchor: it must still be this exact build's tree,
+            // or a materializer would copy a base the plan never verified. The entry must be one
+            // this installation names (canonical, or the earlier location it was read from), and
+            // its marker must still name this store/version and the pin the plan showed.
+            || !CacheDirectories(pack.GameId, selected.Store, installed.Version)
+                .Any(directory => SamePath(plan.VanillaCacheDirectory, directory))
+            || !BaseStillVerified(plan.VanillaCacheDirectory, selected, installed))
+            return new(false, plan.ProfileId, "Catalog.InstallBaseUnverified");
+        // PAK-146 fail-closed: no recipe of this plan may reach the executor with a game.provision
+        // that the verified entry does not already answer. Refused here, before the tree and any
+        // ledger exist, whatever the returned plan object says.
+        if (!ProvisionIsCached(plan.VanillaCacheDirectory, pack.GameId, plan.Preparations.SelectMany(preparation => preparation.Plans)
+                .Concat(plan.SourcePlan?.Items.Select(item => item.Plan) ?? [])))
+            return new(false, plan.ProfileId, "Catalog.InstallBaseFetchUnavailable");
+        // PAK-146 review: materializing the base into the package tree is temporarily disabled
+        // (PackageMaterializer, same decision). Refused here with its own code, after the read-only
+        // checks above and before the Steam prompt, the restore point, the profiles and the
+        // registry: this run creates no package tree, so it has nothing to delete afterwards
+        // either. The verified cache is still READ by the checks above; a plan rebuilt over some
+        // other cache directory gets the same answer (nothing is written). The code is the
+        // materializer's own, so the page says "preparing packages is off" and never blames the
+        // base download, which may well be cached already.
+        // shortcut: drop this refusal together with PackageMaterializer.MaterializeAsync's.
+        return new(false, plan.ProfileId, PackageMaterializer.DisabledCode);
+#pragma warning disable CS0162 // the run below is kept for the re-enable of materialization
         // PAK-105: a full package may provision its vanilla through DepotDownloader, which
         // asks for a Steam Guard code or a mobile confirmation. The dialog lives on the UI
         // thread, so the context is captured before the worker starts (as in the catalog
@@ -203,6 +481,34 @@ public sealed class ModpackInstallService : IModpackInstallService
         var profileId = plan.ProfileId;
         // The executor is synchronous and can wait on the user, so it must not run on the UI thread.
         return await Task.Run(() => InstallCoreAsync(game, pack, plan, profileId, prompt, mobile, progress, cancellationToken), cancellationToken);
+#pragma warning restore CS0162
+    }
+
+    // PAK-146 fail-closed: automatic base provisioning is temporarily disabled. The former path
+    // promoted a freshly fetched tree into the shared cache with VanillaCache.Promote, a recursive
+    // delete followed by a rename; under the cache lock and a staging directory it could be turned
+    // into a write outside the cache root through a swapped symlink (the lock, staging and cleanup
+    // path are not yet opened with no-follow directory handles). Until that boundary is implemented,
+    // any request to provision a base is refused before the lock, the staging directory, the
+    // provider and the Steam prompt: no file is created, read for writing, or deleted here.
+    // A verified cache present on disk is still usable through the ordinary PrepareAsync path.
+    // shortcut: provisioning off until no-follow/open-by-handle lands; re-enable behind it.
+    private Task<ModpackInstallResult> ProvisionBaseAsync(GameCatalogItem game, ModpackDefinition pack,
+        ModpackInstallPlan preview, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        // The preview must be *this* installation's one pinned build before the refusal names the
+        // right reason: a tampered or unverifiable plan is "unverified", everything else is the
+        // temporarily disabled provisioning (a pure check, still no lock, staging, provider or prompt).
+        var verified = preview.BaseFetchRequired && game.SelectedInstallation is { } selected
+            && preview.BaseStore == selected.Store
+            && InstalledVersionFor(pack.GameId, selected) is { } installed
+            && installed.Version == preview.BaseVersion
+            && PinOf(selected, installed) is { } pin
+            && pin.ManifestId == preview.BaseManifestId && pin.DepotId == preview.BaseDepotId;
+        return Task.FromResult(verified
+            ? new ModpackInstallResult(false, "", PackageMaterializer.DisabledCode, ModpackInstallStage.None)
+            : new ModpackInstallResult(false, "", "Catalog.InstallBaseUnverified", ModpackInstallStage.None));
     }
 
     private async Task<ModpackInstallResult> InstallCoreAsync(GameCatalogItem game, ModpackDefinition pack,
@@ -212,12 +518,48 @@ public sealed class ModpackInstallService : IModpackInstallService
         var profiles = new ProfileStore(appDataRoot);
         var profileData = profiles.For(pack.GameId);
         var previousProfile = profileData.ActiveProfileId;
-        string root = game.SelectedInstallation?.RootPath ?? plan.Target;
+        // The package tree is the whole installation: everything the plan executes goes there.
+        string root = plan.PackageGameRoot!;
+
+        // PAK-146 D: the executor's ledger, backups and journals are not game files, so they live
+        // outside the package tree; otherwise they would become content of the copy the game page
+        // materializes on launch, and re-materializing after an uninstall would wipe them.
+        string stateRoot = PackageStateRoot(appDataRoot, pack.GameId, plan.PackageId!);
+        // PAK-146 D: a plan only ever writes the tree it names, and never over one that already
+        // exists. The tree is re-derived from the package id, so a plan whose target was swapped
+        // (or whose state root is elsewhere) is refused here, before any mutation.
+        string expectedRoot, expectedState;
+        try
+        {
+            expectedRoot = PackageRoot(appDataRoot, pack.GameId, plan.PackageId!);
+            expectedState = PackageStateRoot(appDataRoot, pack.GameId, plan.PackageId!);
+        }
+        catch (PhaketException) { return new(false, profileId, "Catalog.InstallBaseUnverified"); }
+        // The executor runs inside the package tree; inside the read-only cache it would render
+        // the protected base, so the tree is materialized here, first, and nothing else runs there.
+        if (!SamePath(root, expectedRoot) || !SamePath(stateRoot, expectedState)
+            || !PackageTargetFree(expectedRoot, expectedState)
+            || !Directory.Exists(plan.VanillaCacheDirectory!)
+            || !CacheIntact(plan.VanillaCacheDirectory!)
+            || !ExecuteInThisTree(plan, root))
+            return new(false, profileId, "Catalog.InstallBaseUnverified");
         var registry = new InstallRegistry(Path.Combine(appDataRoot, "installs.json"));
         var registered = new List<(string RecipeId, string GameRoot, PlanExecutionContext Context)>();
+        // PAK-146 review: no rollback in this file deletes a directory. The ownership of a name
+        // cannot be proven by a path check, a marker, a GUID or a re-validation, so cleanup is off
+        // until a handle-based delete exists.
+        // The rules a pack only ever gains through a package: without them the recipe engine
+        // refuses writes into a modloader folder an in-place install created.
+        var definition = WithPackageWritableAreas(game.Definition);
         try
         {
             profiles.CreateBackup(pack.GameId, $"{pack.Name} · przed instalacją", "modpack-restore-point");
+            // The base tree first: only then does anything run against it. The tree is NOT created
+            // here: the materializer builds its own staging tree and publishes it, so a free target
+            // is expected and a directory this run made in advance would only be one more name a
+            // swapped link could turn into a foreign write.
+            progress?.Report(0);
+            await PackageMaterializer.MaterializeAsync(plan.VanillaCacheDirectory, root, null, cancellationToken);
             var profile = new GameProfile
             {
                 Id = profileId,
@@ -240,36 +582,58 @@ public sealed class ModpackInstallService : IModpackInstallService
                 var client = new ModCatalogClient(catalogTransport ?? new HttpCatalogTransport(http), db);
                 var service = InstallServiceFactory?.Invoke(client, profiles, steamCredentials, prompt)
                     ?? new ModInstallService(appDataRoot, client, packageTransport ?? new HttpPackageTransport(), profiles: profiles,
-                        steamCredentials: steamCredentials, steamPrompt: prompt, steamMobileConfirmation: mobile);
+                        steamCredentials: steamCredentials, steamPrompt: prompt, steamMobileConfirmation: mobile,
+                        baseGameSource: BaseGameSourceOverride, vanillaCacheRoot: CacheRoot);
                 foreach (var preparation in plan.Preparations)
                 {
                     cancellationToken.ThrowIfCancellationRequested();
-                    var result = await service.ExecuteAsync(preparation, true,
+                    // Planned against the verified cache (identical to the installation), executed
+                    // into the package tree: every operation target, its verification and its
+                    // ledger state move with the root (Retarget), so no run discovers a different
+                    // ledger than the plan was made for.
+                    var moved = Retarget(preparation, root, stateRoot);
+                    var result = await service.ExecuteAsync(moved, true,
                         new Progress<InstallProgress>(value => progress?.Report((completed + value.Fraction) / Math.Max(1, total))),
                         cancellationToken, profileId);
-                    if (!result.Success) throw new PhaketException(result.ErrorCode ?? "Catalog.InstallFailed");
+                    // PAK-146 D: an executor failure is rolled back by the executor; the run's own
+                    // state (journal, ledger, backups) goes with the unregistered entries, so a
+                    // failed run leaves no half-installed package. A tree this run never created
+                    // is not deleted: no materialization, nothing to remove.
+                    if (!result.Success)
+                    {
+                        RollbackRegistered(registered, profiles, pack.GameId, profileId, previousProfile, root);
+                        throw new PhaketException(result.ErrorCode ?? "Catalog.InstallFailed");
+                    }
                     foreach (var journal in result.Journals)
                     {
-                        var index = preparation.Plans.ToList().FindIndex(item => item.PlanId == journal.PlanId);
+                        var index = moved.Plans.ToList().FindIndex(item => item.PlanId == journal.PlanId);
                         if (index < 0) continue;
-                        var operationPlan = preparation.Plans[index];
+                        var operationPlan = moved.Plans[index];
                         var executionContext = new PlanExecutionContext(
-                            IsSandbox(preparation) ? Path.Combine(preparation.SandboxRoot, "game") : Path.GetFullPath(preparation.Target.GameRoot),
-                            preparation.PlanProfileRoots is { Count: > 0 } roots ? roots[index] : preparation.ProfileRoot,
-                            preparation.StagingRoot, preparation.PackageRoots[index], GameDefinitions.LoadAll().First(g => g.Slug == preparation.GameId),
-                            operationPlan.RecipeRef.Id, profileId, preparation.StateRoot) with
+                            IsSandbox(moved) ? Path.Combine(moved.SandboxRoot, "game") : Path.GetFullPath(moved.Target.GameRoot),
+                            moved.PlanProfileRoots is { Count: > 0 } roots ? roots[index] : moved.ProfileRoot,
+                            moved.StagingRoot, moved.PackageRoots[index], definition,
+                            operationPlan.RecipeRef.Id, profileId,
+                            IsSandbox(moved) ? moved.StateRoot : stateRoot) with
                         {
                             // PAK-100: journal rollback reads the vanilla from the same shared cache.
-                            VanillaCacheRoot = Path.Combine(appDataRoot, "vanilla-cache"),
+                            VanillaCacheRoot = CacheRoot,
                             // PAK-142: the plan carries the installation the baseline is keyed by.
                             InstallationId = operationPlan.InstallationRef,
+                            // PAK-146 review: the package provisions from the verified cache only.
+                            // A tree that vanished or changed after the plan is refused by the
+                            // executor itself, before the lock, the staging and any fetch.
+                            ProvisionPolicy = PlanExecutionContext.CacheOnlyProvision,
                         };
                         // PAK-144: modded installations are pinned to the build they were installed on;
                         // a throwaway sandbox install is never pinned (same rule as ModInstallService).
-                        registry.Add(Pinned(new InstalledRecipe(operationPlan.RecipeRef.Id, operationPlan.RecipeRef.Version,
-                            pack.GameId, preparation.Target.Store, executionContext.GameRoot, executionContext.ProfileRoot,
-                            executionContext.StagingRoot, preparation.StateRoot, IsSandbox(preparation) ? preparation.SandboxRoot : null,
-                            DateTimeOffset.UtcNow, preparation.ModFullName, preparation.Version), preparation));
+                        registry.Add(Packaged(Pinned(new InstalledRecipe(operationPlan.RecipeRef.Id, operationPlan.RecipeRef.Version,
+                            pack.GameId, moved.Target.Store, executionContext.GameRoot, executionContext.ProfileRoot,
+                            executionContext.StagingRoot,
+                            IsSandbox(moved) ? executionContext.StateRoot ?? moved.StateRoot : stateRoot,
+                            IsSandbox(moved) ? moved.SandboxRoot : null,
+                            DateTimeOffset.UtcNow, moved.ModFullName, moved.Version), moved),
+                            plan.PackageId, pack.Name, plan.VanillaCacheDirectory));
                         registered.Add((operationPlan.RecipeRef.Id, executionContext.GameRoot, executionContext));
                     }
                     completed++;
@@ -277,36 +641,47 @@ public sealed class ModpackInstallService : IModpackInstallService
             }
             if (plan.SourcePlan is not null && plan.SourceContext is { } context)
             {
+                // The source plan was made with this very tree as its game root, so its targets
+                // are used as planned; a plan pointed anywhere else is not executed.
+                if (!ExecuteInThisTree(plan, root) || !SamePath(context.GameRoot, root)
+                    || !SamePath(context.StateRoot, stateRoot))
+                    throw new PhaketException(ErrorCodes.PathOutOfBounds, ("path", plan.SourcePlan.Items[0].ExecutionContext.GameRoot));
                 var outcome = sourceInstaller.Execute(plan.SourcePlan, true,
                     new Progress<InstallProgress>(value => progress?.Report((completed + value.Fraction) / Math.Max(1, total))), cancellationToken);
-                if (!outcome.Success) throw new PhaketException(outcome.ErrorCode ?? "Catalog.InstallFailed");
+                if (!outcome.Success)
+                {
+                    RollbackRegistered(registered, profiles, pack.GameId, profileId, previousProfile, root);
+                    throw new PhaketException(outcome.ErrorCode ?? "Catalog.InstallFailed");
+                }
                 var current = new InstallRegistry(Path.Combine(appDataRoot, "installs.json"));
                 for (int i = 0; i < plan.SourcePlan.Items.Count; i++)
                 {
                     var item = plan.SourcePlan.Items[i];
-                    current.Add(new InstalledRecipe(item.Plan.RecipeRef.Id, item.Plan.RecipeRef.Version, pack.GameId,
-                        game.SelectedInstallation?.Store ?? "", context.GameRoot, item.ExecutionContext.ProfileRoot,
-                        item.ExecutionContext.StagingRoot, context.StateRoot, null, DateTimeOffset.UtcNow, item.Name, item.Version));
-                    registered.Add((item.Plan.RecipeRef.Id, context.GameRoot, item.ExecutionContext));
+                    var itemState = item.ExecutionContext.StateRoot ?? stateRoot;
+                    current.Add(Packaged(new InstalledRecipe(item.Plan.RecipeRef.Id, item.Plan.RecipeRef.Version, pack.GameId,
+                        game.SelectedInstallation?.Store ?? "", item.ExecutionContext.GameRoot, item.ExecutionContext.ProfileRoot,
+                        item.ExecutionContext.StagingRoot, itemState, null, DateTimeOffset.UtcNow, item.Name, item.Version),
+                        plan.PackageId, pack.Name, plan.VanillaCacheDirectory));
+                    registered.Add((item.Plan.RecipeRef.Id, item.ExecutionContext.GameRoot, item.ExecutionContext));
                     completed++;
                 }
             }
             progress?.Report(1);
-            return new(true, profileId, null);
+            return new(true, profileId, null, ModpackInstallStage.Installed);
         }
         catch (OperationCanceledException)
         {
-            RollbackRegistered(registered, root, profiles, pack.GameId, profileId, previousProfile);
+            RollbackRegistered(registered, profiles, pack.GameId, profileId, previousProfile, root);
             throw;
         }
         catch (PhaketException ex)
         {
-            RollbackRegistered(registered, root, profiles, pack.GameId, profileId, previousProfile);
+            RollbackRegistered(registered, profiles, pack.GameId, profileId, previousProfile, root);
             return new(false, profileId, MapCoreError(ex.Error.Code));
         }
         catch (Exception)
         {
-            RollbackRegistered(registered, root, profiles, pack.GameId, profileId, previousProfile);
+            RollbackRegistered(registered, profiles, pack.GameId, profileId, previousProfile, root);
             return new(false, profileId, "Catalog.InstallFailed");
         }
         finally
@@ -316,14 +691,24 @@ public sealed class ModpackInstallService : IModpackInstallService
         }
     }
 
+    // PAK-146 review: the rollback's own proof. Test sets it; production passes nothing.
+    internal Action<string, string>? BeforeRollbackUninstall { get; set; }
+
     private void RollbackRegistered(List<(string RecipeId, string GameRoot, PlanExecutionContext Context)> registered,
-        string gameRoot, ProfileStore profiles, string gameId, string profileId, string? previousProfile)
+        ProfileStore profiles, string gameId, string profileId, string? previousProfile, string packageRoot)
     {
         var registry = new InstallRegistry(Path.Combine(appDataRoot, "installs.json"));
         foreach (var entry in registered.AsEnumerable().Reverse())
         {
             try
             {
+                BeforeRollbackUninstall?.Invoke(entry.RecipeId, entry.GameRoot);
+                // PAK-146 review: a recipe is only executed once the package tree exists, so a
+                // registered entry means this run materialized its base into that tree. Without
+                // the tree nothing of this run can be in the game (the executor refuses a missing
+                // root before its lock), so no stale ledger is uninstalled over whatever is at
+                // that path now. Genuine installs keep the uninstall.
+                if (NothingExecuted(packageRoot)) continue;
                 new PlanExecutor(entry.Context).Uninstall(entry.RecipeId, DivergencePolicy.Skip);
                 registry.Remove(entry.RecipeId, entry.GameRoot);
             }
@@ -334,7 +719,38 @@ public sealed class ModpackInstallService : IModpackInstallService
         data.ActiveProfileId = previousProfile;
         try { profiles.Save(); }
         catch (Exception rollbackError) { System.Diagnostics.Trace.TraceError("Modpack profile rollback failed: {0}", rollbackError); }
+        // PAK-146 review: nothing here deletes a tree. Ownership of a name cannot be proven by a
+        // path check, a marker, a GUID or a re-validation, and a recursive delete follows a link
+        // swapped in after any of them - so with materialization disabled (the only state this
+        // build has) there is no tree of ours to remove either. A tree a failed run may have left
+        // is kept and named: the next prepare refuses an occupied name instead of adopting it.
+        // shortcut: no cleanup until a handle-based delete lands; then remove only the tree a
+        // materialization created, opened by handle, never by name.
     }
+
+    // The package tree is the only place the executor writes in a package, so a run that never
+    // built it writes nothing at all. Decided by the tree, not by which check answered first.
+    private static bool NothingExecuted(string packageRoot) => !TreeIsPlainDirectory(packageRoot);
+
+    // The rollback's proof seam: a test reaches RollbackRegistered without a materialized run.
+    internal void RollbackForTest(IReadOnlyList<(string RecipeId, string GameRoot, PlanExecutionContext Context)> registered,
+        ProfileStore profiles, string profileId) =>
+        RollbackRegistered([.. registered], profiles, registered[0].Context.GameRoot, profileId, null,
+            registered[0].GameRoot);
+
+    // True only for a real directory at this exact path: a link or a missing name is not the tree
+    // this run would have written, so a rollback never uninstalls "through" it.
+    private static bool TreeIsPlainDirectory(string path) =>
+        Directory.Exists(path) && new DirectoryInfo(path).LinkTarget is null;
+
+    // PAK-146 D: a package writes only into a root that does not exist yet. A directory, file or
+    // link at either target means something is already there, and it is left untouched.
+    internal static bool PackageTargetFree(string packageRoot, string stateRoot) =>
+        IsClear(packageRoot) && IsClear(stateRoot)
+        && !Directory.Exists(packageRoot + PackageMaterializer.PartialSuffix);
+
+    private static bool IsClear(string path) =>
+        !Directory.Exists(path) && !File.Exists(path) && new FileInfo(path).LinkTarget is null;
 
     // PAK-144: modded installations are pinned to the build they were installed on;
     // a throwaway sandbox install is never pinned.
@@ -348,6 +764,274 @@ public sealed class ModpackInstallService : IModpackInstallService
             PinnedBuildId = preparation.Manifest?.BuildId is { Length: > 0 } build ? build : null,
             PinnedManifestId = preparation.Manifest?.ManifestId is { Length: > 0 } manifest ? manifest : null,
         };
+
+    // PAK-146 D: the registry row that makes this a package on the game page.
+    private static InstalledRecipe Packaged(InstalledRecipe entry, string? packageId, string packageName, string cacheDirectory) =>
+        entry with { PackageId = packageId, PackageName = packageName, VanillaCacheDirectory = cacheDirectory };
+
+    // PAK-146 review: the depot id -> that depot's installed manifest, exactly as the
+    // appmanifest lists them. Nothing downstream picks one out of a list.
+    private sealed record InstalledVersion(string Version, string BuildId, string[] ManifestIds,
+        IReadOnlyDictionary<string, string>? Depots, IReadOnlyList<string> DepotIds);
+
+    // The version the installation is, from its own appmanifest only: the build id, then the
+    // depot manifests actually on disk. Nothing else names a version; no version is guessed.
+    private InstalledVersion? InstalledVersionFor(string gameId, InstallationChoice selected)
+    {
+        if (selected.Store != "steam") return null;
+        try
+        {
+            var directory = new DirectoryInfo(selected.RootPath);
+            if (directory.Parent?.Name != "common" || directory.Parent.Parent is not { } steamApps) return null;
+            var appId = GameDefinitions.LoadAll().FirstOrDefault(game => game.Slug == gameId)?.StoreIds?.GetValueOrDefault("steam");
+            if (string.IsNullOrEmpty(appId) || !appId.All(char.IsAsciiDigit)) return null;
+            var path = Path.Combine(steamApps.FullName, $"appmanifest_{appId}.acf");
+            if (!File.Exists(path)
+                || SteamAdapter.ParseAppManifest(path) is not { } manifest
+                || manifest.InstallDir != directory.Name
+                || string.IsNullOrWhiteSpace(manifest.BuildId))
+                return null;
+            // Every installed depot counts, unpinned ones included: one entry with no manifest is still
+            // a second depot, and it makes the pin fail closed instead of being skipped.
+            var depots = manifest.DepotManifests is { Count: > 0 } found
+                ? new Dictionary<string, string>(found, StringComparer.Ordinal) : null;
+            var manifests = depots is null ? [] : depots.Values.Distinct(StringComparer.Ordinal).ToArray();
+            var buildId = long.TryParse(manifest.BuildId, System.Globalization.NumberStyles.None,
+                System.Globalization.CultureInfo.InvariantCulture, out var build) ? build : (long?)null;
+            using var builds = new CatalogStore(Path.Combine(appDataRoot, "catalog.db"));
+            var known = builds.GetBuilds(gameId, selected.Store);
+            // The registry only labels the build; the label is the key the shared cache uses.
+            // Its depot list is the only thing that says which of several installed depots the
+            // game's own files are in, so an unlabelled installation has none.
+            var registered = GameBuildRegistry.VersionForBuildId(known, selected.Store, buildId) is { } labelled
+                ? GameBuildRegistry.ForLabel(known, selected.Store, labelled)
+                : null;
+            var version = GameBuildRegistry.VersionForBuildId(known, selected.Store, buildId)
+                ?? GameBuildRegistry.VersionForManifests(known, selected.Store, manifests);
+            return version is null ? null
+                : new(version, manifest.BuildId, manifests, depots, registered?.DepotIds ?? []);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or FormatException
+            or Microsoft.Data.Sqlite.SqliteException or PhaketException)
+        {
+            return null;
+        }
+    }
+
+    // The verified cache entry for the installation's exact build: a marker for this
+    // store/version and the recorded tree hash of the tree on disk.
+    // PAK-146 D: this path only READS the cache. A missing entry is not fetched here: preparation
+    // never starts a lock, a staging directory, a provider or a Steam prompt (a fetch needs the
+    // Steam dialog and the user's consent, and belongs to InstallAsync). A missing entry is
+    // reported as null, and the caller answers with a preview naming the exact build.
+    private VanillaCacheFacts? CacheEntry(string gameId, string store, InstalledVersion installed)
+    {
+        try
+        {
+            // The canonical entry first; an entry the user fetched before the cache was unified
+            // is read where it is, never moved. A read needs no lock: only a promotion writes.
+            foreach (var cacheDirectory in CacheDirectories(gameId, store, installed.Version))
+            {
+                // PAK-146 fail-closed: an existing entry is trusted only when its path is safe.
+                // A symlinked entry, or one resolving outside the cache root it claims to live in,
+                // would make a later materializer copy (and a package write) follow the link out of
+                // the cache. Such an entry is refused here, so the preview is a refusal and no write
+                // of ours ever reaches the foreign target.
+                if (!SafeCacheEntry(cacheDirectory, CacheRoot, LegacyCacheRoot, gameId, store, installed.Version))
+                    continue;
+                if (VanillaTree.Verify(cacheDirectory, store, installed.Version, installed.ManifestIds.FirstOrDefault()) is not { } hash)
+                    continue;
+                return VanillaCache.ReadMarker(cacheDirectory) is { } marker
+                    ? new VanillaCacheFacts(marker, hash, cacheDirectory)
+                    : null;
+            }
+            return null;
+        }
+        catch (Exception ex) when (ex is PhaketException or IOException or UnauthorizedAccessException or InvalidOperationException)
+        {
+            return null;
+        }
+    }
+
+    // PAK-146 fail-closed: the entry directory itself must not be a link, and the resolved path
+    // must still sit inside the cache root the directory was named under (canonical or legacy).
+    // No directory on the way to it is assumed safe: PathBoundary.Resolve walks every component.
+    private static bool SafeCacheEntry(string cacheDirectory, string cacheRoot, string? legacyRoot,
+        string gameId, string store, string version)
+    {
+        try
+        {
+            var full = Path.GetFullPath(cacheDirectory);
+            var info = new DirectoryInfo(full);
+            // The entry itself is never a link: a materializer would copy through it.
+            if (!info.Exists || info.LinkTarget is not null || (info.Attributes & FileAttributes.ReparsePoint) != 0)
+                return false;
+            foreach (var root in new[] { cacheRoot, legacyRoot })
+            {
+                if (root is null) continue;
+                string expected;
+                try { expected = CacheEntryDirectory(root, gameId, store, version); }
+                catch (PhaketException) { continue; }
+                if (!SamePath(expected, full)) continue;
+                // Both the entry and its final target must live inside the root and its final
+                // target: a link anywhere on the way cannot move the entry out of the cache.
+                var rootFull = Path.GetFullPath(root);
+                if (PathBoundary.IsWithin(rootFull, full)
+                    && PathBoundary.IsWithin(ResolveLinks(rootFull), ResolveLinks(full)))
+                    return true;
+            }
+            return false;
+        }
+        catch (Exception ex) when (ex is PhaketException or IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            return false;
+        }
+    }
+
+    // The final target of every existing component, or the input unchanged when no link is found.
+    private static string ResolveLinks(string path)
+    {
+        var full = Path.GetFullPath(path);
+        var root = Path.GetPathRoot(full) ?? "";
+        var current = root;
+        foreach (var segment in full[root.Length..].Split(Path.DirectorySeparatorChar, StringSplitOptions.RemoveEmptyEntries))
+        {
+            current = Path.Combine(current, segment);
+            try
+            {
+                var target = Directory.Exists(current) ? new DirectoryInfo(current).ResolveLinkTarget(true)?.FullName
+                    : File.Exists(current) ? new FileInfo(current).ResolveLinkTarget(true)?.FullName : null;
+                if (target is not null) current = target;
+            }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+        }
+        return current;
+    }
+
+    // Marker, hash and directory of the verified entry; the rules a package adds to the game's
+    // definition (a package tree may hold a modloader folder the base does not).
+    private sealed record VanillaCacheFacts(VanillaCacheMarker Marker, string Hash, string CacheDirectory);
+
+    // PAK-100: the shared cache entry for one version is where the executor's own provision
+    // promotes a fetched vanilla (VanillaCache.DirectoryFor), so both read the same tree.
+    internal static string CacheEntryDirectory(string cacheRoot, string game, string store, string version) =>
+        VanillaCache.DirectoryFor(cacheRoot, game, store, version);
+
+    // The preparation was planned with the verified cache as its game root (that tree exists
+    // before the package does) and executed in the package tree. The plan's targets are relative
+    // to that root and the definition's writable areas are game-relative, so only the root move.
+    // PAK-146 D: the move covers everything the executor reads against the plan — write targets,
+    // verification targets, the conflict paths it reports back to the host, the staging root and
+    // the ledger state — so no run finds a different ledger than the one it was planned for.
+    private static InstallPreparation Retarget(InstallPreparation preparation, string packageRoot, string stateRoot)
+    {
+        var sourceGame = Path.GetFullPath(preparation.Target.GameRoot).TrimEnd(Path.DirectorySeparatorChar);
+        // A plan may also write into its staging tree (a Thunderstore-style recipe extracts to
+        // staging, then copies each file into the game). The run's staging is the package
+        // state's own, so those paths move with it instead of being refused as out of bounds.
+        var sourceStaging = Path.GetFullPath(preparation.StagingRoot).TrimEnd(Path.DirectorySeparatorChar);
+        var targetStaging = Path.Combine(stateRoot, "staging");
+        string Move(string path)
+        {
+            var full = Path.GetFullPath(path);
+            // Only plans inside one of the plan's own roots are moved; nothing else ever
+            // reaches a package tree.
+            if (PathBoundary.IsWithin(sourceGame, full))
+                return Path.Combine(packageRoot, Path.GetRelativePath(sourceGame, full));
+            if (PathBoundary.IsWithin(sourceStaging, full))
+                return Path.Combine(targetStaging, Path.GetRelativePath(sourceStaging, full));
+            throw new PhaketException(ErrorCodes.PathOutOfBounds, ("path", path));
+        }
+        return preparation with
+        {
+            Target = preparation.Target with { GameRoot = packageRoot },
+            Plans = preparation.Plans.Select(plan => plan with
+            {
+                Operations = plan.Operations.Select(operation => operation with { TargetPath = Move(operation.TargetPath) }).ToArray(),
+                Verification = plan.Verification.Select(operation => operation with { TargetPath = Move(operation.TargetPath) }).ToArray(),
+                Conflicts = plan.Conflicts.Select(conflict => Path.IsPathRooted(conflict.Path)
+                    ? conflict with { Path = Move(conflict.Path) }
+                    : conflict).ToArray(),
+            }).ToArray(),
+            StagingRoot = targetStaging,
+            StateRoot = stateRoot,
+        };
+    }
+
+    // A cache path from the plan must still be the entry this installation names (no other
+    // build's tree, no directory swapped in after the plan was made).
+    private static bool SamePath(string left, string right) => string.Equals(
+        Path.GetFullPath(left).TrimEnd(Path.DirectorySeparatorChar), Path.GetFullPath(right).TrimEnd(Path.DirectorySeparatorChar),
+        OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal);
+
+    // The verified cache is the executor's trust anchor: its marker, recorded hash and tree must
+    // still agree. A tree changed after the plan must not be materialized as this build.
+    private static bool CacheIntact(string cacheDirectory) =>
+        VanillaTree.Inspect(cacheDirectory) is not null;
+
+    // The plan's trusted base, checked against its own marker and against the plan: the entry
+    // belongs to this store/version, its marker still names the pinned manifest the user saw, and
+    // the installation is still the cached build.
+    // PAK-146 review: that same marker is the executor's proof. a package's recipes may only carry
+    // a game.provision whose store+version+manifest this marker names; anything else would let the
+    // executor fetch (and promote over) a build no cache entry here ever verified.
+    private static bool BaseStillVerified(string cacheDirectory, InstallationChoice selected, InstalledVersion installed) =>
+        VanillaCache.ReadMarker(cacheDirectory) is { } marker
+        && marker.Store == selected.Store && marker.Version == installed.Version
+        && (PinOf(selected, installed) is not { } pin || marker.ManifestId == pin.ManifestId)
+        && VanillaTree.Verify(cacheDirectory, selected.Store, installed.Version, marker.ManifestId) is not null;
+
+    // PAK-146 fail-closed: a package is a COPY of the verified base, so every game.provision it
+    // would run is already cached: the execution copies that tree (PlanExecutor.CopyVanilla) under
+    // the entry's own marker, its hash and the cache root it must stay inside. A provision naming
+    // another store, version or manifest, missing one of the three, or sharing a key with another
+    // operation is refused before the lock, the staging directory and the provider — whatever the
+    // plan object says, because this reads the operations again. With auto-provisioning disabled
+    // (ProvisionBaseAsync) it is also the last net inside a run.
+    private bool ProvisionIsCached(string cacheDirectory, string gameId, IEnumerable<Phaket.Core.Domain.OperationPlan> plans)
+    {
+        var keys = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var operation in plans.SelectMany(plan => plan.Operations))
+        {
+            var key = operation.OpId + "\0" + operation.TargetPath;
+            if (!keys.Add(key)) return false;
+            if (operation.Kind != "game.provision") continue;
+            var parameters = operation.Parameters ?? new Dictionary<string, string>();
+            var store = parameters.GetValueOrDefault("store");
+            var version = parameters.GetValueOrDefault("version");
+            var manifest = parameters.GetValueOrDefault("manifestId");
+            if (string.IsNullOrEmpty(store) || string.IsNullOrEmpty(version) || string.IsNullOrEmpty(manifest)) return false;
+            var directory = VanillaCache.DirectoryFor(CacheRoot, gameId, store, version);
+            if (!SamePath(directory, cacheDirectory)) return false;
+            if (!HasCachedVanilla(directory, store, version, manifest)) return false;
+        }
+        return true;
+    }
+
+    // The executor's own reading of "this entry is the build": marker store+version+manifest and
+    // the recorded tree hash still equal to the tree on disk (PlanExecutor.HasCachedVanilla).
+    // Two independently compiled Phaket assemblies (the app and its tests) still write the same
+    // sidecar but type it locally, so a provision is only accepted when both say the same.
+    private static bool HasCachedVanilla(string cacheDir, string store, string version, string manifestId) =>
+        VanillaCache.ReadMarker(cacheDir) is { } marker
+        && marker.Store == store && marker.Version == version && marker.ManifestId == manifestId
+        && VanillaCache.ReadTreeHash(cacheDir) is { } recorded
+        && recorded == VanillaCache.ComputeTreeHash(cacheDir);
+
+    // A source plan names the tree its operations were computed for. The package tree is the
+    // plan's own, and a plan pointed anywhere else is refused instead of moved there. Catalog
+    // preparations are not part of this check: they are retargeted per preparation (Retarget,
+    // which refuses any target outside the plan root) and may legitimately coexist with a
+    // source plan in the same package.
+    private static bool ExecuteInThisTree(ModpackInstallPlan plan, string packageRoot) =>
+        plan.SourcePlan?.Items.FirstOrDefault()?.ExecutionContext.GameRoot is not { } gameRoot
+        || SamePath(gameRoot, packageRoot);
+
+    // BepInEx-style folders are where a mod of any source may write; the game's own files stay
+    // outside every writable area.
+    private static GameDefinition WithPackageWritableAreas(GameDefinition definition) =>
+        definition with { WritableAreas = [.. definition.WritableAreas, "BepInEx/**"] };
 
     private static async Task<ModpackSourceItem> ToCoreItemAsync(ModpackMod item, GitHubReleaseService github,
         CancellationToken cancellationToken)
@@ -378,16 +1062,28 @@ public sealed class ModpackInstallService : IModpackInstallService
         throw new PhaketException(ErrorCodes.ModSourceInvalid, ("source", item.Source), ("detail", "unsupported source"));
     }
 
-    private static PlanFacts Facts(GameCatalogItem game, InstallationChoice selected)
+    // The verified cache entry for this installation's build: the installation's own appmanifest
+    // names its version, and the entry is trusted only when its recorded hash is the tree on disk.
+    // Nothing is fetched here; a missing entry is reported, never downloaded interactively.
+    private PlanFacts? PackageFacts(GameCatalogItem game, InstallationChoice selected, out VanillaCacheFacts? cache)
     {
-        long? buildId = long.TryParse(selected.BuildId, System.Globalization.NumberStyles.None,
-            System.Globalization.CultureInfo.InvariantCulture, out var build) ? build : null;
-        var arch = Phaket.Core.Platforms.InstallationArchProbe.Probe(selected.RootPath, game.Definition)
-            ?? (selected.Store == "steam" && selected.BuildId is null ? game.Definition.DefaultArch : null);
-        return new PlanFacts(OperatingSystem.IsWindows() ? "windows" : "linux", selected.Store, null,
-            OperationCatalog.Capabilities, uri => Phaket.Core.Omrl.VirtualUri.TryParse(uri, out var scheme, out var path)
-                && scheme == "game" && File.Exists(Path.Combine(selected.RootPath, path)), Arch: arch, BuildId: buildId);
+        var installed = InstalledVersionFor(game.Definition.Slug, selected);
+        cache = installed is null ? null : CacheEntry(game.Definition.Slug, selected.Store, installed);
+        return cache is null ? null : Facts(game, selected, cache, InstalledVersionFor(game.Definition.Slug, selected)!.Version);
     }
+
+    // Facts describe the verified cache (it is what the plan is computed against): its own arch
+    // probe, its own files. The build id is the installation's, from the appmanifest.
+    private static PlanFacts Facts(GameCatalogItem game, InstallationChoice selected, VanillaCacheFacts cache, string version) =>
+        new(OperatingSystem.IsWindows() ? "windows" : "linux", selected.Store, version,
+            OperationCatalog.Capabilities, uri => Phaket.Core.Omrl.VirtualUri.TryParse(uri, out var scheme, out var path)
+                && scheme == "game" && File.Exists(Path.Combine(cache.CacheDirectory, path)),
+            Arch: Phaket.Core.Platforms.InstallationArchProbe.Probe(cache.CacheDirectory, game.Definition)
+                ?? (selected.Store == "steam" ? game.Definition.DefaultArch : null),
+            // PAK-146 D: the executor's own provisioning keys the cache by the version label; a
+            // build id here (a marker never carries one) would describe another tree than the one
+            // this plan verified, so the facts name the same label.
+            BuildId: null);
 
     private static string MapCoreError(string code) => code switch
     {

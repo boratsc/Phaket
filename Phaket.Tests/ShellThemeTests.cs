@@ -58,6 +58,9 @@ public class ShellThemeTests
         finally
         {
             window.Close();
+            // The shell detaches its pages from the shared language service here: restoring the
+            // language afterwards must reach no closed window's bindings.
+            vm.Dispose();
             LocalizationService.Instance.CurrentLanguage = previousLanguage;
         }
     }

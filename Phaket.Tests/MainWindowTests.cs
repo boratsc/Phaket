@@ -11,16 +11,18 @@ using Phaket.Services;
 using Phaket.ViewModels;
 using Avalonia.Media.Imaging;
 
-[assembly: AvaloniaTestApplication(typeof(Phaket.Tests.TestAppBuilder))]
-
 namespace Phaket.Tests;
 
 public class TestAppBuilder
 {
-    public static AppBuilder BuildAvaloniaApp() => AppBuilder.Configure<App>()
+    public static AppBuilder BuildAvaloniaApp() => AppBuilder.Configure<Phaket.Tests.HeadlessTestApp>()
         .UseSkia()
         .UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false });
 }
+
+// The app the headless tests run on. It adds no behaviour to App: the real App is configured
+// without its framework init here, so nothing builds a shell or touches the user's profile.
+public sealed class HeadlessTestApp : App;
 
 public class MainWindowTests
 {

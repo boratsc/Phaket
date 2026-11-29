@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using System.ComponentModel;
 using System.Net.Http;
 using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
@@ -13,11 +14,16 @@ namespace Phaket.ViewModels;
 // (latest = no pin), the release list pulled from GitHub when the combo is opened, and a
 // forced update check through ToolProvider. Network failures end as localized TOOL_*
 // messages from Core's error resources, never as a raw exception.
-public partial class ToolSettingsSection : ObservableObject
+public partial class ToolSettingsSection : ObservableObject, IDisposable
 {
     private readonly SettingsViewModel settings;
     private readonly ToolProvider provider;
     private readonly string toolsRoot;
+    private readonly PropertyChangedEventHandler localizationChanged;
+    // One token for the life of the section: Dispose cancels a queued releases answer and the
+    // load still running, so a closed page never rebuilds its combo afterwards.
+    private readonly CancellationTokenSource lifetime = new();
+    private bool disposed;
     private IReadOnlyList<string> tags = [];
     private string? pin;
 
@@ -65,12 +71,18 @@ public partial class ToolSettingsSection : ObservableObject
         InstalledVersion = ScanInstalled();
         Rebuild();
         // The pinned "latest" entry is a translated string, so it is rebuilt when the language changes.
-        // shortcut: lives as long as the settings page (one instance per app run); unsubscribe if the
-        // page is ever recreated at runtime.
-        LocalizationService.Instance.PropertyChanged += (_, e) =>
+        // The settings page is owned by the shell, which disposes the whole section with the window.
+        LocalizationService.Instance.PropertyChanged += localizationChanged = (_, e) =>
         {
-            if (e.PropertyName == nameof(LocalizationService.CurrentLanguage)) Rebuild();
+            if (!disposed && e.PropertyName == nameof(LocalizationService.CurrentLanguage)) Rebuild();
         };
+    }
+
+    public void Dispose()
+    {
+        disposed = true;
+        lifetime.Cancel();
+        LocalizationService.Instance.PropertyChanged -= localizationChanged;
     }
 
     // Rebuild and the constructor assign the selection themselves; only a user choice writes.
@@ -102,19 +114,28 @@ public partial class ToolSettingsSection : ObservableObject
     private async Task CheckUpdatesAsync()
     {
         if (Busy) return;
+        var token = lifetime.Token;
         Busy = true;
         string before = InstalledVersion;
         try
         {
-            await provider.EnsureAsync(Tool, pin, forceRefresh: true);
+            // A closed section stops the check it started: nothing it wrote reaches a page that is gone.
+            await provider.EnsureAsync(Tool, pin, forceRefresh: true, token);
+            if (token.IsCancellationRequested) return;
             UpdateStatus = Loc(ScanInstalled() is { Length: > 0 } now && now != before
                 ? "Settings.Tools.Updated" : "Settings.Tools.UpToDate");
         }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
         catch (Exception ex)
         {
+            if (token.IsCancellationRequested) return;
             UpdateStatus = Describe(ex);
         }
-        finally { Busy = false; RefreshInstalled(); }
+        finally
+        {
+            // Cancelled means disposed: the closed section keeps its last state, Busy included.
+            if (!token.IsCancellationRequested) { Busy = false; RefreshInstalled(); }
+        }
     }
 
     private bool CanQuery => !Busy;
@@ -124,25 +145,34 @@ public partial class ToolSettingsSection : ObservableObject
     private async Task LoadReleasesAsync()
     {
         if (Busy) return;
+        var token = lifetime.Token;
         Busy = true;
         ReleasesFailed = false;
         ReleasesStatus = "";
         try
         {
-            tags = await provider.ListReleasesAsync(Tool);
-            await Dispatcher.UIThread.InvokeAsync(() => { ReleasesFailed = false; ReleasesStatus = ""; Rebuild(); });
+            var loaded = await provider.ListReleasesAsync(Tool, token);
+            if (token.IsCancellationRequested) return;
+            tags = loaded;
+            ReleasesFailed = false;
+            ReleasesStatus = "";
+            Rebuild();
         }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
         catch (Exception ex)
         {
             // Offline is the normal state here: report it and keep whatever is already listed.
-            await Dispatcher.UIThread.InvokeAsync(() => { ReleasesFailed = true; ReleasesStatus = Describe(ex); });
+            if (token.IsCancellationRequested) return;
+            ReleasesFailed = true;
+            ReleasesStatus = Describe(ex);
         }
-        finally { Busy = false; }
+        finally { if (!token.IsCancellationRequested) Busy = false; }
     }
 
     // Rebuild preserves the current selection; an unknown pin stays visible so the user can clear it.
     private void Rebuild()
     {
+        if (disposed) return;
         string? previous = pin;
         applying = true;
         try

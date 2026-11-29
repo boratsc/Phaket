@@ -184,7 +184,7 @@ public sealed record PlanComparisonViewModel(
 }
 
 // Both editing modes operate on this single Recipe/step collection.
-public partial class RecipeStudioViewModel : ViewModelBase
+public partial class RecipeStudioViewModel : ViewModelBase, IDisposable
 {
     private readonly RecipeStudioPlatformService platform;
     private Recipe? baseRecipe;
@@ -1005,6 +1005,10 @@ public partial class RecipeStudioViewModel : ViewModelBase
         PlanLines.Clear();
         Status = "";
     }
+
+    // The shell owns this page for the life of the window: its language handler must be
+    // detachable, or a later switch rebuilds a closed page's step labels off the UI thread.
+    public void Dispose() => LocalizationService.Instance.PropertyChanged -= OnLocalizationChanged;
 
     private void OnLocalizationChanged(object? sender, PropertyChangedEventArgs e)
     {

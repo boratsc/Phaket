@@ -142,6 +142,7 @@ public class CommunitiesHeadlessTests
         Save(window, "31-chat.png");
         vm.CloseChatCommand.Execute(null);
         window.Close();
+        vm.Dispose();
     }
 
     private static void Save(Window window, string filename)

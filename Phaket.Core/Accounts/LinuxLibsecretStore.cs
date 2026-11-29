@@ -14,16 +14,16 @@ public sealed class LinuxLibsecretStore(ILibsecretNative? native = null, TimeSpa
 
     public async Task<byte[]?> GetAsync(string key, CancellationToken cancellationToken = default)
     {
-        var value = await Run("get", key, null, cancellationToken);
+        var value = await Run("get", key, null, cancellationToken).ConfigureAwait(false);
         try { return value is null ? null : Convert.FromBase64String(value); }
         catch (FormatException ex) { throw new SecretStoreException("SECRET_STORE_UNAVAILABLE", "Nieprawidłowe dane magazynu / Invalid secret store data.", ex); }
     }
     public async Task SetAsync(string key, byte[] value, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(value);
-        await Run("set", key, Convert.ToBase64String(value), cancellationToken);
+        await Run("set", key, Convert.ToBase64String(value), cancellationToken).ConfigureAwait(false);
     }
-    public async Task DeleteAsync(string key, CancellationToken cancellationToken = default) => await Run("delete", key, null, cancellationToken);
+    public async Task DeleteAsync(string key, CancellationToken cancellationToken = default) => await Run("delete", key, null, cancellationToken).ConfigureAwait(false);
 
     // A keyring has no session password to re-enter, so "delete secrets" reaches it here too (PAK-61).
     // A locked keyring can still refuse; the active store's own deletion is reported separately.
@@ -44,7 +44,8 @@ public sealed class LinuxLibsecretStore(ILibsecretNative? native = null, TimeSpa
         try
         {
             // Await native cancellation: abandoning a write could silently mutate the keyring later.
-            return await Task.Run(() => _native.Invoke(operation, key, value, linked.Token));
+            // Startup can block synchronously on the store, so no continuation may need the caller's context.
+            return await Task.Run(() => _native.Invoke(operation, key, value, linked.Token)).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (timeout.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
         { throw new SecretStoreException("SECRET_STORE_TIMEOUT", "Przekroczono czas oczekiwania na magazyn / Secret store timed out."); }

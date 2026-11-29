@@ -26,10 +26,11 @@ public class GuidesTests
             foreach (var language in new[] { "pl-PL", "en" })
             {
                 loc.CurrentLanguage = language;
-                var all = new HelpViewModel().AllGuides;
+                using var bare = new HelpViewModel();
+                var all = bare.AllGuides;
                 Assert.Equal(5, all.Count);
                 Assert.All(all, guide => Assert.NotEmpty(guide.Steps));
-                var vm = new HelpViewModel(Game("valheim"));
+                using var vm = new HelpViewModel(Game("valheim"));
                 Assert.Equal(new[] { "Guides.General.ProfilePackage", "Guides.General.Compatibility", "Guides.Valheim.FirstSetup" }, vm.Guides.Select(g => g.Id).ToArray());
                 Assert.Equal(4, vm.Guides.Single(guide => guide.Id == "Guides.Valheim.FirstSetup").Steps.Count);
                 vm.Game = Game("among-us");
@@ -79,7 +80,7 @@ public class GuidesTests
                 text.Text == vm.SelectedGuide.Title && Avalonia.Automation.AutomationProperties.GetHeadingLevel(text) == 2);
             Assert.Equal(vm.SelectedGuide.Title, article.Text);
         }
-        finally { window.Close(); }
+        finally { window.Close(); shell.Dispose(); }
     }
 
     [AvaloniaFact]

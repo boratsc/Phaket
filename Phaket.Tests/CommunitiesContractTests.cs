@@ -218,6 +218,7 @@ public sealed class CommunitiesContractTests
         Assert.Equal("Wspólne wypady", item.Description);
         Assert.Equal("cool-pack", item.Model.PackageSlug);
         Assert.True(item.IsMember);
+        viewModel.Dispose();
     }
 
     [Fact]
@@ -234,6 +235,7 @@ public sealed class CommunitiesContractTests
 
         Assert.Equal("Grupa Granica", viewModel.Communities.Single().Name);
         Assert.Equal(4, viewModel.Communities.Single().Model.MemberCount);
+        viewModel.Dispose();
     }
 
     [Fact]
@@ -261,6 +263,7 @@ public sealed class CommunitiesContractTests
 
         Assert.Equal(LocalizationService.Instance[expectedKey], viewModel.CommunityError);
         Assert.NotEqual(LocalizationService.Instance["Communities.CreateFailed"], viewModel.CommunityError);
+        viewModel.Dispose();
     }
 
     [AvaloniaFact]
@@ -290,6 +293,7 @@ public sealed class CommunitiesContractTests
         finally
         {
             viewModel.CloseChatCommand.Execute(null);
+            viewModel.Dispose();
         }
     }
 

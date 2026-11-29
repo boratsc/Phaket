@@ -23,6 +23,7 @@ public sealed class OnboardingPlatformsTests : IDisposable
     private readonly string directory = TestAccounts.TempPath();
     private readonly string settings;
     private readonly List<Window> windows = [];
+    private readonly List<OnboardingViewModel> wizards = [];
     private readonly string previousLanguage = LocalizationService.Instance.CurrentLanguage;
     private readonly CultureInfo? previousLocale = LanguageStepViewModel.LocaleOverride;
     // Shared by every wizard built here, so a later restart reads the same "signed in" state.
@@ -34,13 +35,18 @@ public sealed class OnboardingPlatformsTests : IDisposable
         settings = Path.Combine(directory, "settings.json");
         // Finish saves the preset language, so the OS locale decides it: pin Polish.
         LanguageStepViewModel.LocaleOverride = CultureInfo.GetCultureInfo("pl-PL");
+        // Same for the labels (PAK-147): the constructor runs on the session's UI thread, Dispose
+        // puts the previous language back after the steps are detached.
+        LocalizationService.Instance.CurrentLanguage = "pl-PL";
     }
 
     public void Dispose()
     {
+        foreach (var window in windows) window.Close();
+        // Detach the wizard's steps before the language goes back: they listen to it.
+        foreach (var wizard in wizards) wizard.Dispose();
         LanguageStepViewModel.LocaleOverride = previousLocale;
         LocalizationService.Instance.CurrentLanguage = previousLanguage;
-        foreach (var window in windows) window.Close();
         Directory.Delete(directory, true);
     }
 
@@ -55,6 +61,8 @@ public sealed class OnboardingPlatformsTests : IDisposable
         // PAK-136 appended the basics step: an empty fake scan keeps these platform tests offline.
         var basics = new BasicsStepViewModel(settings, new UpdateService(settings), _ => Task.FromResult<IReadOnlyList<DetectedGame>>([]));
         var wizard = new OnboardingViewModel(new OnboardingService(settings), new OnboardingFlow(language, platforms, basics));
+        // The steps listen to the shared language service; the fixture detaches them on dispose.
+        wizards.Add(wizard);
         return (wizard, language, platforms, steam, epic, nexusKeys);
     }
 

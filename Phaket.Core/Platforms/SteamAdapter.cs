@@ -89,8 +89,9 @@ public sealed class SteamAdapter
         var depots = new Dictionary<string, string>(StringComparer.Ordinal);
         if (state.Child("InstalledDepots") is { } installed)
             foreach (var (depotId, entry) in installed.Children)
-                if (entry.Get("manifest") is { Length: > 0 } manifest)
-                    depots[depotId] = manifest;
+                // An installed depot without a manifest is still installed: it is recorded as
+                // unpinned rather than dropped, so "one depot" never hides a second one.
+                depots[depotId] = entry.Get("manifest") ?? "";
         return new SteamAppManifest(
             appId,
             state.Get("name") ?? "",

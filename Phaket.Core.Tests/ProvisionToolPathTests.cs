@@ -35,13 +35,39 @@ public sealed class ProvisionToolPathTests : IDisposable
     private sealed class RecordingRunner : Phaket.Core.Platforms.IDepotProcessRunner
     {
         public string? Executable { get; private set; }
+        public IReadOnlyList<string> Arguments { get; private set; } = [];
 
         public Task<int> RunAsync(string executable, IReadOnlyList<string> arguments, IDictionary<string, string?> environment,
             Func<bool, string, Func<string, Task>, Task> output, CancellationToken ct)
         {
             Executable = executable;
+            Arguments = arguments;
             return Task.FromResult(0);
         }
+    }
+
+    // PAK-146 review: a Steam pin is a depot+manifest PAIR. The tool must be told the depot the
+    // manifest was read from, never the built-in default when the caller names another one.
+    [Fact]
+    public async Task SteamFetchUsesThePinnedDepotAndManifest()
+    {
+        var tools = Path.Combine(root, "tools-pair");
+        var binary = Path.Combine(tools, "depotdownloader", "3.4.0", OperatingSystem.IsWindows() ? "DepotDownloader.exe" : "DepotDownloader");
+        Directory.CreateDirectory(Path.GetDirectoryName(binary)!);
+        File.WriteAllText(binary, "not a real binary");
+        var runner = new RecordingRunner();
+        var source = new ToolBaseGameSource(depotDownloaderPath: binary, legendaryPath: "",
+            toolProvider: new ToolProvider(tools, Offline()), steamCredentials: await SignedInAsync(),
+            steamPrompt: (_, _) => Task.FromResult("guard"), runner: runner,
+            settingsPath: Path.Combine(root, "settings.json"));
+
+        var prepared = await source.TryPrepareAsync("steam", "2026.8.18", "1298083356997541927",
+            Path.Combine(root, "cache-pair"), ct: TestContext.Current.CancellationToken, depotId: "945362");
+
+        Assert.True(prepared.Success, prepared.ErrorCode);
+        Assert.Contains("945362", runner.Arguments);
+        Assert.DoesNotContain("945361", runner.Arguments);
+        Assert.Equal("1298083356997541927", runner.Arguments[runner.Arguments.ToList().IndexOf("-manifest") + 1]);
     }
 
     [Fact]

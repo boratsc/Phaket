@@ -100,7 +100,8 @@
   "Game.CancelPackagePreparation": "Cancel preparation",
   "Game.PackageReady": "Package ready to play.",
   "Game.PackageLaunched": "Package launched.",
-  "Game.PackagePrepareCancelled": "Preparation cancelled. You can try again.",
+  "Game.PackagePrepareCancelled": "Preparing the package was cancelled. Phaket wrote and removed nothing, and you can prepare the package again.",
+  "Game.PackageMaterializationDisabled": "Preparing a package is temporarily disabled in this Phaket build. Phaket wrote and removed nothing, and trying again will not fix this — wait for an update.",
   "Game.PackagePrepareFailed": "Could not prepare the package. Try again.",
   "Game.PackageCacheMissing": "Base game files for this package were not found. Install the package again.",
   "Game.NotDetected": "Installation not detected",
@@ -276,6 +277,9 @@
   "Install.Sandbox": "Test installation on a fixture structure — no changes to the real game.",
   "Install.Progress": "Progress",
   "Install.Rollback": "Roll back installation",
+  "Install.PlanUnavailable": "This recipe requires preparing a full game package (copying the game into a separate folder). Preparing packages is temporarily disabled in this Phaket build, so the installation will not start: none of the recipe's files is downloaded, no restore point is made, no journal is written and no game file is changed. This is not the same as downloading the base game — the base alone could be downloaded, but a package cannot be prepared from it. Choose another recipe or wait for a Phaket update.",
+  "Install.NotAvailable": "Not available in this build",
+  "Install.PlanUnavailableTitle": "This Phaket build cannot prepare the package yet",
   "Install.Recipe": "Recipe",
   "Install.Version": "Game version",
   "Install.VersionLatest": "Latest",
@@ -632,5 +636,8 @@
   "Conflict.FilesTitle": "Files to choose",
   "Conflict.OpenLocation": "Full path",
   "SaveBackup.NotCopiedWarning": "Your saves could not be copied before this install. You can continue, but without that protection.",
-  "SaveBackup.OlderCopyHint": "No new copy of your saves was made. The Your game saves section holds only an older copy — this install may still change your saves."
+  "SaveBackup.OlderCopyHint": "No new copy of your saves was made. The Your game saves section holds only an older copy — this install may still change your saves.",
+  "Game.PackageFilesMissing": "The package exists but its game file is missing, so it cannot start. Phaket changed nothing: the mods and saves in this folder are still there.",
+  "Game.PackageFilesMissingRepair": "The package exists but its game file is missing. Phaket changed nothing: the mods and saves in this folder are still there. Rebuilding game files automatically is temporarily disabled: wait for a Phaket update and do not remove this folder.",
+  "Game.WindowsOnly": "This package's game is Windows-only and has no confirmed way to start directly on this system, so Phaket did not start it. Choose vanilla to run it in Steam with Proton."
 }

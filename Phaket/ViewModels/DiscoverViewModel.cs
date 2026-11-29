@@ -1,16 +1,29 @@
 using System.Collections.ObjectModel;
+using System.ComponentModel;
 using System.Net.Http;
+using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Phaket.Services;
 
 namespace Phaket.ViewModels;
 
-public partial class DiscoverViewModel : ViewModelBase
+public partial class DiscoverViewModel : ViewModelBase, IDisposable
 {
     private readonly IModpackApiClient packagesApi;
     private readonly ICommunitiesApiClient communitiesApi;
+    private readonly PropertyChangedEventHandler localizationChanged;
     private CancellationTokenSource? searchCancellation;
+    // One token for the life of the page: Dispose cancels the search still typing and any
+    // refresh in flight, so a closed page never fills its collections again.
+    private readonly CancellationTokenSource lifetime = new();
+    // Bumped by Dispose and by every explicit refresh: an answer of an older generation is not
+    // shown, and one from a stub that ignores the token is still refused after a dispose.
+    private int generation;
+    // Counts the refreshes in flight: a superseded one ends without clearing the indicator of the
+    // one that replaced it, and a closed page never leaves a busy indicator behind.
+    private int refreshes;
+    private bool disposed;
 
     public DiscoverViewModel(GameCatalogItem? game, IModpackApiClient packagesApi, ICommunitiesApiClient communitiesApi)
     {
@@ -18,7 +31,7 @@ public partial class DiscoverViewModel : ViewModelBase
         this.packagesApi = packagesApi;
         this.communitiesApi = communitiesApi;
         IsDemoMode = communitiesApi.IsDemoMode;
-        LocalizationService.Instance.PropertyChanged += (_, _) =>
+        LocalizationService.Instance.PropertyChanged += localizationChanged = (_, _) =>
         {
             OnPropertyChanged(nameof(Title));
             OnPropertyChanged(nameof(Subtitle));
@@ -30,6 +43,17 @@ public partial class DiscoverViewModel : ViewModelBase
             foreach (var community in Communities) community.RefreshLocalized();
             SelectedCommunity?.RefreshLocalized();
         };
+    }
+
+    public void Dispose()
+    {
+        disposed = true;
+        generation++;
+        lifetime.Cancel();
+        var search = searchCancellation;
+        searchCancellation = null;
+        search?.Cancel();
+        LocalizationService.Instance.PropertyChanged -= localizationChanged;
     }
 
     public GameCatalogItem? Game { get; private set; }
@@ -66,6 +90,7 @@ public partial class DiscoverViewModel : ViewModelBase
 
     partial void OnSearchTextChanged(string value)
     {
+        if (disposed) return;
         OnPropertyChanged(nameof(EmptyTitle));
         OnPropertyChanged(nameof(EmptyMessage));
         QueueSearch();
@@ -104,17 +129,41 @@ public partial class DiscoverViewModel : ViewModelBase
     [RelayCommand]
     private void ShowCommunitiesTab() => ShowCommunities = true;
 
+    // A source per refresh: the search and the explicit refresh each get their own, so a later
+    // Cancel can only reach an operation that is still running (this codebase cancels and disposes
+    // a shared source from the UI thread and its operation from the pool).
+    // The refresh owns its own source: it supersedes a search that already started (PAK-147).
     [RelayCommand]
-    private async Task RefreshAsync(CancellationToken cancellationToken = default)
+    private async Task RefreshAsync()
     {
-        IsLoading = true;
+        if (disposed) return;
+        var cancellation = new CancellationTokenSource();
+        var previous = Interlocked.Exchange(ref searchCancellation, cancellation);
+        previous?.Cancel();
+        await RefreshCoreAsync(SearchText, cancellation.Token);
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (!ReferenceEquals(searchCancellation, cancellation)) return;
+            searchCancellation = null;
+            cancellation.Dispose();
+        });
+    }
+
+    private async Task RefreshCoreAsync(string query, CancellationToken cancellationToken)
+    {
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, lifetime.Token);
+        var token = linked.Token;
+        int current = ++generation;
+        if (Interlocked.Increment(ref refreshes) == 1) IsLoading = true;
         IsOffline = false;
         StatusMessage = "";
         try
         {
             if (ShowCommunities)
             {
-                var page = await communitiesApi.ListAsync(SearchText, cancellationToken: cancellationToken);
+                var page = await communitiesApi.ListAsync(query, cancellationToken: token);
+                // Checked before the first mutation: a closed page or a newer refresh wins.
+                if (stale()) return;
                 Communities.Clear();
                 foreach (var item in page.Communities.Where(item => item.AccessMode != CommunityAccessModes.InviteCode || item.IsMember))
                     Communities.Add(new CommunityItemViewModel(item));
@@ -122,7 +171,7 @@ public partial class DiscoverViewModel : ViewModelBase
                 SelectedCommunity = Communities.FirstOrDefault();
                 SelectedPackage = null;
             }
-            else if (Game is null)
+            else if (Game?.Definition.Slug is not { } slug)
             {
                 Packages.Clear();
                 SelectedPackage = null;
@@ -130,7 +179,9 @@ public partial class DiscoverViewModel : ViewModelBase
             }
             else
             {
-                var page = await packagesApi.SearchAsync(Game.Definition.Slug, SearchText, cancellationToken: cancellationToken);
+                var page = await packagesApi.SearchAsync(slug, query, cancellationToken: token);
+                // The tab may have changed while the answer was on its way: this answer is not its state.
+                if (stale() || ShowCommunities) return;
                 Packages.Clear();
                 foreach (var item in page.Packages) Packages.Add(item);
                 IsOffline = page.IsOffline;
@@ -138,9 +189,11 @@ public partial class DiscoverViewModel : ViewModelBase
                 SelectedCommunity = null;
             }
         }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
         catch (Exception ex) when (ex is HttpRequestException or IOException or TaskCanceledException or System.Text.Json.JsonException)
         {
+            // A failure is checked exactly like an answer: it must not clear a closed or newer page.
+            if (stale()) return;
             IsOffline = true;
             StatusMessage = LocalizationService.Instance["Discover.Offline"];
             if (ShowCommunities) { Communities.Clear(); SelectedCommunity = null; }
@@ -148,22 +201,27 @@ public partial class DiscoverViewModel : ViewModelBase
         }
         finally
         {
-            IsLoading = false;
-            OnPropertyChanged(nameof(HasPackages));
-            OnPropertyChanged(nameof(HasCommunities));
-            OnPropertyChanged(nameof(HasNoPackages));
-            OnPropertyChanged(nameof(HasNoCommunities));
-            OnPropertyChanged(nameof(EmptyTitle));
-            OnPropertyChanged(nameof(EmptyMessage));
+            // A closed page keeps the busy flag it showed: its last state is not touched again.
+            if (!disposed && Interlocked.Decrement(ref refreshes) == 0) IsLoading = false;
+            if (!stale())
+            {
+                OnPropertyChanged(nameof(HasPackages));
+                OnPropertyChanged(nameof(HasCommunities));
+                OnPropertyChanged(nameof(HasNoPackages));
+                OnPropertyChanged(nameof(HasNoCommunities));
+                OnPropertyChanged(nameof(EmptyTitle));
+                OnPropertyChanged(nameof(EmptyMessage));
+            }
         }
+
+        bool stale() => disposed || current != generation || token.IsCancellationRequested;
     }
 
     private void QueueSearch()
     {
-        searchCancellation?.Cancel();
-        searchCancellation?.Dispose();
-        searchCancellation = new CancellationTokenSource();
-        _ = SearchAfterTypingAsync(searchCancellation.Token);
+        var cancellation = new CancellationTokenSource();
+        Interlocked.Exchange(ref searchCancellation, cancellation)?.Cancel();
+        _ = SearchAfterTypingAsync(cancellation.Token);
     }
 
     private async Task SearchAfterTypingAsync(CancellationToken cancellationToken)
@@ -171,7 +229,7 @@ public partial class DiscoverViewModel : ViewModelBase
         try
         {
             await Task.Delay(300, cancellationToken);
-            await RefreshAsync(cancellationToken);
+            await RefreshCoreAsync(SearchText, cancellationToken);
         }
         catch (OperationCanceledException) { }
     }

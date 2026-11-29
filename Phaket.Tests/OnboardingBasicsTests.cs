@@ -1,7 +1,10 @@
+using System.Reflection;
 using System.Text.Json;
+using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Headless;
+using Avalonia.Input;
 using Avalonia.Headless.XUnit;
 using Avalonia.Media.Imaging;
 using Avalonia.Threading;
@@ -22,6 +25,7 @@ public sealed class OnboardingBasicsTests : IDisposable
     private readonly string directory = TestAccounts.TempPath();
     private readonly string settings;
     private readonly List<Window> windows = [];
+    private readonly List<OnboardingViewModel> wizards = [];
     private readonly string previousLanguage = LocalizationService.Instance.CurrentLanguage;
     private readonly Func<CancellationToken, Task<IReadOnlyList<DetectedGame>>> games = _ => Task.FromResult<IReadOnlyList<DetectedGame>>(
         [new DetectedGame("Stardew Valley", "Steam"), new DetectedGame("Among Us", "Epic Games")]);
@@ -34,8 +38,10 @@ public sealed class OnboardingBasicsTests : IDisposable
 
     public void Dispose()
     {
-        LocalizationService.Instance.CurrentLanguage = previousLanguage;
         foreach (var window in windows) window.Close();
+        // Detach the steps before the language goes back: they listen to the shared service.
+        foreach (var wizard in wizards) wizard.Dispose();
+        LocalizationService.Instance.CurrentLanguage = previousLanguage;
         Directory.Delete(directory, true);
     }
 
@@ -47,6 +53,9 @@ public sealed class OnboardingBasicsTests : IDisposable
             new NexusApiKeyStore(new InMemorySecretStore()));
         var basics = new BasicsStepViewModel(settings, new UpdateService(settings), scan ?? games);
         var wizard = new OnboardingViewModel(new OnboardingService(settings), new OnboardingFlow(language, platforms, basics));
+        // The steps listen to the shared language service: a test that forgets them leaks a
+        // handler into the next test, which then rebuilds their radios off the UI thread.
+        wizards.Add(wizard);
         return (wizard, basics);
     }
 
@@ -63,8 +72,20 @@ public sealed class OnboardingBasicsTests : IDisposable
         return doc.RootElement.TryGetProperty("updateChannel", out var value) ? value.GetString() : null;
     }
 
+    // Read back through the service the wizard wrote with, not by a hand-parsed copy of the file.
+    private bool Marker() => new OnboardingService(settings).IsCompleted();
+
     [AvaloniaFact]
     public async Task Basics_is_the_third_and_last_step_with_a_detected_game_list()
+    {
+        // The sentence under test is Polish: the language is pinned for this body, on the UI
+        // thread that switches it, and put back in finally (another class may leave it on "en").
+        LocalizationService.Instance.CurrentLanguage = "pl-PL";
+        try { await BasicsIsTheThirdAndLastStepAsync(); }
+        finally { LocalizationService.Instance.CurrentLanguage = previousLanguage; }
+    }
+
+    private async Task BasicsIsTheThirdAndLastStepAsync()
     {
         var (wizard, basics) = Wizard();
         Assert.Equal(["language", "platforms", "basics"], wizard.Flow.Steps.Select(step => step.StepId));
@@ -184,6 +205,101 @@ public sealed class OnboardingBasicsTests : IDisposable
         Assert.Null(SavedChannel());
     }
 
+    // Finish is the end of the flow, not of a window: it writes the channel the user chose and
+    // the marker once, and nothing is built beyond the wizard itself.
+    [AvaloniaTheory]
+    [InlineData("stable", "beta", "release", UpdateChannel.Stable)]
+    [InlineData("beta", null, "beta", UpdateChannel.Beta)]
+    public async Task Finish_saves_the_channel_and_completes_first_run(
+        string channel, string? preset, string savedChannel, UpdateChannel expectedChannel)
+    {
+        // Stable starts from beta so both cases exercise an actual channel write.
+        if (preset is not null)
+            File.WriteAllText(settings, $"{{\"updateChannel\":\"{preset}\"}}");
+
+        var (wizard, basics) = Wizard(_ => Task.FromResult<IReadOnlyList<DetectedGame>>([]));
+        ToBasics(wizard);
+        await WaitForScanAsync(basics);
+        basics.SelectChannelCommand.Execute(channel);
+
+        bool[]? notifications = null;
+        wizard.VisibilityChanged += (_, open) => notifications = [open];
+        Assert.True(wizard.IsFirstRun());
+        wizard.FinishCommand.Execute(null);
+        Assert.True(Marker());
+        Assert.False(wizard.IsFirstRun());
+        Assert.Equal(savedChannel, SavedChannel());
+        Assert.Equal(expectedChannel, UpdateService.LoadChannel(settings));
+        using (var doc = JsonDocument.Parse(File.ReadAllText(settings)))
+            Assert.True(doc.RootElement.GetProperty("onboardingCompleted").GetBoolean());
+        // The flow ended exactly once: the follow-up its window layer runs is a false, nothing else.
+        Assert.Equal([false], notifications);
+    }
+
+    [AvaloniaFact]
+    public void DataContext_assigned_after_the_parameterless_constructor_binds_the_window()
+    {
+        // The same three-step flow the wizard tests navigate, real steps but a fake scan: the
+        // window below renders them, nothing in it builds a shell or touches the user's profile.
+        var (vm, _) = Wizard(_ => Task.FromResult<IReadOnlyList<DetectedGame>>([]));
+        // A detached wizard must stay silent: the old instance may not emit anything after the swap.
+        int oldNotifications = 0;
+        vm.VisibilityChanged += (_, _) => oldNotifications++;
+        // The parameterless constructor, then DataContext - the shape the XAML host and tests use.
+        // The step rows render only if the window really followed the late DataContext assignment.
+        // The window never disposes its view model; this test does that at both swap points.
+        var window = new OnboardingWindow { DataContext = vm };
+        windows.Add(window);
+        window.Show();
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal(3, vm.StepCount);
+
+        Assert.Same(vm, window.DataContext);
+        Assert.Contains(window.GetVisualDescendants().OfType<Button>(), button => Equals(button.Command, vm.FinishCommand));
+        // The window subscribed: the one subscriber above plus the window.
+        Assert.Equal(2, VisibilitySubscriberCount(vm));
+
+        // A rebuild in the open window rebinds before any close: the old instance is detached (no
+        // stale listener) and the new one can close this very window without a second cancel.
+        var (rebuilt, _) = Wizard(_ => Task.FromResult<IReadOnlyList<DetectedGame>>([]));
+        bool[]? rebuiltNotifications = null;
+        rebuilt.VisibilityChanged += (_, open) => rebuiltNotifications = [open];
+        {
+            // The first wizard of this window is done with, exactly as a test that rebuilds it is.
+            vm.Dispose();
+            window.DataContext = rebuilt;
+            Assert.Equal(1, VisibilitySubscriberCount(vm));
+            Assert.Equal(2, VisibilitySubscriberCount(rebuilt));
+
+            // Finish only confirms a current step: the rebuilt flow is walked to its last page, so
+            // the marker is written by a real Finish, not by a finish from a step never reached.
+            ToBasics(rebuilt);
+            Assert.Same(rebuilt.Flow.Steps[^1], rebuilt.CurrentStep);
+            Dispatcher.UIThread.RunJobs();
+            // Disposed in Dispose after the language is restored, so no step rebuilds off the UI thread.
+            wizards.Remove(vm);
+            wizards.Insert(0, rebuilt);
+
+            var finish = window.GetVisualDescendants().OfType<Button>()
+                .Single(button => Equals(button.Command, rebuilt.FinishCommand));
+            Click(window, finish);
+
+            // Finish closes the window once and the following close is not a second cancel, so the
+            // marker written by Finish stays and only the two external handlers are left.
+            Assert.True(Marker());
+            // The swap unsubscribed the external handler, so the detached wizard never fired here.
+            Assert.Equal(0, oldNotifications);
+            // Finish is the only event the rebuilt wizard raises: the close it triggers is not a cancel.
+            Assert.Equal([false], rebuiltNotifications);
+            Assert.False(window.IsVisible);
+            Assert.Equal(1, VisibilitySubscriberCount(vm));
+            Assert.Equal(1, VisibilitySubscriberCount(rebuilt));
+            // The finished flow kept its last step: the close added no second cancel.
+            Assert.Equal(3, rebuilt.StepNumber);
+            Assert.Equal(1, vm.StepNumber);
+        }
+    }
+
     [AvaloniaFact]
     public async Task Restart_rearms_all_three_steps()
     {
@@ -236,6 +352,24 @@ public sealed class OnboardingBasicsTests : IDisposable
             Assert.Equal(2, channels.Length);
             Assert.True(File.Exists(rendered), rendered);
         }
+    }
+
+    private static void Click(Window window, Control target)
+    {
+        var center = target.TranslatePoint(new Point(target.Bounds.Width / 2, target.Bounds.Height / 2), window);
+        Assert.NotNull(center);
+        window.MouseDown(center.Value, MouseButton.Left);
+        window.MouseUp(center.Value, MouseButton.Left);
+        Dispatcher.UIThread.RunJobs();
+    }
+
+    // Field-like events expose no subscriber count; this checks the window really detaches.
+    private static int VisibilitySubscriberCount(OnboardingViewModel wizard)
+    {
+        var field = typeof(OnboardingViewModel).GetField(nameof(OnboardingViewModel.VisibilityChanged),
+            BindingFlags.Instance | BindingFlags.NonPublic);
+        Assert.NotNull(field);
+        return field!.GetValue(wizard) is Delegate handlers ? handlers.GetInvocationList().Length : 0;
     }
 
     private static async Task WaitForScanAsync(BasicsStepViewModel basics)

@@ -12,8 +12,13 @@ using Phaket.Core.Tools;
 
 namespace Phaket.ViewModels;
 
-public partial class SettingsViewModel : ViewModelBase
+public partial class SettingsViewModel : ViewModelBase, IDisposable
 {
+    // PAK-147: every sentence of the Nexus section that outlives its request is held by key and
+    // recomputed from the data the request returned, never by re-formating a string that was already
+    // translated: a switch re-labels free/premium, account, limits and the OAuth notice, and a status
+    // the user cleared stays cleared (the entry is dropped, not rewritten on the next switch).
+    private sealed record NexusTexts(string? StatusKey = null, string? OAuthKey = null);
     internal static string DefaultSettingsPath => Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "phaket", "settings.json");
 
@@ -44,6 +49,11 @@ public partial class SettingsViewModel : ViewModelBase
     private readonly INexusService nexus;
     private readonly UpdateService updates;
     private ISecretStore activeStore;
+    // PAK-147: one token for the life of the page. Dispose cancels every request the page started and
+    // a continuation that lands afterwards checks it before writing, so a closed Settings page never
+    // rewrites its state (SecretMigration's own consent file is written by the service, not here).
+    private readonly CancellationTokenSource lifetime = new();
+    private bool disposed;
 
     // Last address written to settings.json; typing an invalid one must not corrupt the file.
     private string persistedEndpoint;
@@ -87,6 +97,11 @@ public partial class SettingsViewModel : ViewModelBase
     [ObservableProperty] private bool nexusSignedIn;
     [ObservableProperty] private string nexusOAuthStatusText = "";
     private bool nexusSessionChecked;
+    // What the Nexus section shows once a request returned: the sentences are rebuilt from these
+    // keys and data on every language switch, without asking Nexus again.
+    private NexusTexts nexusTexts = new();
+    private NexusUser? nexusUser;
+    private NexusRateLimits? nexusLimits;
 
     // Aktualizacje (PAK-121): the channel preference lives in settings.json and the status
     // text is sourced from UpdateService; a dev build (not installed) is information, not an error.
@@ -180,8 +195,29 @@ public partial class SettingsViewModel : ViewModelBase
         Aurelia = new ToolSettingsSection(this, toolProvider, toolsRoot, "aurelia");
         Load();
         nexus.ConfigureClientId(NexusClientId);
-        _ = RefreshStatusAsync();
+        StatusProbe = RunProbe(UpdateStatusAsync, lifetime.Token);
     }
+
+    // The probe the constructor fired and nobody awaits: held so it can be read back, never cancelled
+    // with the field, and finished by the same RunProbe that keeps its expected cancellation quiet.
+    internal Task? StatusProbe { get; }
+
+    // The Tools sections listen to the shared language service for the life of the window; this page
+    // detaches from it too, so a closed page keeps none of it alive.
+    public void Dispose()
+    {
+        if (disposed) return;
+        disposed = true;
+        lifetime.Cancel();
+        Legendary.Dispose();
+        Depot.Dispose();
+        Aurelia.Dispose();
+        DetachLanguage();
+    }
+
+    // A continuation of a request the page itself started (a sign-in, an update check) writes only
+    // while the page is live; the token it awaited is already cancelled when Dispose ran first.
+    private bool IsLive => !disposed && !lifetime.IsCancellationRequested;
 
     private static string ProviderFor(ISecretStore store) => store switch
     {
@@ -212,7 +248,13 @@ public partial class SettingsViewModel : ViewModelBase
     public bool HasNexusAccount => !string.IsNullOrEmpty(NexusAccountText);
     public bool HasNexusLimits => !string.IsNullOrEmpty(NexusLimitsText);
     public bool HasNexusOAuthStatus => !string.IsNullOrEmpty(NexusOAuthStatusText);
-    partial void OnNexusStatusTextChanged(string value) => OnPropertyChanged(nameof(HasNexusStatus));
+    // A page that clears the notice (or any other write into the text) drops the stored key with it:
+// a language switch can then never bring a cleared sentence back.
+    partial void OnNexusStatusTextChanged(string value)
+    {
+        OnPropertyChanged(nameof(HasNexusStatus));
+        if (value.Length == 0) nexusTexts = nexusTexts with { StatusKey = null };
+    }
     partial void OnNexusAccountTextChanged(string value) => OnPropertyChanged(nameof(HasNexusAccount));
     partial void OnNexusLimitsTextChanged(string value) => OnPropertyChanged(nameof(HasNexusLimits));
     partial void OnNexusOAuthStatusTextChanged(string value) => OnPropertyChanged(nameof(HasNexusOAuthStatus));
@@ -224,31 +266,33 @@ public partial class SettingsViewModel : ViewModelBase
     private async Task SignInNexusAsync()
     {
         NexusBusy = true;
-        NexusStatusText = "";
-        NexusOAuthStatusText = Loc("Settings.Nexus.OAuth.Waiting");
+        ClearNexusStatus();
+        SetNexusOAuthText("Settings.Nexus.OAuth.Waiting");
         try
         {
             Save();
-            NexusKeyStatus status = await nexus.SignInAsync(NexusClientId.Trim(), CancellationToken.None);
+            NexusKeyStatus status = await nexus.SignInAsync(NexusClientId.Trim(), lifetime.Token);
+            if (disposed) return;
             NexusSignedIn = true;
-            NexusOAuthStatusText = Loc("Settings.Nexus.OAuth.SignedIn");
+            SetNexusOAuthText("Settings.Nexus.OAuth.SignedIn");
             ShowNexusAccount(status);
         }
         catch (NexusApiException ex)
         {
-            NexusOAuthStatusText = Loc(NexusMessages.KeyFor(ex.Code));
+            if (!IsLive) return;
+            SetNexusOAuthText(NexusMessages.KeyFor(ex.Code));
             NexusSignedIn = await HasNexusSessionAsync();
         }
         catch (SecretStoreException)
         {
-            NexusOAuthStatusText = Loc("Nexus.Error.SecretStore");
-            NexusSignedIn = false;
+            if (IsLive) SetNexusOAuthText("Nexus.Error.SecretStore");
+            if (IsLive) NexusSignedIn = false;
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or InvalidOperationException)
         {
-            NexusOAuthStatusText = Loc("Nexus.Error.Unavailable");
+            if (IsLive) SetNexusOAuthText("Nexus.Error.Unavailable");
         }
-        finally { NexusBusy = false; }
+        finally { if (!disposed) NexusBusy = false; }
     }
 
     [RelayCommand(CanExecute = nameof(CanRunNexus))]
@@ -257,38 +301,71 @@ public partial class SettingsViewModel : ViewModelBase
         NexusBusy = true;
         try
         {
-            await nexus.SignOutAsync(CancellationToken.None);
+            await nexus.SignOutAsync(lifetime.Token);
+            if (disposed) return;
             NexusSignedIn = false;
-            NexusOAuthStatusText = Loc("Settings.Nexus.OAuth.SignedOut");
-            NexusAccountText = "";
-            NexusPremiumText = "";
-            NexusLimitsText = "";
+            SetNexusOAuthText("Settings.Nexus.OAuth.SignedOut");
+            ClearNexusAccount();
+            ClearNexusStatus();
         }
         catch (Exception ex) when (ex is NexusApiException or HttpRequestException or TaskCanceledException or InvalidOperationException or SecretStoreException)
         {
-            NexusOAuthStatusText = Loc("Nexus.Error.Unavailable");
+            if (IsLive) SetNexusOAuthText("Nexus.Error.Unavailable");
         }
-        finally { NexusBusy = false; }
+        finally { if (!disposed) NexusBusy = false; }
     }
 
     internal async Task RefreshNexusSessionAsync()
     {
         nexusSessionChecked = true;
-        NexusSignedIn = await HasNexusSessionAsync();
-        if (NexusSignedIn) NexusOAuthStatusText = Loc("Settings.Nexus.OAuth.SignedIn");
+        bool signedIn = await HasNexusSessionAsync();
+        // A closed page is not relabelled by the answer that arrived after its Dispose.
+        if (disposed) return;
+        NexusSignedIn = signedIn;
+        if (NexusSignedIn) SetNexusOAuthText("Settings.Nexus.OAuth.SignedIn");
+        else ClearNexusOAuthText();
     }
 
     private async Task<bool> HasNexusSessionAsync()
     {
-        try { return await nexus.HasOAuthSessionAsync(CancellationToken.None); }
+        try { return await nexus.HasOAuthSessionAsync(lifetime.Token); }
         catch (Exception ex) when (ex is NexusApiException or InvalidOperationException) { return false; }
     }
 
     private void ShowNexusAccount(NexusKeyStatus status)
     {
-        NexusAccountText = string.Format(CultureInfo.CurrentCulture, Loc("Settings.Nexus.Account"), status.User.Name);
-        NexusPremiumText = Loc(status.User.IsPremium ? "Settings.Nexus.Premium" : "Settings.Nexus.Free");
+        nexusUser = status.User;
+        nexusLimits = status.Limits;
+        NexusAccountText = LocalizedFormat("Settings.Nexus.Account", status.User.Name);
+        // Free or premium is decided by the fresh answer and translated on every switch.
+        OnPropertyChanged(nameof(NexusPremiumKey));
+        NexusPremiumText = Loc(PremiumKey);
         NexusLimitsText = FormatLimits(status.Limits);
+    }
+
+    private void ShowNexusAccount(NexusUser user, NexusRateLimits limits)
+    {
+        nexusUser = user;
+        nexusLimits = limits;
+        NexusAccountText = LocalizedFormat("Settings.Nexus.Account", user.Name);
+        OnPropertyChanged(nameof(NexusPremiumKey));
+        NexusPremiumText = Loc(PremiumKey);
+        NexusLimitsText = FormatLimits(limits);
+    }
+
+    private static string PremiumKeyOf(NexusUser user) => user.IsPremium ? "Settings.Nexus.Premium" : "Settings.Nexus.Free";
+
+    // Exposed for a test and for a view that wants the class of the sentence.
+    public string? NexusPremiumKey => nexusUser is { } user ? PremiumKeyOf(user) : null;
+    private string PremiumKey => nexusUser is { } user ? PremiumKeyOf(user) : "Settings.Nexus.Free";
+
+    private void ClearNexusAccount()
+    {
+        nexusUser = null;
+        nexusLimits = null;
+        NexusAccountText = "";
+        NexusPremiumText = "";
+        NexusLimitsText = "";
     }
 
     // The API key stays as the fallback when OAuth is unavailable or not set up.
@@ -296,33 +373,53 @@ public partial class SettingsViewModel : ViewModelBase
     private async Task CheckNexusKeyAsync()
     {
         NexusBusy = true;
-        NexusStatusText = "";
+        // What the user sees before this request is not part of it: the watcher is armed after the
+        // opening clear, so an empty write from here on is the user clearing the notice.
         string typed = NexusApiKey.Trim();
+        // Cleared through the notifying property: the page's own watcher below is not armed yet, and a
+        // binding that shows the notice must see the clear like any other write (no field-only write).
+        ClearNexusStatus();
+        var clearedDuringCheck = false;
+        void WatchStatus(object? _, System.ComponentModel.PropertyChangedEventArgs e)
+        {
+            // An empty write after the opening clear can only be the user clearing the notice.
+            if (e.PropertyName == nameof(NexusStatusText) && NexusStatusText.Length == 0) clearedDuringCheck = true;
+        }
+        PropertyChanged += WatchStatus;
         try
         {
             if (typed.Length > 0 && !NexusApiKeyStore.IsValid(typed))
             {
-                NexusStatusText = Loc("Settings.Nexus.InvalidKey");
+                SetNexusStatus("Settings.Nexus.InvalidKey");
                 return;
             }
             NexusKeyStatus status = typed.Length > 0
-                ? await nexus.ValidateKeyAsync(typed, CancellationToken.None)
-                : await nexus.ValidateStoredKeyAsync(CancellationToken.None);
+                ? await nexus.ValidateKeyAsync(typed, lifetime.Token)
+                : await nexus.ValidateStoredKeyAsync(lifetime.Token);
+            // The page was closed while the answer was on its way: nothing it returned is shown.
+            if (disposed) return;
             if (typed.Length > 0)
             {
-                bool persisted = await nexus.SaveKeyAsync(typed, CancellationToken.None);
+                bool persisted = await nexus.SaveKeyAsync(typed, lifetime.Token);
+                if (disposed) return;
                 NexusApiKey = "";
-                NexusStatusText = Loc(persisted ? "Settings.Nexus.Saved" : "Settings.Nexus.MemoryOnly");
+                SetNexusStatus(persisted ? "Settings.Nexus.Saved" : "Settings.Nexus.MemoryOnly");
             }
-            else NexusStatusText = Loc("Settings.Nexus.Valid");
+            else SetNexusStatus("Settings.Nexus.Valid");
             ShowNexusAccount(status);
         }
-        catch (NexusApiException ex) { NexusStatusText = Loc(NexusMessages.KeyFor(ex.Code)); }
+        catch (NexusApiException ex) { if (IsLive) SetNexusStatus(NexusMessages.KeyFor(ex.Code)); }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or InvalidOperationException)
         {
-            NexusStatusText = Loc("Nexus.Error.Unavailable");
+            if (IsLive) SetNexusStatus("Nexus.Error.Unavailable");
         }
-        finally { NexusBusy = false; }
+        finally
+        {
+            PropertyChanged -= WatchStatus;
+            // A closed page keeps the busy flag it showed: its last state is not rewritten.
+            if (!disposed) NexusBusy = false;
+            if (!disposed && clearedDuringCheck) ClearNexusStatus();
+        }
     }
 
     [RelayCommand(CanExecute = nameof(CanRunNexus))]
@@ -331,17 +428,16 @@ public partial class SettingsViewModel : ViewModelBase
         NexusBusy = true;
         try
         {
-            await nexus.DeleteKeyAsync(CancellationToken.None);
-            NexusStatusText = Loc("Settings.Nexus.Deleted");
-            NexusAccountText = "";
-            NexusPremiumText = "";
-            NexusLimitsText = "";
+            await nexus.DeleteKeyAsync(lifetime.Token);
+            if (disposed) return;
+            SetNexusStatus("Settings.Nexus.Deleted");
+            ClearNexusAccount();
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or InvalidOperationException)
         {
-            NexusStatusText = Loc("Nexus.Error.Unavailable");
+            if (IsLive) SetNexusStatus("Nexus.Error.Unavailable");
         }
-        finally { NexusBusy = false; }
+        finally { if (!disposed) NexusBusy = false; }
     }
 
     // API Access page on the site; the user creates or copies the personal key there.
@@ -412,7 +508,9 @@ public partial class SettingsViewModel : ViewModelBase
         UpdateStatusText = Loc("Settings.Updates.Checking");
         try
         {
-            UpdateCheckResult result = await updates.CheckAsync();
+            UpdateCheckResult result = await updates.CheckAsync(lifetime.Token);
+            // A closed page is not relabelled by an answer that arrived after its Dispose.
+            if (disposed) return;
             UpdateCurrentVersion = updates.CurrentVersion;
             UpdateAvailable = result.Outcome == UpdateOutcome.Available;
             UpdateStatusText = result.Outcome switch
@@ -426,7 +524,7 @@ public partial class SettingsViewModel : ViewModelBase
                 _ => UpdateErrorText(result.Error)
             };
         }
-        finally { UpdateBusy = false; }
+        finally { if (!disposed) UpdateBusy = false; }
     }
 
     [RelayCommand(CanExecute = nameof(CanInstallUpdate))]
@@ -439,11 +537,13 @@ public partial class SettingsViewModel : ViewModelBase
         {
             var progress = new Progress<int>(value =>
             {
+                if (disposed) return;
                 UpdateProgress = value;
                 UpdateStatusText = string.Format(CultureInfo.CurrentCulture,
                     Loc("Settings.Updates.DownloadingProgress"), value);
             });
             UpdateDownloadResult result = await updates.DownloadAsync(progress);
+            if (disposed) return;
             if (!result.Success)
             {
                 UpdateStatusText = UpdateErrorText(result.Error);
@@ -454,7 +554,7 @@ public partial class SettingsViewModel : ViewModelBase
             UpdateError apply = updates.ApplyAndRestart();
             if (apply != UpdateError.None) UpdateStatusText = UpdateErrorText(apply);
         }
-        finally { UpdateBusy = false; }
+        finally { if (!disposed) UpdateBusy = false; }
     }
 
     private string UpdateErrorText(UpdateError error) => string.Format(CultureInfo.CurrentCulture,
@@ -486,15 +586,28 @@ public partial class SettingsViewModel : ViewModelBase
     private bool CanManageSecrets => !SecretsBusy;
 
     // Reads a random key that was never written: reports availability without touching any secret.
+    // A manual refresh is a command like any other: only the page's own closing is expected, every
+    // other failure propagates to its caller.
     [RelayCommand(CanExecute = nameof(CanManageSecrets))]
-    private async Task RefreshStatusAsync() => await UpdateStatusAsync();
+    private Task RefreshStatusAsync() => RunProbe(UpdateStatusAsync, lifetime.Token);
+
+    // The probe runs from the constructor, so the page's lifetime ends it: cancelled is the page
+    // closing, not a store answer.
+    private static async Task RunProbe(Func<Task> probe, CancellationToken lifetime)
+    {
+        try { await probe(); }
+        catch (OperationCanceledException) when (lifetime.IsCancellationRequested) { }
+    }
 
     private async Task UpdateStatusAsync()
     {
+        var token = lifetime.Token;
         string state = "available", error = "";
         try
         {
-            if (await activeStore.GetAsync("probe-" + Guid.NewGuid().ToString("N"), CancellationToken.None) is { } probe)
+            // A closed page never probes the store: the answer would only be written to state nobody reads.
+            if (disposed) return;
+            if (await activeStore.GetAsync("probe-" + Guid.NewGuid().ToString("N"), token) is { } probe)
                 CryptographicOperations.ZeroMemory(probe);
         }
         catch (SecretStoreException ex) { (state, error) = Describe(ex.Code); }
@@ -505,6 +618,8 @@ public partial class SettingsViewModel : ViewModelBase
         string hint = HintFor(state);
         await Dispatcher.UIThread.InvokeAsync(() =>
         {
+            // Checked inside the posted block too: the page may have been closed while this waited.
+            if (disposed) return;
             NeedsMigration = pending;
             SecretStateText = LocalizationService.Instance["Settings.Secrets.State." + state];
             SecretHintText = hint;
@@ -529,6 +644,66 @@ public partial class SettingsViewModel : ViewModelBase
 
     private static string Loc(string key) => LocalizationService.Instance[key];
 
+    private static string LocalizedFormat(string key, params object[] args) =>
+        string.Format(CultureInfo.CurrentCulture, Loc(key), args);
+
+    // A cleared status stays cleared: the key is dropped and nothing rebuilds it until a new request.
+    private void SetNexusStatus(string key)
+    {
+        nexusTexts = nexusTexts with { StatusKey = key };
+        NexusStatusText = Loc(key);
+    }
+
+    private void ClearNexusStatus()
+    {
+        nexusTexts = nexusTexts with { StatusKey = null };
+        NexusStatusText = "";
+    }
+
+    private void SetNexusOAuthText(string key)
+    {
+        nexusTexts = nexusTexts with { OAuthKey = key };
+        NexusOAuthStatusText = Loc(key);
+    }
+
+    private void ClearNexusOAuthText()
+    {
+        nexusTexts = nexusTexts with { OAuthKey = null };
+        NexusOAuthStatusText = "";
+    }
+
+    // Called by the view every time the page is shown. The subscription belongs to the view, not to the
+// page: a page navigated away from and back to gets a new view, and the stored sentences must follow
+// the language again. Subscribing twice is the same as once, and a page disposed in between stays dead.
+    public void AttachLanguage()
+    {
+        if (disposed) return;
+        var source = LocalizationService.Instance;
+        source.PropertyChanged -= OnLanguageChanged;
+        source.PropertyChanged += OnLanguageChanged;
+    }
+
+    // The page kept no handler once it is closed: a subscription left behind by a view that was
+    // torn down before this page is not reached again.
+    public void DetachLanguage() => LocalizationService.Instance.PropertyChanged -= OnLanguageChanged;
+
+    private void OnLanguageChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+    {
+        // Only the plain switch starts a rename: the indexer notice that follows it would rename twice.
+        if (e.PropertyName != nameof(LocalizationService.CurrentLanguage)) return;
+        RelocalizeNexus();
+    }
+
+    // PAK-147: from the stored answer, not from the shown text: the account, free/premium, the
+    // limits, the OAuth notice and the status are formatted again in the new language, offline.
+    private void RelocalizeNexus()
+    {
+        if (disposed) return;
+        if (nexusTexts.StatusKey is { } statusKey) NexusStatusText = Loc(statusKey);
+        if (nexusTexts.OAuthKey is { } oauthKey) NexusOAuthStatusText = Loc(oauthKey);
+        if (nexusUser is { } user && nexusLimits is { } limits) ShowNexusAccount(user, limits);
+    }
+
     private string HintFor(string state) => state switch
     {
         "locked" => Loc("Settings.Secrets.Hint.UnlockWallet"),
@@ -545,12 +720,14 @@ public partial class SettingsViewModel : ViewModelBase
         SecretsBusy = true;
         try
         {
-            await SecretMigration.SetConsentAsync(secretDirectory, true, CancellationToken.None);
-            await migrateSecrets(secretKeys, CancellationToken.None);
+            await SecretMigration.SetConsentAsync(secretDirectory, true, lifetime.Token);
+            await migrateSecrets(secretKeys, lifetime.Token);
+            if (disposed) return;
             SecretStatusText = Loc("Settings.Secrets.Migrated");
         }
         catch (Exception ex)
         {
+            if (!IsLive) return;
             SecretStatusText = ex switch
             {
                 SecretStoreException store => Describe(store.Code).Error,
@@ -562,7 +739,7 @@ public partial class SettingsViewModel : ViewModelBase
                 _ => Loc("Settings.Secrets.Error.Unavailable")
             };
         }
-        finally { SecretsBusy = false; }
+        finally { if (!disposed) SecretsBusy = false; }
         await UpdateStatusAsync();
     }
 
@@ -580,11 +757,16 @@ public partial class SettingsViewModel : ViewModelBase
         SecretsBusy = true;
         try
         {
+            // The session store is switched even for a closed page: this state belongs to the session,
+            // not to the page, and a reopened page must see the unlocked store.
             activeStore = new ConsentFileStore(secretDirectory, true, password);
-            SecretProvider = ProviderFor(activeStore);
-            SecretStatusText = Loc("Settings.Secrets.FallbackUnlocked");
+            if (!disposed)
+            {
+                SecretProvider = ProviderFor(activeStore);
+                SecretStatusText = Loc("Settings.Secrets.FallbackUnlocked");
+            }
         }
-        finally { SecretsBusy = false; }
+        finally { if (!disposed) SecretsBusy = false; }
         await UpdateStatusAsync();
     }
 
@@ -593,12 +775,16 @@ public partial class SettingsViewModel : ViewModelBase
     {
         if (!CanDelete) return;
         SecretsBusy = true;
+        // The token for the whole run: a closed page stops deleting at the next key boundary. A key
+        // already being deleted still finishes, so a session store never keeps half of a key.
+        var token = lifetime.Token;
         string error = "";
         try
         {
             foreach (string key in secretKeys)
             {
-                try { await activeStore.DeleteAsync(key, CancellationToken.None); }
+                if (token.IsCancellationRequested) return;
+                try { await activeStore.DeleteAsync(key, token); }
                 catch (SecretStoreException ex) { error = Describe(ex.Code).Error; }
                 catch (CryptographicException ex) { error = Describe(CodeOf(ex)).Error; }
                 // A session-only fallback store is not the whole picture: the platform store may still hold the key.
@@ -610,21 +796,42 @@ public partial class SettingsViewModel : ViewModelBase
             // The device key was deleted with the rest: forget the identity it produced.
             if (secretKeys.Contains(DeviceKeyStore.SecretKey, StringComparer.Ordinal))
                 DeviceIdentityServices.Current?.KeyStore.Invalidate();
+            if (disposed) return;
             SecretStatusText = error.Length > 0 ? error : Loc("Settings.Secrets.Deleted");
         }
         finally
         {
-            SecretsBusy = false;
-            ConfirmDelete = false;
-            NexusSignedIn = false;
+            // A closed page keeps the state it was closed with, like every other request on this page.
+            if (!disposed)
+            {
+                SecretsBusy = false;
+                ConfirmDelete = false;
+                NexusSignedIn = false;
+            }
         }
         await UpdateStatusAsync();
     }
 
+    // PAK-147: the switch is applied by the service before any handler runs and is not rolled back
+    // when one fails, so the language is persisted as soon as it was applied - and the handler's
+    // failure is rethrown afterwards, never swallowed.
     partial void OnSelectedLanguageChanged(string value)
     {
-        LocalizationService.Instance.CurrentLanguage = value;
+        try { LocalizationService.Instance.CurrentLanguage = value; }
+        catch
+        {
+            SaveIfApplied(value);
+            throw;
+        }
         Save();
+    }
+
+    // A refused or not-offered switch leaves the service on the language it had: it must not be
+    // written, only the language that was really applied.
+    private void SaveIfApplied(string value)
+    {
+        if (string.Equals(LocalizationService.Instance.CurrentLanguage, value, StringComparison.Ordinal))
+            Save();
     }
 
     partial void OnNexusClientIdChanged(string value) => nexus.ConfigureClientId(value);

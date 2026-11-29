@@ -243,13 +243,18 @@
             <ItemsControl ItemsSource="{Binding PlanSteps}">
               <ItemsControl.ItemTemplate><DataTemplate><Border Classes="statusBox" Margin="0,2"><TextBlock Text="{Binding}" TextWrapping="Wrap" /></Border></DataTemplate></ItemsControl.ItemTemplate>
             </ItemsControl>
+            <Border Classes="statusBox" IsVisible="{Binding HasBaseFetchNotice}" AutomationProperties.LiveSetting="Polite"
+                    AutomationProperties.Name="{Binding BaseFetchNotice}">
+              <TextBlock Text="{Binding BaseFetchNotice}" TextWrapping="Wrap" />
+            </Border>
             <ItemsControl ItemsSource="{Binding InstallPlanWarnings}" AutomationProperties.LiveSetting="Polite">
               <ItemsControl.ItemTemplate><DataTemplate><Border Classes="statusBox" Background="{DynamicResource SoftBrush}" Margin="0,2"><TextBlock Text="{Binding}" TextWrapping="Wrap" /></Border></DataTemplate></ItemsControl.ItemTemplate>
             </ItemsControl>
           </StackPanel>
           <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
             <Button Classes="secondary" Command="{Binding CancelPlanCommand}" Content="{Binding [Catalog.Cancel], Source={x:Static services:LocalizationService.Instance}}" />
-            <Button Classes="primary" Command="{Binding ConfirmInstallCommand}" Content="{Binding [Catalog.ConfirmInstall], Source={x:Static services:LocalizationService.Instance}}" />
+            <Button Classes="primary" Command="{Binding ConfirmInstallCommand}" IsEnabled="{Binding CanConfirmPlan}"
+                    Content="{Binding PlanConfirmLabel}" AutomationProperties.Name="{Binding PlanConfirmLabel}" />
           </StackPanel>
         </Grid>
       </Border>
@@ -257,9 +262,15 @@
     <Border Grid.RowSpan="2" Classes="modalShade" IsVisible="{Binding IsProgressOpen}" ZIndex="11">
       <Border Classes="modalCard" Width="480" MaxWidth="520" HorizontalAlignment="Center" VerticalAlignment="Center">
         <StackPanel Spacing="12">
-          <TextBlock Text="{Binding [Catalog.InstallProgress], Source={x:Static services:LocalizationService.Instance}}" FontSize="18" FontWeight="Bold" />
-          <ProgressBar Minimum="0" Maximum="100" Value="{Binding InstallProgress}" Height="8" />
-          <TextBlock Text="{Binding ProgressDescription}" Classes="muted" TextWrapping="Wrap" />
+          <TextBlock Text="{Binding [Catalog.InstallProgress], Source={x:Static services:LocalizationService.Instance}}" FontSize="18" FontWeight="Bold" AutomationProperties.HeadingLevel="2" />
+          <ProgressBar Minimum="0" Maximum="100" Value="{Binding InstallProgress}" Height="8"
+                       AutomationProperties.Name="{Binding ProgressLine}" />
+          <TextBlock Text="{Binding ProgressLine}" Classes="muted" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
+          <!-- The run can always be stopped from where it is shown: the same command the plan
+               gate's Cancel uses, named so a reader says what it stops. -->
+          <Button Classes="secondary" HorizontalAlignment="Right" Command="{Binding CancelPlanCommand}"
+                  Content="{Binding [Catalog.Cancel], Source={x:Static services:LocalizationService.Instance}}"
+                  AutomationProperties.Name="{Binding [Catalog.CancelPreparation], Source={x:Static services:LocalizationService.Instance}}" />
         </StackPanel>
       </Border>
     </Border>
@@ -283,11 +294,13 @@
     <Border Grid.RowSpan="2" Classes="modalShade" IsVisible="{Binding IsFailureOpen}" ZIndex="12">
       <Border Classes="modalCard" Width="500" MaxWidth="540" HorizontalAlignment="Center" VerticalAlignment="Center">
         <StackPanel Spacing="12">
-          <TextBlock Text="{Binding [Catalog.InstallFailed], Source={x:Static services:LocalizationService.Instance}}" FontSize="18" FontWeight="Bold" />
-          <TextBlock Text="{Binding InstallErrorKey, Converter={x:Static services:LocKeyConverter.Instance}}" Classes="muted" TextWrapping="Wrap" />
+          <TextBlock Text="{Binding [Catalog.InstallFailureTitle], Source={x:Static services:LocalizationService.Instance}}" FontSize="18" FontWeight="Bold" TextWrapping="Wrap" />
+          <TextBlock Text="{Binding InstallErrorText}" Classes="muted" TextWrapping="Wrap"
+                     AutomationProperties.LiveSetting="Polite" AutomationProperties.Name="{Binding InstallErrorText}" />
           <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
             <Button Classes="secondary" Command="{Binding CloseFailureCommand}" Content="{Binding [Catalog.Cancel], Source={x:Static services:LocalizationService.Instance}}" />
-            <Button Classes="primary" Command="{Binding RetryInstallCommand}" Content="{Binding [Catalog.Retry], Source={x:Static services:LocalizationService.Instance}}" />
+            <Button Classes="primary" Command="{Binding RetryInstallCommand}" Content="{Binding RetryLabel}"
+                    AutomationProperties.Name="{Binding RetryLabel}" />
           </StackPanel>
         </StackPanel>
       </Border>

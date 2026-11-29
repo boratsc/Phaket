@@ -128,6 +128,8 @@
                     </DataTemplate>
                   </ComboBox.ItemTemplate>
                 </ComboBox>
+                <TextBlock Classes="muted" TextWrapping="Wrap" Text="{Binding PackageStateText}"
+                           IsVisible="{Binding PackageStateText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
               </StackPanel>
               <StackPanel Orientation="Horizontal" Spacing="9">
                 <Button Classes="primary" Command="{Binding PlayCommand}" IsEnabled="{Binding !IsPreparingPackage}"
@@ -161,8 +163,10 @@
                       <MenuItem Header="{Binding [Report.Title], Source={x:Static services:LocalizationService.Instance}}" Command="{Binding OpenReportCommand}" />
                       <MenuItem Header="{Binding [Game.LaunchOptions], Source={x:Static services:LocalizationService.Instance}}" Command="{Binding PrepareLaunchOptionsCommand}" />
                       <!-- PAK-145: the shortcut lives in "Więcej" (a one-time setup), the question
-                           it asks opens as a card right under the actions. -->
+                           it asks opens as a card right under the actions. A Windows-only package
+                           on this host has nothing to add (PAK-146 E); removing stays possible. -->
                       <MenuItem Command="{Binding ToggleSteamShortcutCommand}"
+                                IsEnabled="{Binding CanAddSteamShortcut}"
                                 Header="{Binding SteamToggleLabel}"
                                 AutomationProperties.Name="{Binding SteamToggleLabel}" />
                     </MenuFlyout>

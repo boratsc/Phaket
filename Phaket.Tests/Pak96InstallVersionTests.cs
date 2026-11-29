@@ -73,7 +73,7 @@ public sealed class Pak96InstallVersionTests
     private sealed class HostVanilla : IBaseGameSource
     {
         public int Calls { get; private set; }
-        public Task<BaseGamePrepareResult> TryPrepareAsync(string store, string version, string? manifestId, string targetDirectory, CancellationToken ct = default)
+        public Task<BaseGamePrepareResult> TryPrepareAsync(string store, string version, string? manifestId, string targetDirectory, CancellationToken ct = default, string? depotId = null)
         {
             Calls++;
             Directory.CreateDirectory(targetDirectory);

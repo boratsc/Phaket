@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using Avalonia.Headless.XUnit;
 using Phaket.Core.Execution;
 using Phaket.Services;
 using Phaket.ViewModels;
@@ -10,10 +11,25 @@ namespace Phaket.Tests;
 // Tests only ever spawn and stop their own helper process, never a real game.
 // The helper is a POSIX `sleep` or a Windows `ping`; both paths of ProcessTracker
 // (pidfd/signal and OpenProcess/GetProcessTimes/TerminateProcess) are exercised for real.
+//
+// PAK-147: the status sentences are Polish only when the shared language is Polish, and the
+// ProcessTracker helper that builds them replaces the message with its English form whenever
+// LocalizationService has been switched to "en" by an earlier test. The view-model tests pin the
+// language for their own body and put it back in finally; both are AvaloniaFacts, so every switch
+// and every restore happens on the session's UI thread, where the view models live.
 public class LaunchProcessTrackingTests : IDisposable
 {
     private readonly string root = Directory.CreateTempSubdirectory("phaket-launch-track-").FullName;
     private string Store => Path.Combine(root, "processes.json");
+
+    private readonly string previousLanguage = LocalizationService.Instance.CurrentLanguage;
+
+    public void Dispose()
+    {
+        LocalizationService.Instance.CurrentLanguage = previousLanguage;
+        try { Directory.Delete(root, recursive: true); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+    }
 
     // Helper: a long-running process of ours. POSIX: `sleep 300`. Windows: `ping` (each count waits
     // ~1 s) started directly, never `cmd /c ...`, so the recorded PID is the process that is
@@ -153,8 +169,16 @@ public class LaunchProcessTrackingTests : IDisposable
         finally { KillTree(record.Pid); }
     }
 
-    [Fact]
+    [AvaloniaFact]
     public void ViewModelAsksThenStopsTheTrackedProcess()
+    {
+        // The status sentence is the language's; pin it for this body and put it back in finally.
+        LocalizationService.Instance.CurrentLanguage = "pl-PL";
+        try { ViewModelAsksThenStopsTheTrackedProcess_(); }
+        finally { LocalizationService.Instance.CurrentLanguage = previousLanguage; }
+    }
+
+    private void ViewModelAsksThenStopsTheTrackedProcess_()
     {
         var service = new LaunchService(Store);
         var vm = new GameViewModel(new GameCatalogItem(new Phaket.Core.Omrl.GameDefinition("among-us",
@@ -183,8 +207,15 @@ public class LaunchProcessTrackingTests : IDisposable
         finally { KillTree(record.Pid); }
     }
 
-    [Fact]
+    [AvaloniaFact]
     public void ViewModelFailsClosedWhenTheRecordDoesNotMatch()
+    {
+        LocalizationService.Instance.CurrentLanguage = "pl-PL";
+        try { ViewModelFailsClosedWhenTheRecordDoesNotMatch_(); }
+        finally { LocalizationService.Instance.CurrentLanguage = previousLanguage; }
+    }
+
+    private void ViewModelFailsClosedWhenTheRecordDoesNotMatch_()
     {
         var service = new LaunchService(Store);
         var vm = new GameViewModel(new GameCatalogItem(new Phaket.Core.Omrl.GameDefinition("among-us",
@@ -227,11 +258,5 @@ public class LaunchProcessTrackingTests : IDisposable
             process.WaitForExit(5000);
         }
         catch (Exception e) when (e is ArgumentException or InvalidOperationException or System.ComponentModel.Win32Exception) { }
-    }
-
-    public void Dispose()
-    {
-        try { Directory.Delete(root, recursive: true); }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
     }
 }

@@ -19,7 +19,15 @@ public sealed record PlanExecutionContext(
     string? VanillaCacheRoot = null,
     // PAK-142: the installation this plan belongs to, used to key the baseline. Null falls
     // back to ProfileId, which is a profile, not an installation: pass the real one.
-    string? InstallationId = null);
+    string? InstallationId = null,
+    // PAK-146 review: 'cache-only' refuses every game.provision the verified cache does not answer,
+    // so a tree that disappears or changes after the plan is refused instead of fetched. Null keeps
+    // the ordinary fetch. A provision that IS answered still copies that entry into the game root,
+    // so the host must have materialized the same bytes (the copy never touches a subdirectory).
+    string? ProvisionPolicy = null)
+{
+    public const string CacheOnlyProvision = "cache-only";
+}
 
 public enum DivergencePolicy { Fail, Restore, Skip }
 
@@ -49,8 +57,16 @@ public sealed class PlanExecutor : IPlanExecutorHost, IPlanLifecycle
     private readonly Action<string>? faultHook;
     private PlanLifecycle? lifecycle;
 
-    public PlanExecutor(PlanExecutionContext context, Action<string>? faultHook = null)
+    // PAK-146 review: the window between "the host accepted the plan" and "the executor runs" is an
+    // argument on purpose (a process-wide hook would not say which plan it belongs to). A test
+    // uses it to drop or swap the cache there; production passes nothing. It adds no check — the
+    // plan entry (RefuseProvisionPlan) is what refuses, and it runs after this hook.
+    public PlanExecutor(PlanExecutionContext context, Action<string>? faultHook = null, Action? acceptedPlan = null)
     {
+        acceptedPlan?.Invoke();
+        // An unknown policy would silently read as "fetch allowed": refuse it at construction.
+        if (context.ProvisionPolicy is { } policy && policy != PlanExecutionContext.CacheOnlyProvision)
+            throw new PhaketException(ErrorCodes.ValidationFailed, ("detail", $"unknown provision policy '{policy}'"));
         this.context = context;
         this.faultHook = faultHook;
         stateRoot = context.StateRoot ?? context.ProfileRoot;
@@ -66,13 +82,45 @@ public sealed class PlanExecutor : IPlanExecutorHost, IPlanLifecycle
 
     // Save backup before the first write. InstallOrchestrator asks through IPlanLifecycle;
     // Execute asks the same instance directly, so a host that skips Approve is covered too.
-    PlanApproval IPlanLifecycle.Begin(OperationPlan plan) => Lifecycle.Begin(plan);
+    PlanApproval IPlanLifecycle.Begin(OperationPlan plan)
+    {
+        RefuseProvisionPlan(plan);
+        return Lifecycle.Begin(plan);
+    }
+
+    // PAK-146 review: CopyOne is refused, so a plan with game.provision can only ever fail at that
+    // operation — after the save backup, the journal and every operation before it. The refusal
+    // therefore comes first, at EVERY entry this class has (lifecycle Begin, orchestrator
+    // BeginWithAnswer, Approve, Execute, Complete and each ExecuteOperation), so the backup, the journal,
+    // the earlier operations and any receipt never happen. Same rule, same code as the
+    // per-operation line in ExecuteOperation; a plan without a provision passes.
+    //
+    // The whole attempt is one transaction from the caller's view: InstallPreparation carries
+    // several plans, and its failure path rolls back everything it ran (journal, registry,
+    // profile). A plan 3 of 4 refused by preflight would therefore delete plans 1-2, so the
+    // attempt-wide entry (Approve) refuses when ANY plan of the attempt carries a provision.
+    // The list is read ONCE into an array: a plan that appends an operation between the check
+    // and the run is caught by the same check in ExecuteOperation, never run unchecked.
+    private void RefuseProvisionPlan(OperationPlan plan) => RefuseProvision([plan]);
+
+    // The one implementation, also used by the host that runs several plans as one attempt: a
+    // plan whose operations (as they are NOW) contain a refused provision is refused with the
+    // executor's code, so none of the attempt's plans has written when a later one is refused.
+    public static void RefuseProvision(IReadOnlyList<OperationPlan> attempt)
+    {
+        foreach (var plan in attempt.ToArray())
+            if (plan.Operations.ToArray().FirstOrDefault(o => o.Kind == "game.provision") is { } provision)
+                throw PackageMaterializer.Disabled(provision.TargetPath);
+    }
 
     // The orchestrator's entry: the save backup still runs, and the user's answer (null when the
     // dialog was cancelled) says whether an undecided conflict may block the transaction.
     internal PlanApproval BeginWithAnswer(OperationPlan plan, IReadOnlyDictionary<string, ConflictDecision>? decisions,
-        CancellationToken ct) =>
-        Lifecycle.BeginAsync(plan, ct: ct, waitsForDecision: decisions is null).GetAwaiter().GetResult().Approval;
+        CancellationToken ct)
+    {
+        RefuseProvisionPlan(plan); // before the save backup, as on the IPlanLifecycle entry
+        return Lifecycle.BeginAsync(plan, ct: ct, waitsForDecision: decisions is null).GetAwaiter().GetResult().Approval;
+    }
 
     public static ExecutionJournal? LoadJournal(string profileRoot)
     {
@@ -86,6 +134,9 @@ public sealed class PlanExecutor : IPlanExecutorHost, IPlanLifecycle
     {
         if (plan.Operations.Count == 0)
             throw new PhaketException(ErrorCodes.ValidationFailed, ("detail", "Cannot execute an empty plan."));
+        // Before the journal file exists: an adapter or host that approves first would otherwise
+        // overwrite the journal of a real transaction and plan writes it cannot finish.
+        RefuseProvisionPlan(plan);
         var journal = new ExecutionJournal(ExecutionJournal.CurrentSchemaVersion,
             Guid.NewGuid().ToString("N"), plan.PlanId, JournalState.Approved, []);
         Persist(journal);
@@ -97,6 +148,9 @@ public sealed class PlanExecutor : IPlanExecutorHost, IPlanLifecycle
     {
         if (journal.State is not (JournalState.Approved or JournalState.Interrupted or JournalState.Failed or JournalState.Executing))
             throw new PhaketException(ErrorCodes.ValidationFailed, ("detail", $"journal state {journal.State} cannot execute"));
+        // Before the save backup below and every write: a plan that carries a refused provision
+        // never starts a transaction (see RefuseProvisionPlan).
+        RefuseProvisionPlan(plan);
         using var gate = LockInstallation();
         var executionStarted = journal.State == JournalState.Executing;
         try
@@ -110,7 +164,7 @@ public sealed class PlanExecutor : IPlanExecutorHost, IPlanLifecycle
             journal = journal with { State = JournalState.Executing };
             Persist(journal);
             executionStarted = true;
-            foreach (var operation in operations)
+            foreach (var operation in operations.ToArray())
             {
                 ct.ThrowIfCancellationRequested();
                 journal = ExecuteOperation(plan, journal, operation.OpId);
@@ -143,6 +197,9 @@ public sealed class PlanExecutor : IPlanExecutorHost, IPlanLifecycle
 
     public ExecutionJournal Complete(OperationPlan plan, ExecutionJournal journal)
     {
+        // PAK-146 review: a journal completed from here still writes the Completed journal and the
+        // baseline, so a plan with a refused provision never completes a transaction around it.
+        RefuseProvisionPlan(plan);
         foreach (var verify in plan.Verification)
             VerifyOperation(verify);
         journal = journal with { State = JournalState.Completed };
@@ -282,6 +339,13 @@ public sealed class PlanExecutor : IPlanExecutorHost, IPlanLifecycle
         var existing = entries.FirstOrDefault(e => e.Intent.OpId == opId);
         if (existing is { Verified: true }) return journal; // resume: idempotent skip
 
+        // PAK-146 review: a provision ends in PlanExecutor.CopyVanilla, which is fail-closed while
+        // PackageMaterializer refuses the per-file copy, so the operation can never write a game
+        // file. Refused before the cache, the lock, the staging, the source and the journal: no
+        // fetch/promote may run for a plan that cannot be finished, and no game.provision entry is
+        // recorded. Any policy (null included) hits this line; only a remove of that refusal opens it.
+        if (operation.Kind == "game.provision")
+            throw PackageMaterializer.Disabled(operation.TargetPath);
         var ledger = OwnershipLedger.Load(ledgerPath);
         journal = journal with { State = JournalState.Executing };
         try
@@ -579,14 +643,44 @@ public sealed class PlanExecutor : IPlanExecutorHost, IPlanLifecycle
             ?? throw new PhaketException(ErrorCodes.ValidationFailed, ("detail", "game.provision missing version"));
         var manifestId = parameters.GetValueOrDefault("manifestId");
         var cacheDir = VanillaCache.DirectoryFor(CacheRoot, context.Game.Slug, store, version);
+        // PAK-146 review: under 'cache-only' the decided plan is the only authority. From here on
+        // this method both reads and writes (the lock, staging, finally a fetch), so the decision
+        // is taken before the first of them and re-taken on every entry — a caller accepting the
+        // plan never leaves a fetch behind. Only a cache that answers this exact store+version+
+        // manifest continues; a missing or changed tree is refused, never repaired by a fetch.
+        if (context.ProvisionPolicy == PlanExecutionContext.CacheOnlyProvision
+            && !HasCachedVanilla(cacheDir, store, version, manifestId))
+            throw new PhaketException(ErrorCodes.ArtifactMissing,
+                ("artifact", $"vanilla {store} {version}"), ("path", cacheDir));
+        // Fail closed BEFORE the lock, the staging directory and the promotion, whatever the state
+        // of the cache: Promote deletes an existing entry recursively, and the lock/staging write
+        // under the cache key. Both overlap directions are refused — the installation inside the
+        // cache (the promotion would delete the user's game tree) and a cache nested inside the
+        // installation (the copy would write into the tree it reads, and the mods in it would be
+        // trusted as "the pinned vanilla"). A valid cache never makes an overlap acceptable.
+        // A trusted entry is copied into the game root, so it must still name this exact build; an
+        // overlap it is part of is caught below whether the entry exists or not. A refusal is
+        // final: the entry matters, so it is never deleted or fetched over.
+        RefuseUnsafeCachedVanilla(cacheDir, store, version, manifestId);
+        RefuseOverlappingCache(cacheDir, store, version);
         // Two parallel installs of the same game+version fetch once; the second waits and
         // then finds the promoted cache instead of downloading its own copy.
         using var gate = VanillaCache.Lock(VanillaCache.LockPath(CacheRoot, context.Game.Slug, store, version));
         if (HasCachedVanilla(cacheDir, store, version, manifestId)) return;
+        // The entry the plan was made for is not answered here — changed or gone between the check
+        // above and this lock. 'cache-only' never fetches it back: the run is refused as planned.
+        if (context.ProvisionPolicy == PlanExecutionContext.CacheOnlyProvision)
+            throw new PhaketException(ErrorCodes.ArtifactMissing, ("artifact", $"vanilla {store} {version}"));
+        // Unlinked while the lock was awaited and the cache path may have changed under it: the
+        // tree guards are checked again before anything (staging, fetch) is created below.
+        RefuseOverlappingCache(cacheDir, store, version);
         if (context.BaseGameSource is null)
             throw new PhaketException(ErrorCodes.ArtifactMissing, ("artifact", $"vanilla {store} {version}"));
         // The tool fills a staging directory; only a completed fetch is promoted into the
         // cache, so a failed or killed download never leaves a tree another install trusts.
+        // The key scope now exists (Lock created it) and staging is written under it: one more
+        // check, so nothing is fetched into a tree that is not the cache's own.
+        RefuseOverlappingCache(cacheDir, store, version);
         var staging = VanillaCache.StagingDirectoryFor(CacheRoot, context.Game.Slug, store, version);
         try
         {
@@ -602,13 +696,106 @@ public sealed class PlanExecutor : IPlanExecutorHost, IPlanLifecycle
                     (prepared.Parameters ?? new Dictionary<string, string>()).Select(p => (p.Key, p.Value)).ToArray());
             VanillaCache.WriteMarker(staging, new VanillaCacheMarker(store, version, manifestId,
                 "host-runner", DateTimeOffset.UtcNow));
-            VanillaCache.Promote(staging, cacheDir);
+            // Last check before publication: the fetch may have waited on the user. The cache must
+            // still be the same place (real and lexical names resolve alike) and its trees must
+            // still be disjoint; otherwise nothing is published and the staging tree is dropped
+            // below. This is a check, not a TOCTOU fix: a concurrent writer between here and the
+            // rename is only caught by Publish refusing a non-empty target, never by a delete.
+            if (TryCanonical(CacheRoot) is not { } rootNow
+                || !PathsEqual(rootNow, CacheRoot)
+                || TryCanonical(context.GameRoot) is not { } gameNow
+                || TryCanonical(cacheDir) is not { } cacheNow
+                || PathBoundary.IsWithin(cacheNow, gameNow) || PathBoundary.IsWithin(gameNow, cacheNow))
+                throw new PhaketException(ErrorCodes.ArtifactMissing,
+                    ("artifact", $"vanilla {store} {version}"), ("path", context.GameRoot));
+            // Publish is fail-closed, unlike Promote: it never deletes an existing directory and
+            // never replaces it with the fetch. Whatever sits at the key is left byte-identical and
+            // the newly fetched tree is dropped, so the caller may never assume its fetch landed.
+            if (!VanillaCachePublish.TryPublish(staging, cacheDir, CacheRoot))
+                throw new PhaketException(ErrorCodes.ValidationFailed,
+                    ("detail", $"vanilla cache entry appeared while fetching: {cacheDir}"));
+            if (!HasCachedVanilla(cacheDir, store, version, manifestId))
+                throw new PhaketException(ErrorCodes.ValidationFailed,
+                    ("detail", $"published vanilla cache entry is not trusted: {cacheDir}"));
         }
         finally
         {
             if (System.IO.Directory.Exists(staging)) System.IO.Directory.Delete(staging, recursive: true);
         }
     }
+
+    // Neither tree may contain the other, lexically or through a link: the promotion replaces
+    // the entry and a provision copies it into the game root, so an overlap either deletes user
+    // files or trusts them as vanilla. Both sides are canonicalized over EVERY existing
+    // component, and an unresolved link inside either tree is refused: it keeps a lexical name
+    // while pointing elsewhere, so a directory below it could hide the real overlap.
+    // Only for the no-cache case: with an entry present RefuseUnsafeCachedVanilla checks first.
+    private void RefuseOverlappingCache(string cacheDir, string store, string version)
+    {
+        // The game root exists (it is the installation being provisioned into), so a failure here
+        // is a real unresolved link and is refused. The cache side may legitimately be missing
+        // entirely (nothing has been fetched yet): it is then judged by its real existing ancestor.
+        var game = TryCanonical(context.GameRoot)
+            ?? throw new PhaketException(ErrorCodes.ArtifactMissing,
+                ("artifact", $"vanilla {store} {version}"), ("path", context.GameRoot));
+        var cache = TryCanonical(cacheDir)
+            ?? throw new PhaketException(ErrorCodes.ArtifactMissing,
+                ("artifact", $"vanilla {store} {version}"), ("path", cacheDir));
+        // Cross pairs too: one side may be reached only through a link while the other is not.
+        foreach (var (left, right) in new[] { (cache, game), (game, cache) })
+            if (PathBoundary.IsWithin(left, right))
+                throw new PhaketException(ErrorCodes.ArtifactMissing,
+                    ("artifact", $"vanilla {store} {version}"), ("path", context.GameRoot));
+    }
+
+    // A trusted entry is copied into the game root, so it must still name this exact build and lie
+    // where the cache is (real and lexical, both linking to the same place). A refusal is final:
+    // the entry matters, so it is never deleted or fetched over.
+    private bool RefuseUnsafeCachedVanilla(string cacheDir, string store, string version, string? manifestId)
+    {
+        if (!HasCachedVanilla(cacheDir, store, version, manifestId)) return false;
+        if (TryCanonical(cacheDir) is { } real && TryCanonical(CacheRoot) is { } realRoot
+            && PathBoundary.IsWithin(realRoot, real)) return true;
+        throw new PhaketException(ErrorCodes.ArtifactMissing, ("artifact", $"vanilla {store} {version}"));
+    }
+
+    // Where a path really is, including names that do not exist yet (the cache key before a fetch):
+    // the deepest EXISTING ancestor is resolved over every component and the missing names are
+    // appended, so a path whose parent does not exist still compares by where it would be created.
+    // Null when a link on the way cannot be resolved.
+    private static string? TryCanonical(string path)
+    {
+        try
+        {
+            var full = Path.GetFullPath(path);
+            var missing = new List<string>();
+            var existing = full;
+            while (!Directory.Exists(existing) && !File.Exists(existing))
+            {
+                if (Path.GetDirectoryName(existing) is not { } parent) return full;
+                missing.Add(Path.GetFileName(existing));
+                existing = parent;
+            }
+            missing.Reverse();
+            var real = PathBoundary.Resolve(existing, ".");
+            return missing.Count == 0
+                ? real
+                : Path.GetFullPath(Path.Combine(real, string.Join(Path.DirectorySeparatorChar, missing)));
+        }
+        catch (PhaketException) { return null; }
+        catch (IOException) { return null; }
+        catch (UnauthorizedAccessException) { return null; }
+        catch (ArgumentException) { return null; }
+    }
+
+    private static StringComparison SamePath =>
+        OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+
+    // A link on the way is fine as long as both names still reach the same place: the cache root
+    // may legitimately be given through one, but it may not have MOVED since it was checked.
+    private static bool PathsEqual(string canonical, string lexical) =>
+        string.Equals(canonical.TrimEnd(Path.DirectorySeparatorChar),
+            Path.GetFullPath(lexical).TrimEnd(Path.DirectorySeparatorChar), SamePath);
 
     // Exact store+version (and manifest when pinned) — the marker check is unchanged by PAK-100,
     // plus the content hash recorded at fetch time.
@@ -625,48 +812,75 @@ public sealed class PlanExecutor : IPlanExecutorHost, IPlanLifecycle
     {
         var cacheDir = ProvisionCacheDir(operation);
         if (!Directory.Exists(cacheDir)) return null; // fetched at execute time
-        return EnumerateVanilla(cacheDir);
+        try { return EnumerateVanilla(cacheDir); }
+        catch (PhaketException) { return null; } // a refused entry is journaled by the fetch path
     }
 
     private IReadOnlyList<string>? PlanProvisionDirs(PlannedOperation operation)
     {
         var cacheDir = ProvisionCacheDir(operation);
         if (!Directory.Exists(cacheDir)) return null;
-        return NewDirectoriesUnder(cacheDir, context.GameRoot);
+        try { return NewDirectoriesUnder(cacheDir, context.GameRoot); }
+        catch (PhaketException) { return null; }
     }
 
     // Copies cached vanilla into the game root, capturing base state per file.
     // The cache marker and hash sidecar are excluded: they are Phaket metadata, not game content.
+    // An overlap with the game root is already refused by RefuseOverlappingCache (in
+    // EnsureProvisionCache, before anything is fetched or promoted); the line below stays as a
+    // second check, and it is also the last word for a cache that cannot be read as a plain
+    // tree: no package is built from an entry whose content cannot be established.
     private IReadOnlyList<string> CopyVanilla(string cacheDir, OwnershipLedger ledger)
     {
+        // PAK-146 review: unreachable while CopyOne is refused (the operation is refused before
+        // this method runs). Kept honest for the re-enable: it goes through PackageMaterializer.
+        // CopyOne, which is fail-closed for now (a single-file write into an existing tree is the
+        // same name race as the tree build). Refused before the first CaptureBase, so a provision
+        // plan fails with this one code and no half-copied game root.
+        // shortcut: drop with CopyOne's refusal, when handle-based writes land.
+        throw PackageMaterializer.Disabled(context.GameRoot);
+#pragma warning disable CS0162 // the copy below is kept for the re-enable of CopyOne
         var created = new List<string>();
+        // The real trees, not the lexical names: a link on either side would hide an overlap.
+        // The root link itself is legitimate (it resolves to the same place) and not refused.
+        // An unresolved link (TryCanonical null) is an error, never "out of bounds = empty": a
+        // package with no vanilla would otherwise complete as if the copy had happened.
+        if (TryCanonical(context.GameRoot) is not { } game || TryCanonical(cacheDir) is not { } cache)
+            throw new PhaketException(ErrorCodes.PathOutOfBounds, ("path", cacheDir));
+        if (PathBoundary.IsWithin(cache, game) || PathBoundary.IsWithin(game, cache))
+            throw new PhaketException(ErrorCodes.PathOutOfBounds, ("path", cacheDir));
         foreach (var file in EnumerateVanilla(cacheDir))
         {
-            var relative = file[(Path.GetFullPath(cacheDir).Length + 1)..].Replace('\\', '/');
+            var relative = Path.GetRelativePath(cacheDir, file).Replace('\\', '/');
             var target = Path.Combine(context.GameRoot, relative);
             CaptureBase(relative, target, ledger);
             // Base-game files are intentionally outside writableAreas (recipes must
             // not write them); the boundary here is the per-version vanilla cache,
-            // which EnumerateVanilla never leaves. No RevalidateWrite on purpose.
+            // which EnumerateVanilla never leaves (it refuses a link instead of entering one).
+            // No RevalidateWrite on purpose.
             // PAK-146: reflink where the filesystem supports it, full copy otherwise.
-            PackageMaterializer.CopyOne(file, target);
+            BareTree.CopyFile(file, target, ErrorCodes.ArtifactMissing, cacheDir);
             created.Add(target);
         }
         ledger.Save(ledgerPath);
         return created;
+#pragma warning restore CS0162
     }
 
+    // Game content of the cache entry, refusing links (a link is not game content, and copying
+    // through it would read a file the cache does not own).
     private static IReadOnlyList<string> EnumerateVanilla(string cacheDir) =>
-        Directory.GetFiles(cacheDir, "*", SearchOption.AllDirectories)
-            .Where(f => Path.GetFileName(f) is not (VanillaCache.MarkerFileName or VanillaCache.HashFileName))
-            .OrderBy(f => f, StringComparer.Ordinal)
-            .ToArray();
+        BareTree.PackageFiles(cacheDir).ToArray();
 
     private static IReadOnlyList<string> NewDirectoriesUnder(string sourceDir, string targetRoot)
     {
         var sourceFull = Path.GetFullPath(sourceDir);
         var targetFull = Path.GetFullPath(targetRoot);
-        return Directory.GetDirectories(sourceFull, "*", SearchOption.AllDirectories)
+        var directories = Directory.GetDirectories(sourceFull, "*", SearchOption.AllDirectories);
+        foreach (var directory in directories)
+            if (BareTree.IsLink(directory))
+                throw new PhaketException(ErrorCodes.ArtifactMissing, ("artifact", sourceDir), ("path", directory));
+        return directories
             .Select(d => Path.Combine(targetFull, d[(sourceFull.Length + 1)..].Replace('\\', '/')))
             .Where(d => !Directory.Exists(d))
             .OrderBy(d => d.Length).ThenBy(d => d, StringComparer.Ordinal)

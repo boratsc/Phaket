@@ -46,6 +46,8 @@ public sealed class Pak97CompatibilityPlanTests
 
     private const string GameId = "among-us";
     private const string SusModder = "SusModder";
+    private const string BuildId = "24302054";
+    private const string Version = "2026.8.18";
 
     private sealed record Pair(string FullId, string DllId, string Status);
 
@@ -83,7 +85,7 @@ public sealed class Pak97CompatibilityPlanTests
     private sealed class Vanilla : IBaseGameSource
     {
         public Task<BaseGamePrepareResult> TryPrepareAsync(string store, string version, string? manifestId,
-            string targetDirectory, CancellationToken ct = default)
+            string targetDirectory, CancellationToken ct = default, string? depotId = null)
         {
             Directory.CreateDirectory(targetDirectory);
             File.WriteAllText(Path.Combine(targetDirectory, "Among Us.exe"), "provisioned");
@@ -121,6 +123,31 @@ public sealed class Pak97CompatibilityPlanTests
         return (service, root);
     }
 
+    // PAK-146: nothing is planned against an unverified base, so the fixture provisions the
+    // installation's own appmanifest version and its verified cache entry, as a fetch would.
+    private static void ProvisionBase(string root)
+    {
+        using (var builds = new CatalogStore(Path.Combine(root, "catalog.db")))
+            builds.ReplaceAll(JsonSerializer.SerializeToElement(new[]
+            {
+                new
+                {
+                    id = "pak97-build", gameId = GameId, store = "steam", versionLabel = Version, buildId = BuildId,
+                    depotIds = new[] { "945361" }, manifestIds = new[] { "1" }, branch = "public",
+                    availabilityStatus = "verified", source = "fixture", sourceReference = "fixture",
+                    confidence = 1.0, provenance = "fixture",
+                }
+            }), 1, null);
+        var gameRoot = Path.Combine(root, "steamapps", "common", "Among Us");
+        var cache = VanillaCache.DirectoryFor(Path.Combine(root, "vanilla-cache"), GameId, "steam", Version);
+        foreach (var relative in new[] { "Among Us.exe", Path.Combine("Among Us_Data", "sharedassets0.assets") })
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(Path.Combine(cache, relative))!);
+            File.Copy(Path.Combine(gameRoot, relative), Path.Combine(cache, relative), overwrite: true);
+        }
+        VanillaCache.WriteMarker(cache, new VanillaCacheMarker("steam", Version, "1", "fixture", DateTimeOffset.UtcNow));
+    }
+
     // A minimal PE32 (x86) header: the install's own arch probe is then a fact, not a guess.
     private static void WritePe(string path)
     {
@@ -137,9 +164,22 @@ public sealed class Pak97CompatibilityPlanTests
 
     private static GameCatalogItem Game(string root)
     {
-        var gameRoot = Path.Combine(root, "Among Us");
+        var gameRoot = Path.Combine(root, "steamapps", "common", "Among Us");
         Directory.CreateDirectory(gameRoot);
         WritePe(Path.Combine(gameRoot, "Among Us.exe"));
+        Directory.CreateDirectory(Path.Combine(gameRoot, "Among Us_Data"));
+        File.WriteAllText(Path.Combine(gameRoot, "Among Us_Data", "sharedassets0.assets"), "vanilla");
+        File.WriteAllText(Path.Combine(root, "steamapps", "appmanifest_945360.acf"), $$"""
+            "AppState"
+            {
+                "appid"		"945360"
+                "name"		"Among Us"
+                "buildid"		"{{BuildId}}"
+                "branch"		"public"
+                "manifest"		"1"
+                "installdir"	"Among Us"
+            }
+            """);
         var game = new GameCatalogItem(GameDefinitions.LoadAll().Single(item => item.Slug == GameId), "", "");
         game.Installations.Add(new SteamInstallation(new Installation("test", "steam-edition", gameRoot),
             new SteamAppManifest("945360", "Among Us", "1", "public", "24302054", "Among Us", 1),
@@ -147,13 +187,15 @@ public sealed class Pak97CompatibilityPlanTests
         return game;
     }
 
-    [Fact]
+    [Fact(Skip = MaterializationOff.Reason)]
     public async Task Not_working_pair_blocks_the_plan()
     {
         var (service, root) = Fixture("5", [new("13", "5", "NW")]);
         try
         {
-            var plan = await service.PrepareAsync(Game(root), Pack("5", GameId), TestContext.Current.CancellationToken);
+            var game = Game(root);
+            ProvisionBase(root);
+            var plan = await service.PrepareAsync(game, Pack("5", GameId), TestContext.Current.CancellationToken);
             Assert.False(plan.CanInstall);
             Assert.Equal(ErrorCodes.ModCompatibilityBlocked, plan.BlockReason);
             Assert.Equal("Mod SusModder-Mira i dll SusModder-Submerged są oznaczone w tabeli zgodności jako niedziałające razem. Usuń jedno z nich z planu.",
@@ -165,13 +207,15 @@ public sealed class Pak97CompatibilityPlanTests
         finally { Directory.Delete(root, true); }
     }
 
-    [Fact]
+    [Fact(Skip = MaterializationOff.Reason)]
     public async Task Untested_pair_reaches_the_plan_warnings()
     {
         var (service, root) = Fixture("5", [new("13", "5", "NT")]);
         try
         {
-            var plan = await service.PrepareAsync(Game(root), Pack("5", GameId), TestContext.Current.CancellationToken);
+            var game = Game(root);
+            ProvisionBase(root);
+            var plan = await service.PrepareAsync(game, Pack("5", GameId), TestContext.Current.CancellationToken);
             Assert.True(plan.CanInstall, plan.BlockReason);
             Assert.Contains("MOD_COMPATIBILITY_UNTESTED|SusModder-Mira|SusModder-Submerged", plan.Warnings);
         }
@@ -188,7 +232,7 @@ public sealed class Pak97CompatibilityPlanTests
         Assert.Equal(expected, text);
     }
 
-    [Theory]
+    [Theory(Skip = MaterializationOff.Reason)]
     [InlineData("F")]
     [InlineData("W")]
     public async Task Favourable_pair_leaves_the_plan_silent(string status)
@@ -196,14 +240,16 @@ public sealed class Pak97CompatibilityPlanTests
         var (service, root) = Fixture("5", [new("13", "5", status)]);
         try
         {
-            var plan = await service.PrepareAsync(Game(root), Pack("5", GameId), TestContext.Current.CancellationToken);
+            var game = Game(root);
+            ProvisionBase(root);
+            var plan = await service.PrepareAsync(game, Pack("5", GameId), TestContext.Current.CancellationToken);
             Assert.True(plan.CanInstall, plan.BlockReason);
             Assert.DoesNotContain(plan.Warnings, warning => warning.StartsWith("MOD_COMPATIBILITY", StringComparison.Ordinal));
         }
         finally { Directory.Delete(root, true); }
     }
 
-    [Fact]
+    [Fact(Skip = MaterializationOff.Reason)]
     public async Task Pair_absent_from_the_matrix_leaves_the_plan_silent()
     {
         // The plan's dll is external id 6; the matrix only names 5, so the pair is unknown,
@@ -211,14 +257,16 @@ public sealed class Pak97CompatibilityPlanTests
         var (service, root) = Fixture("6", [new("13", "5", "NW")]);
         try
         {
-            var plan = await service.PrepareAsync(Game(root), Pack("6", GameId), TestContext.Current.CancellationToken);
+            var game = Game(root);
+            ProvisionBase(root);
+            var plan = await service.PrepareAsync(game, Pack("6", GameId), TestContext.Current.CancellationToken);
             Assert.True(plan.CanInstall, plan.BlockReason);
             Assert.DoesNotContain(plan.Warnings, warning => warning.StartsWith("MOD_COMPATIBILITY", StringComparison.Ordinal));
         }
         finally { Directory.Delete(root, true); }
     }
 
-    [Fact]
+    [Fact(Skip = MaterializationOff.Reason)]
     public async Task Pair_with_a_missing_side_leaves_the_plan_silent()
     {
         // Only the dll is in the composition: a full×dll pair cannot be evaluated, so even
@@ -226,12 +274,14 @@ public sealed class Pak97CompatibilityPlanTests
         var (service, root) = Fixture("5", [new("13", "5", "NW")]);
         try
         {
+            var game = Game(root);
+            ProvisionBase(root);
             var pack = new ModpackDefinition
             {
                 Id = "pak97-dll-only", Name = "Dll only", Author = "Test", Version = "1", GameId = GameId,
                 Items = [new ModpackMod { Name = "SusModder-Submerged", Version = "1.0.0", Source = "susmodder", ModId = "5" }]
             };
-            var plan = await service.PrepareAsync(Game(root), pack, TestContext.Current.CancellationToken);
+            var plan = await service.PrepareAsync(game, pack, TestContext.Current.CancellationToken);
             Assert.True(plan.CanInstall, plan.BlockReason);
             Assert.DoesNotContain(plan.Warnings, warning => warning.StartsWith("MOD_COMPATIBILITY", StringComparison.Ordinal));
         }

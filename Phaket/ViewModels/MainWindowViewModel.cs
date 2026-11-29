@@ -118,6 +118,20 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable
     {
         LocalizationService.Instance.PropertyChanged -= localizationChanged;
         Accounts.DeviceIdentity.PropertyChanged -= nickChanged;
+        // Order matters: the downloads page watches the catalog and Settings.Tools the shared
+        // language service, so it is detached before either of them goes away.
+        Downloads.Dispose();
+        Settings.Dispose();
+        // The shell's own pages listen to the shared language service too; a closed window keeps
+        // none of them subscribed, or the next switch would rebuild a dead page's collections.
+        Discover.Dispose();
+        // The shell never disposes the communities page (it may come back): leaving it releases the
+        // search it may still have queued, exactly as a navigation away would.
+        Communities.DetachSearch();
+        Communities.Dispose();
+        Help.Dispose();
+        SelectGame?.Dispose();
+        RecipeStudio.Dispose();
         ModpackCatalog?.Dispose();
         Profiles?.Dispose();
         Mods?.Dispose();
@@ -212,6 +226,8 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable
         OnPropertyChanged(nameof(HasGame));
         OnPropertyChanged(nameof(Breadcrumb));
         Discover.SetGame(value);
+        // The per-game lists change under the page: a search still typing for the old game is released.
+        Communities.DetachSearch();
         Communities.SetGame(value);
         Downloads.SetGame(value);
         if (ModpackCatalog is not null) ModpackCatalog.Game = value;
@@ -260,11 +276,15 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable
     }
 
     // Leaving the communities page must stop the chat: its polling loop belongs to a view model
-    // owned by another workstream, so the shell only calls the public command it exposes.
+    // owned by another workstream, so the shell only calls the public members it exposes. A search
+    // still typing is released with it; the page is kept, so its next refresh starts clean.
     partial void OnCurrentPageChanged(ViewModelBase value)
     {
         if (ReferenceEquals(previousPage, Communities) && !ReferenceEquals(value, Communities))
+        {
             Communities.CloseChatCommand.Execute(null);
+            Communities.DetachSearch();
+        }
         previousPage = value;
         OnPropertyChanged(nameof(Breadcrumb));
     }

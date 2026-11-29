@@ -57,9 +57,33 @@ public partial class GameViewModel
     public ObservableCollection<GamePackageChoice> PackageChoices { get; } = [];
     public bool HasPackages => PackageChoices.Count > 1;
 
-    [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(HasSelectedPackage), nameof(CanPreparePackage), nameof(SelectedPackageIsReady))]
     private GamePackageChoice? selectedPackage;
+
+    public GamePackageChoice? SelectedPackage
+    {
+        get => selectedPackage;
+        // SelectableItem ignores a selection that is not one of its own items; the fallback
+        // listener would then only close the drop-down here while the page kept the old version.
+        set
+        {
+            if (value is not null && !PackageChoices.Contains(value)) return;
+            if (!SetProperty(ref selectedPackage, value)) return;
+            OnPropertyChanged(nameof(HasSelectedPackage));
+            OnPropertyChanged(nameof(SelectedPackageIsReady));
+            OnPropertyChanged(nameof(PackageStateText));
+            OnPropertyChanged(nameof(CanAddSteamShortcut));
+            packageSession?.Set(Game.Definition.Slug, value?.Key ?? "vanilla");
+            StatusMessage = "";
+            IsSavesSharedNoticeVisible = false;
+            LastLaunch = null;
+            PackageProgress = 0;
+            PackageProgressText = "";
+            lastPackageProgressPercent = -1;
+            RefreshSteamShortcut();
+            NotifyPackageCommands();
+            NotifyLaunchAvailability();
+        }
+    }
 
     [ObservableProperty] private bool isPreparingPackage;
     [ObservableProperty] private double packageProgress;
@@ -68,20 +92,11 @@ public partial class GameViewModel
     public bool HasSelectedPackage => SelectedPackage is { IsVanilla: false };
     public bool SelectedPackageIsReady => HasSelectedPackage && PackageReady(SelectedPackage!);
     public bool CanPreparePackage => HasSelectedPackage && !IsPreparingPackage && !SelectedPackageIsReady;
+    // Adding a shortcut to a Windows-only package would only create an entry that does not run
+    // here. Removing an existing one stays open everywhere: the page must always be able to
+    // take back what it wrote — the entry exists, whatever the selection is now.
+    public bool CanAddSteamShortcut => HasSteamShortcut || !(NeedsProton && HasSelectedPackage);
     public bool CanCancelPackagePreparation => IsPreparingPackage;
-
-    partial void OnSelectedPackageChanged(GamePackageChoice? value)
-    {
-        packageSession?.Set(Game.Definition.Slug, value?.Key ?? "vanilla");
-        StatusMessage = "";
-        IsSavesSharedNoticeVisible = false;
-        LastLaunch = null;
-        PackageProgress = 0;
-        PackageProgressText = "";
-        lastPackageProgressPercent = -1;
-        RefreshSteamShortcut();
-        NotifyPackageCommands();
-    }
 
     partial void OnIsPreparingPackageChanged(bool value)
     {
@@ -92,6 +107,8 @@ public partial class GameViewModel
     private void NotifyPackageCommands()
     {
         OnPropertyChanged(nameof(CanPreparePackage));
+        OnPropertyChanged(nameof(SelectedPackageIsReady));
+        OnPropertyChanged(nameof(PackageStateText));
         PreparePackageCommand.NotifyCanExecuteChanged();
         CancelPackagePreparationCommand.NotifyCanExecuteChanged();
     }
@@ -161,8 +178,10 @@ public partial class GameViewModel
             ? value
             : Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(value)))[..24];
 
+    // A package counts as ready only where its tree is, plus the file that proves it complete:
+    // a plain tree (not a link to someone else's) holding the main executable.
     private bool PackageReady(GamePackageChoice package) =>
-        Directory.Exists(package.Root)
+        Directory.Exists(package.Root) && new DirectoryInfo(package.Root).LinkTarget is null
         && !string.IsNullOrWhiteSpace(Game.Definition.MainExecutable)
         && File.Exists(Path.Combine(package.Root, Game.Definition.MainExecutable));
 
@@ -193,12 +212,24 @@ public partial class GameViewModel
     private void CancelPackagePreparation() => packageCancellation?.Cancel();
 
     // "Graj" calls this too: choosing a package never silently falls back to vanilla when its
-    // tree is missing. A second click after failure re-enters the materializer, which recovers
-    // any partial-old tree left by a killed previous run.
+    // tree is missing, and nothing here rebuilds, adopts or deletes a tree that is already there.
+    // PAK-146 E: an existing folder without the exe is NOT rebuilt. The package lives there
+    // together with .phaket-home (the once-seeded saves), which a materialization would swap out;
+    // what is on disk is said once and nothing is touched.
     private async Task<bool> EnsurePackageReadyAsync(GamePackageChoice package)
     {
         if (PackageReady(package)) return true;
         if (IsPreparingPackage) return false;
+        // PAK-146 E: a folder that exists without the exe is not rebuilt. The package lives there
+        // with .phaket-home (the once-seeded saves) and the mods; a materialization would swap the
+        // whole tree out, so nothing is written and the page says why.
+        if (Directory.Exists(package.Root))
+        {
+            System.Diagnostics.Trace.WriteLine($"phaket: package tree without executable left untouched: {package.Root}");
+            StatusMessage = package.CacheDirectory is null ? Loc["Game.PackageFilesMissing"]
+                : Loc["Game.PackageFilesMissingRepair"];
+            return false;
+        }
         var source = package.CacheDirectory;
         if (string.IsNullOrWhiteSpace(source) || !Directory.Exists(source))
         {
@@ -227,11 +258,15 @@ public partial class GameViewModel
         }
         catch (OperationCanceledException)
         {
+            // The user stopped the run: that is the one thing the page says, and no tree exists.
             StatusMessage = Loc["Game.PackagePrepareCancelled"];
             return false;
         }
         catch (PhaketException ex)
         {
+            // A refusal keeps its own code and is said in Core's own bilingual words; saying it as
+            // "cancelled" would hide a feature that does not work in this build.
+            System.Diagnostics.Trace.WriteLine($"phaket: package preparation refused: {ex.Error.Code}");
             StatusMessage = ex.LocalizedMessage(Loc.CurrentLanguage);
             return false;
         }
@@ -265,4 +300,14 @@ public partial class GameViewModel
         PackageProgressText = string.Format(CultureInfo.CurrentCulture, "{0:N0} B / {1:N0} B",
             value.copiedBytes, value.totalBytes);
     }
+
+    // A selected package is said once: the exe is the one file that proves it is complete. Vanilla
+    // is never said here — it runs through Steam, also when the game is Windows-only (Steam has Proton).
+    public string PackageStateText => SelectedPackage switch
+        {
+            { IsVanilla: false } when NeedsProton => Loc["Game.WindowsOnly"],
+            { IsVanilla: false } package when !PackageReady(package) =>
+                package.CacheDirectory is null ? Loc["Game.PackageFilesMissing"] : Loc["Game.PackageFilesMissingRepair"],
+            _ => "",
+        };
 }

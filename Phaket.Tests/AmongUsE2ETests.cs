@@ -312,6 +312,7 @@ public sealed class AmongUsE2ETests
         using var fixture = new Fixture();
         var beforePrepare = Tree(fixture.GameRoot);
         var preparation = await fixture.PrepareAsync();
+        var registry = new InstallRegistry(Path.Combine(fixture.Root, "installs.json"));
         Console.WriteLine("E2E 1/6: katalog wybrał wersję i zbudował plan loader + moda");
 
         Assert.Equal(beforePrepare, Tree(fixture.GameRoot));
@@ -349,13 +350,15 @@ public sealed class AmongUsE2ETests
         Assert.All(added, path => Assert.Equal(installedTree[path], baseline.Files[path].Sha256));
         for (var i = 0; i < preparation.Plans.Count; i++)
             Assert.Equal(JournalState.Completed, PlanExecutor.LoadJournal(preparation.PlanProfileRoots![i])!.State);
-        var registry = new InstallRegistry(Path.Combine(fixture.Root, "installs.json"));
         Assert.Equal(2, registry.ForGame("among-us").Count);
         Assert.Contains(registry.ForGame("among-us"), entry => entry.ModFullName == ModName && entry.ModVersion == "1.0.0");
         Assert.Equal("installed", Assert.Single(fixture.Receipts.Items).Result);
 
         var vanillaHash = HashFile(Path.Combine(fixture.GameRoot, "Among Us_Data", "sharedassets0.assets"));
-        var helper = InstallLaunchHelper(fixture.GameRoot);
+        // The helper fixture only replaces the exe on the host that launches it: a Windows-only
+        // package is refused here, so the install's own files stay what they are.
+        var helper = OperatingSystem.IsWindows() ? InstallLaunchHelper(fixture.GameRoot)
+            : (Executable: Path.Combine(fixture.GameRoot, "Among Us.exe"), Arguments: "");
         var vanillaSaves = Path.Combine(fixture.Root, "vanilla-saves");
         Directory.CreateDirectory(vanillaSaves);
         File.WriteAllText(Path.Combine(vanillaSaves, "playerPrefs"), "fixture progress");
@@ -365,20 +368,28 @@ public sealed class AmongUsE2ETests
             SavePaths = null,
             SaveLocations = new SaveLocationsByOs(new Dictionary<string, IReadOnlyList<string>> { ["linux"] = [vanillaSaves] }),
         };
-        var adapter = new DefinitionGameAdapter(launchDefinition, hostOs, "steam", fixture.GameRoot,
-            Path.Combine(fixture.Root, "adapter-profile"), Path.Combine(fixture.Root, "adapter-staging"),
-            Path.Combine(fixture.Root, "adapter-packages"),
-            _ => throw new InvalidOperationException("BuildLaunchSpec must not resolve a recipe."), preparation.StateRoot);
+        // PAK-146 B: a page entry this build installed itself has no package id, and the install
+        // ran in place (the tree the plan named), so the page launches exactly that tree.
+        var packageEntry = registry.ForGame("among-us").Single(entry => entry.ModFullName == ModName);
+        var packageRoot = packageEntry.GameRoot;
+        Assert.Equal(fixture.GameRoot, packageRoot);
+        var adapter = new DefinitionGameAdapter(launchDefinition, hostOs, "steam", packageRoot,
+            packageEntry.ProfileRoot, packageEntry.StagingRoot, Path.Combine(fixture.Root, "adapter-packages"),
+            _ => throw new InvalidOperationException("BuildLaunchSpec must not resolve a recipe."), packageEntry.StateRoot);
         var launchSpec = adapter.BuildLaunchSpec(
             new Profile("e2e", "e2e", [new RecipeRef(preparation.Plans[^1].RecipeRef.Id, "1.0.0")]),
-            new InstallationFacts(new Installation("e2e", "among-us", fixture.GameRoot), [GameVersion],
+            new InstallationFacts(new Installation("e2e", "among-us", packageRoot), [GameVersion],
                 OperationCatalog.Capabilities.ToArray(), "x86"));
         Assert.Equal("Among Us.exe", launchSpec.Executable);
-        Assert.Equal(fixture.GameRoot, launchSpec.WorkingDirectory);
+        Assert.Equal(packageRoot, launchSpec.WorkingDirectory);
 
         var processStore = Path.Combine(fixture.Root, "processes.json");
         var launch = new LaunchService(processStore);
-        var vm = new GameViewModel(DetectedGame(fixture, launchDefinition), () => { }, appDataRoot: fixture.Root)
+        // The page reads the store's own installation, so the launch spec above and the page
+        // name one tree (the fixture's "Moddable" detection is not a page installation).
+        var pageGame = DetectedGame(fixture, launchDefinition);
+        pageGame.SelectedInstallation = pageGame.AvailableInstallations.Single();
+        var vm = new GameViewModel(pageGame, () => { }, appDataRoot: fixture.Root)
         {
             Launch = launch,
             HostOs = hostOs,
@@ -389,34 +400,42 @@ public sealed class AmongUsE2ETests
         vm.RefreshSteamShortcut();
         Assert.True(vm.HasPackages);
         vm.SelectedPackage = vm.PackageChoices.First(choice => !choice.IsVanilla);
-        Assert.Equal(fixture.GameRoot, vm.LaunchRoot);
+        Assert.Equal(packageRoot, vm.LaunchRoot);
         var steamCalls = SteamLaunchGuard.RequestedUris.Count;
         ProcessRecord? record = null;
         try
         {
             await vm.PlayCommand.ExecuteAsync(null);
-            Assert.True(vm.LastLaunch is { Started: true, Tracked: true }, vm.LastLaunch?.Failure);
-            Assert.Equal(steamCalls, SteamLaunchGuard.RequestedUris.Count);
-            record = launch.Tracked("945360");
-            Assert.NotNull(record);
-            Assert.True(record.Pid > 0);
-            Assert.NotNull(record.StartTime);
-            Assert.NotNull(record.StartTimeUtc);
-            Assert.Equal(record, Assert.Single(new ProcessTracker(processStore).Load()));
-            Assert.True(ProcessIdentity.TryGetProcessIdentity(record.Pid).found);
-            if (!OperatingSystem.IsWindows())
+            if (OperatingSystem.IsWindows())
             {
-                Assert.Equal("fixture progress", File.ReadAllText(Path.Combine(fixture.GameRoot,
-                    SavesIsolationPlanner.HomeDirectoryName, "config", "playerPrefs")));
-                Assert.Equal("fixture progress", File.ReadAllText(Path.Combine(vanillaSaves, "playerPrefs")));
-            }
-            Console.WriteLine($"E2E 3/6: bezpośredni launch fixture PID={record.Pid}, bez steam://");
+                Assert.True(vm.LastLaunch is { Started: true, Tracked: true }, vm.LastLaunch?.Failure);
+                Assert.Equal(steamCalls, SteamLaunchGuard.RequestedUris.Count);
+                record = launch.Tracked("945360");
+                Assert.NotNull(record);
+                Assert.True(record.Pid > 0);
+                Assert.NotNull(record.StartTime);
+                Assert.NotNull(record.StartTimeUtc);
+                Assert.Equal(record, Assert.Single(new ProcessTracker(processStore).Load()));
+                Assert.True(ProcessIdentity.TryGetProcessIdentity(record.Pid).found);
+                Console.WriteLine($"E2E 3/6: bezpośredni launch fixture PID={record.Pid}, bez steam://");
 
-            var stop = new ProcessTracker(processStore).TryStop(record, force: false);
-            Assert.True(stop.Status == ProcessStopStatus.Stopped, stop.ToString());
-            AssertGone(record);
-            Assert.Empty(new ProcessTracker(processStore).Load());
-            Console.WriteLine("E2E 4/6: TryStop zatrzymał proces i usunął rekord PID");
+                var stop = new ProcessTracker(processStore).TryStop(record, force: false);
+                Assert.True(stop.Status == ProcessStopStatus.Stopped, stop.ToString());
+                AssertGone(record);
+                Assert.Empty(new ProcessTracker(processStore).Load());
+                Console.WriteLine("E2E 4/6: TryStop zatrzymał proces i usunął rekord PID");
+            }
+            else
+            {
+                // PAK-146 E: this host cannot run the game's Windows exe as a package; the page
+                // says so and refuses before anything starts. Nothing is signalled or tracked:
+                // no steam:// and no process.
+                Assert.Equal(LocalizationService.Instance["Game.WindowsOnly"], vm.PackageStateText);
+                Assert.Null(vm.LastLaunch);
+                Assert.Equal(steamCalls, SteamLaunchGuard.RequestedUris.Count);
+                Assert.False(File.Exists(processStore));
+                Console.WriteLine("E2E 3-4/6: paczka Windows-only odrzucona przed startem, bez steam://, bez PID");
+            }
         }
         finally { KillOwnedProcess(record); }
 
@@ -426,8 +445,11 @@ public sealed class AmongUsE2ETests
         var loaderHash = HashFile(loaderFile);
         var helperHash = HashFile(Path.Combine(fixture.GameRoot, "Among Us.exe"));
         var modPlan = preparation.Plans[^1];
-        new PlanExecutor(fixture.Context(preparation, 1)).Uninstall(modPlan.RecipeRef.Id);
-        registry.Remove(modPlan.RecipeRef.Id, fixture.GameRoot);
+        // A package's ledger and journal live beside its tree (PAK-146 D), not in the install root.
+        new PlanExecutor(new PlanExecutionContext(packageRoot, packageEntry.ProfileRoot, packageEntry.StagingRoot,
+            Path.Combine(fixture.Root, "adapter-packages"), fixture.Definition, modPlan.RecipeRef.Id,
+            fixture.Definition.Slug, packageEntry.StateRoot)).Uninstall(modPlan.RecipeRef.Id);
+        registry.Remove(modPlan.RecipeRef.Id, packageRoot);
 
         Assert.False(File.Exists(Plugin(fixture.GameRoot, "Submerged.dll")));
         Assert.False(File.Exists(Plugin(fixture.GameRoot, "NewFeature.dll")));
@@ -439,8 +461,9 @@ public sealed class AmongUsE2ETests
         Assert.DoesNotContain(registry.ForGame("among-us"), entry => entry.ModFullName == ModName);
         Assert.Single(registry.ForGame("among-us"), entry => entry.ModFullName == LoaderName);
         Assert.Empty(OwnershipLedger.Load(Path.Combine(preparation.StateRoot, "ledger.json")).ForRecipe(modPlan.RecipeRef.Id));
-        Assert.DoesNotContain(InstallBaseline.Load(InstallBaseline.DefaultPath(preparation.StateRoot),
-            modPlan.InstallationRef).Files.Keys, path => path.StartsWith($"BepInEx/plugins/{PluginFolder}/", StringComparison.Ordinal));
+        // The ledger and baseline belong to the run's own state root, keyed by the game's id the
+        // executor recorded (the page's entry names its installation ref, not the game).
+        Assert.DoesNotContain(InstallBaseline.Load(InstallBaseline.DefaultPath(preparation.StateRoot), "among-us").Files.Keys, path => path.StartsWith($"BepInEx/plugins/{PluginFolder}/", StringComparison.Ordinal));
         AssertNoTemps(fixture.Root);
         Console.WriteLine("E2E 5/6: uninstall usunął moda i jego katalog, loader/vanilla pozostały bit-w-bit");
     }
@@ -513,8 +536,11 @@ public sealed class AmongUsE2ETests
         AssertNoTemps(fixture.Root);
     }
 
+    // PAK-146 review: the disk-full refusal is no longer reached (materialization is disabled),
+    // but "no space" must still never end in a partial package: the earlier refusal is asserted
+    // here, and it is bilingual.
     [Fact]
-    public async Task Disk_full_preflight_has_a_bilingual_code_and_leaves_no_partial_package()
+    public async Task Disabled_materialization_leaves_no_partial_package()
     {
         var root = Directory.CreateTempSubdirectory("phaket-among-us-disk-full-").FullName;
         try
@@ -530,9 +556,9 @@ public sealed class AmongUsE2ETests
             var error = await Assert.ThrowsAsync<PhaketException>(() => PackageMaterializer.MaterializeAsync(
                 source, target, null, cloner, Ct, freeBytes: _ => 0));
 
-            Assert.Equal(ErrorCodes.DiskFull, error.Error.Code);
-            Assert.Contains("Za mało miejsca na dysku", error.LocalizedMessage("pl-PL"));
-            Assert.Contains("Not enough disk space", error.LocalizedMessage("en"));
+            Assert.Equal(PackageMaterializer.DisabledCode, error.Error.Code);
+            Assert.NotEmpty(error.LocalizedMessage("pl-PL"));
+            Assert.NotEmpty(error.LocalizedMessage("en"));
             Assert.Equal(0, cloner.Clones);
             Assert.Equal(before, Tree(source));
             Assert.False(Directory.Exists(target));

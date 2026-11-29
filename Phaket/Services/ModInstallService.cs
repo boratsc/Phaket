@@ -57,6 +57,10 @@ public sealed class ModInstallService
     private readonly Func<DepotPrompt, CancellationToken, Task<string>>? steamPrompt;
     private readonly IProgress<string?>? steamMobileConfirmation;
     private readonly Func<CancellationToken, Task<LegendaryTokens>>? epicTokens;
+    // PAK-146: the ONE vanilla cache this service plans and provisions against. A modpack
+    // orchestrator owns the shared cache and passes its root, so a plan and its run read the
+    // same entry. Without one it stays beside the app data, as before.
+    private readonly string vanillaCacheRoot;
     // W1: a build id the registry cannot resolve must not trigger a full registry sync
     // on every PrepareAsync. The install service is constructed per action, so the
     // negative cache is process-wide and expires, allowing a retry after a real sync.
@@ -73,7 +77,8 @@ public sealed class ModInstallService
         SteamCredentialStore? steamCredentials = null,
         Func<DepotPrompt, CancellationToken, Task<string>>? steamPrompt = null,
         Func<CancellationToken, Task<LegendaryTokens>>? epicTokens = null,
-        IProgress<string?>? steamMobileConfirmation = null)
+        IProgress<string?>? steamMobileConfirmation = null,
+        string? vanillaCacheRoot = null)
     {
         this.appDataRoot = appDataRoot;
         this.catalog = catalog;
@@ -86,6 +91,7 @@ public sealed class ModInstallService
         this.steamPrompt = steamPrompt;
         this.epicTokens = epicTokens;
         this.steamMobileConfirmation = steamMobileConfirmation;
+        this.vanillaCacheRoot = vanillaCacheRoot ?? Path.Combine(appDataRoot, "vanilla-cache");
     }
 
     public async Task<InstallPreparation> PrepareAsync(string gameId, string modFullName, string version,
@@ -319,7 +325,7 @@ public sealed class ModInstallService
             var planProfileRoot = Path.Combine(profileRoot, plans.Count.ToString("D4", System.Globalization.CultureInfo.InvariantCulture));
             Directory.CreateDirectory(planProfileRoot);
             var context = new PlannerContext("install", "mod-profile", gameRoot, planProfileRoot, stagingRoot, modPackages, definition, facts,
-                VanillaCacheRoot: Path.Combine(appDataRoot, "vanilla-cache"),
+                VanillaCacheRoot: vanillaCacheRoot,
                 // PAK-142: the plan compares against the agreed state of THIS installation, so a
                 // two-sided edit becomes a per-file decision instead of a silent overwrite.
                 Baseline: LoadBaseline(stateRoot));
@@ -461,11 +467,41 @@ public sealed class ModInstallService
         var receiptTransport = this.receiptTransport ?? new HttpReceiptTransport(new HttpClient { BaseAddress = new Uri(preparation.Endpoint) });
         var journals = new List<ExecutionJournal>();
         var executed = new List<(OperationPlan Plan, PlanExecutionContext Context, int Index)>();
-        (OperationPlan Plan, PlanExecutionContext Context, int Index)? activeAttempt = null;
-        var activeAttemptCompleted = false;
-        for (var i = 0; i < preparation.Plans.Count; i++)
+        // The transaction the attempt in progress started, and what it owns: the journal the executor
+        // returned (an earlier attempt's journal at the same path does NOT own this attempt) and,
+        // once registered, its installs.json row. The attempt is over when that journal is
+        // Completed; the state of THAT journal - not a flag cleared after every await - is what the
+        // failure path checks, so a failure after completion cannot roll back a finished install.
+        (PlanExecutionContext Context, ExecutionJournal Journal)? activeAttempt = null;
+        (OperationPlan Plan, PlanExecutionContext Context)? activeInstall = null;
+        // The plans of one preparation are ONE transaction here, because the failure path below
+        // rolls back everything it ran (uninstall, registry, profile) and sends one receipt.
+        //
+        // PAK-146 review: attempt-wide, this list is not immutable — a mutable list under
+        // Operations survives a 'with', so a list that could still grow after the check below
+        // would let a plan become unfinishable while earlier plans already wrote. Frozen once:
+        // the snapshots the preflight checks are the same ones this loop runs and approves.
+        var plans = preparation.Plans.Select(Freeze).ToArray();
+        string? earlierTransaction = null;
+        void Register(OperationPlan plan, PlanExecutionContext ctx, int i) =>
+            new InstallRegistry(Path.Combine(appDataRoot, "installs.json")).Add(Pinned(new InstalledRecipe(plan.RecipeRef.Id,
+                plan.RecipeRef.Version, preparation.GameId, preparation.Target.Store, ctx.GameRoot, ctx.ProfileRoot,
+                ctx.StagingRoot, preparation.StateRoot, preparation.Target.Sandbox ? preparation.SandboxRoot : null, DateTimeOffset.UtcNow,
+                preparation.Preview[i].FullName, preparation.Preview[i].Version,
+                preparation.UnverifiedPackages?.Contains(preparation.Preview[i].FullName, StringComparer.OrdinalIgnoreCase) == true
+                    ? "unverified" : null), preparation.Manifest));
+        try { RefuseBeforeAnyWrite(plans); }
+        catch (PhaketException ex)
         {
-            var plan = preparation.Plans[i];
+            // Nothing was written: not a failed install (no receipt), and not a raw exception
+            // the UI would report generically (PAK-146 review, ModInstallService.cs:477): the
+            // localized code travels as the outcome, with the earlier entries untouched.
+            return new(false, ex.Error.Code, journals, ex.Error.Parameters);
+        }
+        for (var i = 0; i < plans.Length; i++)
+        {
+            // The frozen snapshot, not the caller's plan: what was checked above is what runs.
+            var plan = plans[i];
             try
             {
                 var definition = GameDefinitions.LoadAll().First(g => g.Slug == preparation.GameId);
@@ -476,21 +512,20 @@ public sealed class ModInstallService
                     baseGameSource ?? new ToolBaseGameSource(steamCredentials: steamCredentials,
                         steamPrompt: steamPrompt, epicTokens: epicTokens,
                         mobileConfirmation: steamMobileConfirmation),
-                    VanillaCacheRoot: Path.Combine(appDataRoot, "vanilla-cache"),
+                    VanillaCacheRoot: vanillaCacheRoot,
                     InstallationId: plan.InstallationRef);
-                activeAttempt = (plan, ctx, i);
-                activeAttemptCompleted = false;
+                activeAttempt = (ctx, new ExecutionJournal(ExecutionJournal.CurrentSchemaVersion, "", "", JournalState.Approved, []));
+                activeInstall = null;
+                // The journal already at this path belongs to an earlier attempt; Approve writes a
+                // fresh transaction id, so a different id found after a throw is this attempt's.
+                earlierTransaction = TransactionAt(ctx.ProfileRoot);
                 var journal = new InstallOrchestrator(new PlanExecutor(ctx)).Run(plan, progress, ct,
                     new ReceiptContext(preparation.GameId, preparation.Target.Store, preparation.ModFullName), decisions);
                 journals.Add(journal);
                 executed.Add((plan, ctx, i));
-                activeAttemptCompleted = true;
-                new InstallRegistry(Path.Combine(appDataRoot, "installs.json")).Add(Pinned(new InstalledRecipe(plan.RecipeRef.Id,
-                    plan.RecipeRef.Version, preparation.GameId, preparation.Target.Store, ctx.GameRoot, ctx.ProfileRoot,
-                    ctx.StagingRoot, preparation.StateRoot, preparation.Target.Sandbox ? preparation.SandboxRoot : null, DateTimeOffset.UtcNow,
-                    preparation.Preview[i].FullName, preparation.Preview[i].Version,
-                    preparation.UnverifiedPackages?.Contains(preparation.Preview[i].FullName, StringComparer.OrdinalIgnoreCase) == true
-                        ? "unverified" : null), preparation.Manifest));
+                activeAttempt = (ctx, journal);
+                Register(plan, ctx, i);
+                activeInstall = (plan, ctx);
                 if (targetProfileId is not null)
                 {
                     var profile = profiles.For(preparation.GameId).Profiles.FirstOrDefault(p => p.Id == targetProfileId)
@@ -506,19 +541,30 @@ public sealed class ModInstallService
                     profile.Mods.Add(new ModEntry { Name = preparation.Preview[i].FullName, Version = preparation.Preview[i].Version });
                     profiles.Save();
                 }
-                activeAttempt = null;
             }
             catch (OperationCanceledException)
             {
-                RollbackFailedAttempt(activeAttempt, activeAttemptCompleted, executed, profiles, preparation, appDataRoot);
+                activeAttempt = OwnAttempt(activeAttempt, earlierTransaction);
+                RollbackFailedAttempt(activeAttempt, activeInstall, executed, profiles, preparation, appDataRoot);
                 throw;
             }
             catch (Exception ex)
             {
                 var code = (ex as PhaketException)?.Error.Code ?? ex.GetType().Name;
-                RollbackFailedAttempt(activeAttempt, activeAttemptCompleted, executed, profiles, preparation, appDataRoot);
-                await new ReceiptSender(receiptTransport).SendAsync(preparation.GameId, preparation.ModFullName,
-                    preparation.Version, preparation.Target.Store, "failed", code, CancellationToken.None);
+                activeAttempt = OwnAttempt(activeAttempt, earlierTransaction);
+                // Run threw after this attempt completed (e.g. its last progress report): the install
+                // is finished on disk, so it keeps its registry row instead of becoming an orphan.
+                if (activeInstall is null && activeAttempt is { Journal.State: JournalState.Completed } done)
+                {
+                    try { Register(plans[i], done.Context, i); }
+                    catch (Exception registryError) { System.Diagnostics.Trace.TraceError("Install registry write failed: {0}", registryError); }
+                }
+                RollbackFailedAttempt(activeAttempt, activeInstall, executed, profiles, preparation, appDataRoot);
+                // PAK-146: the executor refuses such a plan before the journal, so this attempt
+                // touched nothing and is not an install outcome worth reporting.
+                if (code != PackageMaterializer.DisabledCode)
+                    await new ReceiptSender(receiptTransport).SendAsync(preparation.GameId, preparation.ModFullName,
+                        preparation.Version, preparation.Target.Store, "failed", code, CancellationToken.None);
                 return new(false, code, journals, (ex as PhaketException)?.Error.Parameters);
             }
         }
@@ -527,30 +573,71 @@ public sealed class ModInstallService
         return new(true, null, journals);
     }
 
+    // PAK-146 review: the executor refuses a plan carrying game.provision before its journal, so
+    // the attempt touched nothing for it. Refused here too, before the loop, so no earlier plan
+    // of the attempt has written (and would then be uninstalled); the caller reports it without
+    // a receipt, as before.
+    private static void RefuseBeforeAnyWrite(IReadOnlyList<OperationPlan> plans) => PlanExecutor.RefuseProvision(plans);
+
+    // Freezes the list this loop iterates, so a caller appending to its own List after the check
+    // cannot turn a checked plan into an unfinishable one; the executor runs its own deep
+    // snapshot of each plan, so the approved plan is never the caller's object.
+    private static string? TransactionAt(string profileRoot)
+    {
+        try { return PlanExecutor.LoadJournal(profileRoot)?.TransactionId; }
+        catch (Exception readError) when (readError is IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
+        { return null; }
+    }
+
+    // When Run threw, the attempt only holds its placeholder (no transaction id). The journal now at
+    // its path is this attempt's when its id differs from the one found there before Run: Approve
+    // always writes a fresh id. Anything else (no file, same id, unreadable) stays "owns nothing".
+    private static (PlanExecutionContext Context, ExecutionJournal Journal)? OwnAttempt(
+        (PlanExecutionContext Context, ExecutionJournal Journal)? attempt, string? earlierTransaction)
+    {
+        if (attempt is not { } active || active.Journal.TransactionId.Length > 0) return attempt;
+        try
+        {
+            var journal = PlanExecutor.LoadJournal(active.Context.ProfileRoot);
+            return journal is not null && journal.TransactionId != earlierTransaction ? (active.Context, journal) : attempt;
+        }
+        catch (Exception readError) when (readError is IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
+        { return attempt; }
+    }
+
+    private static OperationPlan Freeze(OperationPlan plan) =>
+        plan with { Operations = [.. plan.Operations], Verification = [.. plan.Verification] };
+
+    // PAK-146 review: rolls back ONLY what the failed attempt itself started. Every ownership
+    // question below is answered from evidence this attempt produced (the transaction id its
+    // executor wrote), never from "a journal/registry file exists at that path": an earlier,
+    // Completed install keeps its journal, its registry row and its profile entry.
     private static void RollbackFailedAttempt(
-        (OperationPlan Plan, PlanExecutionContext Context, int Index)? activeAttempt,
-        bool activeAttemptCompleted,
+        (PlanExecutionContext Context, ExecutionJournal Journal)? activeAttempt,
+        (OperationPlan Plan, PlanExecutionContext Context)? activeInstall,
         List<(OperationPlan Plan, PlanExecutionContext Context, int Index)> executed,
         ProfileStore profiles,
         InstallPreparation preparation,
         string appDataRoot)
     {
-        if (activeAttempt is { } active && !activeAttemptCompleted)
-        {
-            try
-            {
-                var journal = PlanExecutor.LoadJournal(active.Context.ProfileRoot);
-                if (journal is not null && journal.State != JournalState.RolledBack)
-                    new PlanExecutor(active.Context).Rollback(journal, DivergencePolicy.Skip);
-            }
-            catch (Exception rollbackError) { System.Diagnostics.Trace.TraceError("Install rollback failed: {0}", rollbackError); }
-        }
+        if (activeAttempt is { } active && active.Journal.State != JournalState.Completed)
+            RollbackAttemptTransaction(active.Context, active.Journal);
 
         foreach (var (plan, context, index) in executed.AsEnumerable().Reverse())
         {
             try { new PlanExecutor(context).Uninstall(plan.RecipeRef.Id, DivergencePolicy.Skip); }
             catch (Exception rollbackError) { System.Diagnostics.Trace.TraceError("Install rollback failed: {0}", rollbackError); }
-            try { new InstallRegistry(Path.Combine(appDataRoot, "installs.json")).Remove(plan.RecipeRef.Id, context.GameRoot); }
+            try
+            {
+                // Load/save instead of Add/Remove: a file this attempt never wrote stays absent
+                // and a row it does not own stays byte-identical (Remove would save the file).
+                var registryPath = Path.Combine(appDataRoot, "installs.json");
+                if (!File.Exists(registryPath)) continue;
+                var registry = new InstallRegistry(registryPath);
+                var entries = registry.All();
+                if (entries.Any(e => e.RecipeId == plan.RecipeRef.Id && e.GameRoot == context.GameRoot))
+                    registry.Remove(plan.RecipeRef.Id, context.GameRoot);
+            }
             catch (Exception rollbackError) { System.Diagnostics.Trace.TraceError("Install registry cleanup failed: {0}", rollbackError); }
             try
             {
@@ -565,11 +652,56 @@ public sealed class ModInstallService
             catch (Exception rollbackError) { System.Diagnostics.Trace.TraceError("Profile rollback failed: {0}", rollbackError); }
         }
 
-        if (activeAttempt is { } failed && !activeAttemptCompleted)
+        if (activeInstall is { } installed && (activeAttempt is not { } attempt || attempt.Journal.State != JournalState.Completed))
         {
-            try { new InstallRegistry(Path.Combine(appDataRoot, "installs.json")).Remove(failed.Plan.RecipeRef.Id, failed.Context.GameRoot); }
+            // shortcut: Add upserts by (recipe, gameRoot), so a reinstall of the same recipe at
+            // the same root shares its registry row with an earlier install. A failed attempt is
+            // only guarded here while it leaves that row alone (a journal from an earlier install
+            // makes the rollback block above a no-op); dropping this row would delete the earlier
+            // install's record. Upgrading to per-install record ids.
+            try { new InstallRegistry(Path.Combine(appDataRoot, "installs.json")).Remove(installed.Plan.RecipeRef.Id, installed.Context.GameRoot); }
             catch (Exception rollbackError) { System.Diagnostics.Trace.TraceError("Install registry cleanup failed: {0}", rollbackError); }
         }
+    }
+
+    // The executor writes the journal of the attempt in its own profile root. True only for the
+    // transaction the attempt itself started; a journal at a different path, one whose transaction
+    // id differs (an earlier attempt's file), or a missing file owns nothing. Completed WITH
+    // entries counts as owned: a journal completed from here (Complete wrote it) followed by a
+    // later same-plan failure (progress.Report after Run returned entries) IS this attempt's
+    // transaction, and leaves a finished-looking journal over a tree this attempt no longer trusts.
+    // A fresh attempt that never reached its executor cannot match on the transaction id anyway.
+    internal static bool OwnsJournal(PlanExecutionContext context, ExecutionJournal attempt)
+    {
+        try
+        {
+            var journal = PlanExecutor.LoadJournal(context.ProfileRoot);
+            // A run that started (Executing/Interrupted/Failed) is owned even before its first
+            // entry: rolling that back touches no file. Approved-only owns nothing.
+            return journal is not null && journal.TransactionId == attempt.TransactionId
+                && (journal.State is JournalState.Executing or JournalState.Interrupted or JournalState.Failed
+                    || journal.State == JournalState.Completed && journal.Entries.Count > 0);
+        }
+        // An unreadable journal is not evidence of ownership; rolling back on it would rewrite
+        // whatever a host left at that path. Falls back to "owns nothing", as before.
+        catch (Exception readError) when (readError is IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
+        {
+            System.Diagnostics.Trace.TraceError("Install journal unreadable: {0}", readError);
+            return false;
+        }
+    }
+
+    private static void RollbackAttemptTransaction(PlanExecutionContext context, ExecutionJournal attempt)
+    {
+        if (!OwnsJournal(context, attempt)) return;
+        try
+        {
+            // The attempt's executor already replaced the placeholder marker with the journal Run
+            // returned, so the reloaded file IS that journal; loaded again for the executor's own
+            // Rollback (it takes the record, not a path).
+            new PlanExecutor(context).Rollback(PlanExecutor.LoadJournal(context.ProfileRoot)!, DivergencePolicy.Skip);
+        }
+        catch (Exception rollbackError) { System.Diagnostics.Trace.TraceError("Install rollback failed: {0}", rollbackError); }
     }
 
     // archive.extract steps that read the downloaded package: their include/strip pair is

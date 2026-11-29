@@ -15,8 +15,17 @@ namespace Phaket.Tests;
 
 // PAK-141: "your game saves" lists the copies, restoring asks first, and deleting old
 // copies never happens without the consent box — the service refuses on its own too.
-public class SaveBackupsViewModelTests
+// PAK-147: the question and the statuses are the shared language's, so the language is pinned
+// for each body on the session's UI thread and put back after the steps are detached.
+public class SaveBackupsViewModelTests : IDisposable
 {
+    private readonly string previousLanguage = LocalizationService.Instance.CurrentLanguage;
+
+    // The constructor runs on the UI thread of an AvaloniaFact, like the owner's own switch.
+    public SaveBackupsViewModelTests() => LocalizationService.Instance.CurrentLanguage = "pl-PL";
+
+    // The pages built here subscribe to nothing shared; the language goes back at teardown.
+    public void Dispose() => LocalizationService.Instance.CurrentLanguage = previousLanguage;
     private static (string Root, string Saves) Fixture()
     {
         var root = Directory.CreateTempSubdirectory("phaket-savebackup-vm-").FullName;
@@ -44,7 +53,7 @@ public class SaveBackupsViewModelTests
     private static SaveBackupsViewModel Page(string appDataRoot, string gameId) =>
         UiTest.Run(() => Task.FromResult(SaveBackupsViewModel.ForGame(appDataRoot, gameId)));
 
-    private static void Load(SaveBackupsViewModel page) => UiTest.Run(() => page.LoadCommand.ExecuteAsync(null));
+    private void Load(SaveBackupsViewModel page) => UiTest.Run(() => page.LoadCommand.ExecuteAsync(null));
 
     [AvaloniaFact]
     public void ListsEveryCopyNewestFirstWithAFriendlyDate()

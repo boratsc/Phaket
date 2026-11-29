@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using System.Windows.Input;
 using CommunityToolkit.Mvvm.Input;
 using Material.Icons;
@@ -5,15 +6,17 @@ using Phaket.Services;
 
 namespace Phaket.ViewModels;
 
-public abstract class EmptyStateViewModel : ViewModelBase
+public abstract class EmptyStateViewModel : ViewModelBase, IDisposable
 {
+    private readonly PropertyChangedEventHandler localizationChanged;
+
     protected EmptyStateViewModel(string titleKey, string subtitleKey, string messageKey, string emptyTitleKey = "Shell.ComingSoon")
     {
         TitleKey = titleKey;
         SubtitleKey = subtitleKey;
         MessageKey = messageKey;
         EmptyTitleKey = emptyTitleKey;
-        LocalizationService.Instance.PropertyChanged += (_, _) =>
+        LocalizationService.Instance.PropertyChanged += localizationChanged = (_, _) =>
         {
             OnPropertyChanged(nameof(Title));
             OnPropertyChanged(nameof(Subtitle));
@@ -23,6 +26,8 @@ public abstract class EmptyStateViewModel : ViewModelBase
             OnPropertyChanged(nameof(HasAction));
         };
     }
+
+    public void Dispose() => LocalizationService.Instance.PropertyChanged -= localizationChanged;
 
     protected string TitleKey { get; set; }
     protected string SubtitleKey { get; }

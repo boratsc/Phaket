@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using System.ComponentModel;
 using Phaket.Services;
 
 namespace Phaket.ViewModels;
@@ -17,9 +18,10 @@ public sealed class GuideViewModel(string id, string title, string summary, IEnu
     public IReadOnlyList<GuideStepViewModel> Steps { get; } = steps.Select((text, index) => new GuideStepViewModel(index + 1, text)).ToArray();
 }
 
-public sealed class HelpViewModel : ViewModelBase
+public sealed class HelpViewModel : ViewModelBase, IDisposable
 {
     private readonly LocalizationService loc = LocalizationService.Instance;
+    private readonly PropertyChangedEventHandler localizationChanged;
     private GameCatalogItem? game;
     private GuideViewModel? selectedGuide;
     private string searchText = "";
@@ -27,10 +29,14 @@ public sealed class HelpViewModel : ViewModelBase
 
     public HelpViewModel()
     {
-        loc.PropertyChanged += (_, _) => RefreshGuides();
+        // The shell owns this page for the life of the window: the handler must be detachable,
+        // or a later language change would rebuild Guides on a closed window's thread.
+        loc.PropertyChanged += localizationChanged = (_, _) => RefreshGuides();
         RefreshGuides();
     }
     public HelpViewModel(GameCatalogItem? game) : this() => Game = game;
+
+    public void Dispose() => loc.PropertyChanged -= localizationChanged;
 
     public ObservableCollection<GuideViewModel> Guides { get; } = [];
     // PAK-144: read-only duplicate report lives next to the troubleshooting guides.

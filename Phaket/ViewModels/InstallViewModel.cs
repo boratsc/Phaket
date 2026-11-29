@@ -92,14 +92,27 @@ public partial class InstallViewModel : ViewModelBase
     [ObservableProperty] private string statusMessage = "";
     public string ProgressPercent => $"{Progress:P0}";
     public bool CanRollback => !IsRunning && journal is not null;
-    public bool CanStart => !IsRunning && journal is null && SelectedRecipe is not null && SelectedVersion is not null;
+    public bool CanStart => !IsRunning && journal is null && SelectedRecipe is not null && SelectedVersion is not null
+        && !IsMaterializationUnavailable;
     public bool HasDetectedInstall => game.IsInstalled;
     public string DetectedRoot => game.RootPath;
     partial void OnProgressChanged(double value) => OnPropertyChanged(nameof(ProgressPercent));
     partial void OnCurrentStepChanged(int value) => UpdateSteps();
-    partial void OnIsRunningChanged(bool value) { OnPropertyChanged(nameof(CanRollback)); OnPropertyChanged(nameof(CanStart)); }
-    partial void OnSelectedRecipeChanged(RecipeOption? value) => OnPropertyChanged(nameof(CanStart));
-    partial void OnSelectedVersionChanged(VersionOption? value) => OnPropertyChanged(nameof(CanStart));
+    partial void OnIsRunningChanged(bool value) { OnPropertyChanged(nameof(CanRollback)); OnPropertyChanged(nameof(CanStart)); OnPropertyChanged(nameof(CanInstallNow)); }
+    partial void OnSelectedRecipeChanged(RecipeOption? value)
+    {
+        OnPropertyChanged(nameof(CanStart));
+        OnPropertyChanged(nameof(IsMaterializationUnavailable));
+        OnPropertyChanged(nameof(PlanUnavailableText));
+        OnPropertyChanged(nameof(PlanUnavailableTitle));
+        OnPropertyChanged(nameof(CanInstallNow));
+    }
+    partial void OnSelectedVersionChanged(VersionOption? value)
+    {
+        OnPropertyChanged(nameof(CanStart));
+        OnPropertyChanged(nameof(IsMaterializationUnavailable));
+        OnPropertyChanged(nameof(CanInstallNow));
+    }
     private void UpdateSteps()
     {
         for (var i = 0; i < Steps.Length; i++) { Steps[i].IsComplete = i + 1 < CurrentStep; Steps[i].IsActive = i + 1 == CurrentStep; }
@@ -138,6 +151,21 @@ public partial class InstallViewModel : ViewModelBase
         SelectedVersion = Versions.FirstOrDefault();
     }
 
+    // True only when this page would ask for a materialization that this build refuses: a recipe
+    // step PlanExecutor fails on before it runs. Such a plan is refused BEFORE the first side
+    // effect (no temp dir, download, lock, backup or journal), and the button says so instead of
+    // offering an install that cannot run. "game.provision" is the operator key, not a translation.
+    // shortcut: keyed to the disabled provision; drop it together with that refusal.
+    private const string ProvisionOperation = "game.provision";
+    public bool IsMaterializationUnavailable => SelectedRecipe is not null && SelectedVersion is not null
+        && SelectedRecipe.Recipe.Steps.Any(step => step.Use == ProvisionOperation);
+    public string PlanUnavailableText => LocalizationService.Instance["Install.PlanUnavailable"];
+    // The reason above already says why the install cannot start; it also needs a visible title,
+    // so the page is not merely missing a button. The button then names what is possible instead.
+    public string PlanUnavailableTitle => LocalizationService.Instance["Install.PlanUnavailableTitle"];
+    public bool CanInstallNow => CanStart && !IsMaterializationUnavailable;
+    public string StartLabel => LocalizationService.Instance[IsMaterializationUnavailable ? "Install.NotAvailable" : "Install.Start"];
+
     [RelayCommand] private void Back() { if (!IsRunning && (IsDone || CleanupFailedInstall())) back(); }
     [RelayCommand] private void Cancel() { if (IsRunning) cancellation?.Cancel(); else if (IsDone || CleanupFailedInstall()) back(); }
 
@@ -162,12 +190,19 @@ public partial class InstallViewModel : ViewModelBase
     {
         if (!CanStart || SelectedRecipe is null || SelectedVersion is null) return;
         if (!CleanupFailedInstall()) return;
+        // A plan this build cannot materialize is refused here, on the UI thread and before the
+        // worker: no temp directory, no download, no lock, no backup and no journal may run for
+        // an install whose first provision the executor would reject. The button is disabled for
+        // the same reason; this keeps a command invoked from code equally honest.
+        if (IsMaterializationUnavailable) { StatusMessage = PlanUnavailableText; return; }
         IsRunning = true; IsDone = false; CurrentStep = 2; Progress = 0; StatusMessage = "";
         foreach (var item in Checklist) { item.IsComplete = false; item.IsActive = false; }
         Checklist[0].IsActive = true;
         cancellation = new CancellationTokenSource();
         // Snapshot consent/target on the UI thread: the worker must never observe
-        // a checkbox the user toggled after Start was pressed.
+        // a checkbox the user toggled after Start was pressed. The Steam prompt context itself is
+        // captured by PlanExecutor's ToolBaseGameSource only when a tool actually runs, so a plan
+        // refused before that never opens a dialog.
         var installation = UseDetectedInstall ? game.SelectedInstallation : null;
         var detectedRoot = installation?.RootPath;
         // PAK-102/105: the provision asks for Steam Guard on the shared dialog. The context

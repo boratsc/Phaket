@@ -8,7 +8,7 @@ namespace Phaket.ViewModels;
 // start/restart decisions. Labels read the localization keys live, so a language step
 // (PAK-134) changes them without rebuilding anything. Next and Finish confirm the current
 // step (the flow saves it in LeaveAsync); Skip and closing do not.
-public sealed partial class OnboardingViewModel : ViewModelBase
+public sealed partial class OnboardingViewModel : ViewModelBase, IDisposable
 {
     // Empty-registry fixture: one calm page saying everything is optional (tests keep it).
     public sealed class PlaceholderStep : ObservableObject, IOnboardingStep
@@ -38,6 +38,7 @@ public sealed partial class OnboardingViewModel : ViewModelBase
     private readonly OnboardingService service;
     private readonly IOnboardingFlow flow;
     private readonly System.ComponentModel.PropertyChangedEventHandler localizationChanged;
+    private bool disposed;
     private int index;
 
     public OnboardingViewModel() : this(CreateService(OnboardingService.DefaultSettingsPath)) { }
@@ -83,6 +84,17 @@ public sealed partial class OnboardingViewModel : ViewModelBase
 
     // Raised by the settings entry and when the flow ends; the window layer subscribes once.
     public event EventHandler<bool>? VisibilityChanged;
+
+    // The wizard owns the steps it was handed: a step that listens to the shared language
+    // service (basics, platforms) is detached here, or a closed wizard keeps rebuilding its
+    // labels on whatever thread switches the language next.
+    public void Dispose()
+    {
+        if (disposed) return;
+        disposed = true;
+        LocalizationService.Instance.PropertyChanged -= localizationChanged;
+        foreach (var step in flow.Steps.OfType<IDisposable>()) step.Dispose();
+    }
 
     public bool IsFirstRun() => !service.IsCompleted();
 

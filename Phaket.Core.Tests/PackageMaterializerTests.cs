@@ -4,10 +4,12 @@ using Phaket.Core.Omrl;
 
 namespace Phaket.Core.Tests;
 
-// PAK-146 part A: package trees are materialized from the read-only vanilla cache with
-// reflink where the filesystem answers and a full copy otherwise. The tests run the
-// fallback and a fake clone; the real reflink path is checked only when the temporary
-// volume supports it (btrfs/XFS on Linux, ReFS on Windows).
+// PAK-146 review, contract change: materialization is temporarily disabled (fail closed). Every
+// entry point refuses before it resolves a path, creates a directory, reads the source for
+// copying, copies a byte or deletes anything - no staging tree is left for a later cleanup, and
+// no existing tree or sibling is adopted, replaced or removed. The clone helper itself (a raw
+// FICLONE/FSCTL into a destination the test owns) is unaffected and still checked where the
+// volume answers.
 public sealed class PackageMaterializerTests : IDisposable
 {
     private readonly string root = Path.Combine(Path.GetTempPath(), "phaket-pak146-" + Guid.NewGuid().ToString("N"));
@@ -28,19 +30,10 @@ public sealed class PackageMaterializerTests : IDisposable
         }
     }
 
-    // The fake clone is a real copy so the materialized tree still matches the cache hash.
-    private sealed class CopyingCloner : IFileCloner
-    {
-        public int Clones;
-        public bool Probe(string directory) => true;
-        public bool TryClone(string source, string destination) { Clones++; File.Copy(source, destination); return true; }
-    }
-
     // Non-trivial fixture: nested directories, random binaries, an empty file, Polish names.
     private string CreateCache(bool withManifest = true)
     {
         var cache = Path.Combine(root, "cache");
-        var ct = TestContext.Current.CancellationToken;
         Directory.CreateDirectory(Path.Combine(cache, "Among Us_Data", "StreamingAssets", "Polski katalog"));
         File.WriteAllBytes(Path.Combine(cache, "Among Us.exe"), RandomNumberGenerator.GetBytes(4096));
         File.WriteAllBytes(Path.Combine(cache, "Among Us_Data", "sharedassets0.assets"), RandomNumberGenerator.GetBytes(70000));
@@ -51,192 +44,227 @@ public sealed class PackageMaterializerTests : IDisposable
             VanillaCache.WriteMarker(cache, new VanillaCacheMarker("steam", "2026.8.18", "123", "host-runner", DateTimeOffset.UtcNow));
             Assert.NotNull(VanillaCache.ReadTreeHash(cache));
         }
-        _ = ct;
         return cache;
     }
 
-    private static Dictionary<string, string> Hashes(string directory) =>
-        Directory.GetFiles(directory, "*", SearchOption.AllDirectories)
-            .Where(f => Path.GetFileName(f) is not (VanillaCache.MarkerFileName or VanillaCache.HashFileName))
-            .ToDictionary(f => Path.GetRelativePath(directory, f), f => Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(f))));
-
-    private static Dictionary<string, DateTime> Times(string directory) =>
-        Directory.GetFiles(directory, "*", SearchOption.AllDirectories).ToDictionary(f => f, File.GetLastWriteTimeUtc);
-
     private static CancellationToken CT => TestContext.Current.CancellationToken;
 
+    private static string Text(string directory) => string.Join("\n",
+        Directory.GetFiles(directory, "*", SearchOption.AllDirectories)
+            .OrderBy(path => path, StringComparer.Ordinal)
+            .Select(path => Path.GetRelativePath(directory, path) + "=" + File.ReadAllText(path)));
+
+    // The source is only ever read here to compare it before and after: nothing is written into it.
+    private static string TreeBytes(string directory) => string.Join("\n",
+        Directory.GetFiles(directory, "*", SearchOption.AllDirectories)
+            .OrderBy(path => path, StringComparer.Ordinal)
+            .Select(path => Path.GetRelativePath(directory, path) + "=" + Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(path)))));
+
+    private async Task<PhaketException> Refused(string source, string target, FakeCloner cloner,
+        Func<string, long>? freeBytes = null)
+    {
+        var error = await Assert.ThrowsAsync<PhaketException>(() => PackageMaterializer.MaterializeAsync(
+            source, target, null, cloner, CT, freeBytes));
+        Assert.Equal(PackageMaterializer.DisabledCode, error.Error.Code);
+        return error;
+    }
+
     [Fact]
-    public async Task RoundTrip_RebuildsTheSameTreeWithoutMetadata()
+    public async Task EveryMaterialization_IsRefusedAndWritesNothing()
     {
         var cache = CreateCache();
+        // Every directory of the tree as it is now: the refusal must not add one.
+        var directories = Directory.GetDirectories(root, "*", SearchOption.AllDirectories).Order(StringComparer.Ordinal).ToArray();
+        var files = Directory.GetFiles(root, "*", SearchOption.AllDirectories).Order(StringComparer.Ordinal).ToArray();
+        var before = TreeBytes(cache);
         var target = Path.Combine(root, "pkg");
+        var cloner = new FakeCloner(probe: true, clone: (s, d) => { File.Copy(s, d); return true; });
 
-        var created = await PackageMaterializer.MaterializeAsync(
-            cache, target, null, new FakeCloner(probe: false), CT);
+        await Refused(cache, target, cloner);
 
-        Assert.Equal(Hashes(cache), Hashes(target));
-        Assert.False(File.Exists(Path.Combine(target, VanillaCache.MarkerFileName)));
-        Assert.False(File.Exists(Path.Combine(target, VanillaCache.HashFileName)));
-        Assert.DoesNotContain(created, p => p.EndsWith(VanillaCache.MarkerFileName));
-        Assert.True(File.Exists(Path.Combine(target, "Among Us_Data", "StreamingAssets", "Polski katalog", "Zażółć gęślą jaźń.txt")));
-        Assert.Equal(0, new FileInfo(Path.Combine(target, "empty.bin")).Length);
-        Assert.False(Directory.Exists(target + PackageMaterializer.PartialSuffix));
+        Assert.Equal(before, TreeBytes(cache));
+        Assert.Equal(0, cloner.Probes);
+        Assert.Equal(0, cloner.Clones);
+        Assert.False(Directory.Exists(target), "the refusal happens before the parent is created");
+        Assert.Equal(directories, Directory.GetDirectories(root, "*", SearchOption.AllDirectories).Order(StringComparer.Ordinal).ToArray());
+        Assert.Equal(files, Directory.GetFiles(root, "*", SearchOption.AllDirectories).Order(StringComparer.Ordinal).ToArray());
     }
 
+    // Polish first, English always present (AGENTS.md), and the wording in Core's own resources for
+    // this code: a refusal, not a cause of a missing package. Both hosts say it through
+    // LocalizedMessage, so a code without a template would show the raw code to the user.
     [Fact]
-    public async Task Progress_ReachesTheTotal()
+    public void Refusal_CarriesTheDisabledCodeAndAPath()
     {
-        var cache = CreateCache();
-        long last = 0, total = -1;
-        // A synchronous IProgress, like the house SyncProgress: Progress<T> posts asynchronously
-        // to the captured sync context and races the assert under parallel test runs.
-        var progress = new SyncTupleProgress(p => { last = p.copied; total = p.total; });
-        await PackageMaterializer.MaterializeAsync(cache, Path.Combine(root, "pkg"), progress, new FakeCloner(probe: false), CT);
-        Assert.Equal(total, last);
+        var error = PackageMaterializer.Disabled("/tmp/pakhet-not-created");
+        var polish = error.LocalizedMessage("pl-PL");
+        var english = error.LocalizedMessage("en");
+
+        Assert.Equal(PackageMaterializer.DisabledCode, error.Error.Code);
+        Assert.Equal("/tmp/pakhet-not-created", error.Error.Parameters["path"]);
+        Assert.NotEqual(PackageMaterializer.DisabledCode, polish);
+        Assert.NotEqual(PackageMaterializer.DisabledCode, english);
+        Assert.NotEqual(polish, english);
+        Assert.StartsWith("Przygotowanie paczki jest tymczasowo wyłączone", polish, StringComparison.Ordinal);
+        Assert.Contains("nothing", english, StringComparison.Ordinal);
     }
 
+    // A tree already at the target (someone else's, with a canary) is not replaced, adopted or
+    // deleted, and no staging sibling appears beside it.
     [Fact]
-    public async Task SourceCacheIsUntouched()
-    {
-        var cache = CreateCache();
-        var before = Times(cache);
-        await PackageMaterializer.MaterializeAsync(cache, Path.Combine(root, "pkg"), null, new FakeCloner(probe: true), CT);
-        Assert.Equal(Hashes(cache), Hashes(cache));
-        Assert.Equal(before, Times(cache));
-    }
-
-    [Fact]
-    public async Task SourceFilesAreOpenedReadOnly()
-    {
-        var cache = CreateCache();
-        var target = Path.Combine(root, "pkg");
-        await PackageMaterializer.MaterializeAsync(cache, target, null, new FakeCloner(probe: false), CT);
-        // The copy must not need write access to the cache either.
-        var other = Path.Combine(root, "pkg2");
-        var handle = new FileStream(Path.Combine(cache, "Among Us.exe"), FileMode.Open, FileAccess.Read, FileShare.Read);
-        try
-        {
-            await PackageMaterializer.MaterializeAsync(cache, other, null, new FakeCloner(probe: false), CT);
-        }
-        finally { handle.Dispose(); }
-        Assert.Equal(Hashes(target), Hashes(other));
-    }
-
-    [Fact]
-    public async Task FailedCopy_CleansPartial_AndKeepsTargetAbsent()
-    {
-        var cache = CreateCache();
-        var target = Path.Combine(root, "pkg");
-        // The second clone fails after the first file landed in ".partial".
-        var calls = 0;
-        var cloner = new FakeCloner(probe: true, clone: (s, d) =>
-        {
-            if (++calls == 2) throw new IOException("simulated");
-            File.Copy(s, d);
-            return true;
-        });
-
-        await Assert.ThrowsAsync<IOException>(() => PackageMaterializer.MaterializeAsync(cache, target, null, cloner, CT));
-
-        Assert.False(Directory.Exists(target));
-        Assert.False(Directory.Exists(target + PackageMaterializer.PartialSuffix));
-    }
-
-    [Fact]
-    public async Task FailedCopy_KeepsExistingTarget()
+    public async Task ExistingTargetWithCanary_IsNeverTouched()
     {
         var cache = CreateCache();
         var target = Path.Combine(root, "pkg");
         Directory.CreateDirectory(target);
-        File.WriteAllText(Path.Combine(target, "previous.txt"), "old");
-        var cloner = new FakeCloner(probe: true, clone: (_, _) => throw new IOException("simulated"));
+        var canary = Path.Combine(target, "previous.txt");
+        File.WriteAllText(canary, "old");
+        var before = Text(target);
 
-        await Assert.ThrowsAsync<IOException>(() => PackageMaterializer.MaterializeAsync(cache, target, null, cloner, CT));
+        await Refused(cache, target, new FakeCloner(probe: true));
 
-        Assert.Equal("old", File.ReadAllText(Path.Combine(target, "previous.txt")));
-        Assert.False(Directory.Exists(target + PackageMaterializer.PartialSuffix));
+        Assert.Equal("old", File.ReadAllText(canary));
+        Assert.Equal(before, Text(target));
+        Assert.Equal(["previous.txt"], Directory.GetFiles(target).Select(Path.GetFileName));
+        Assert.Empty(Directory.GetDirectories(root, "." + Path.GetFileName(target) + PackageMaterializer.StagingSuffix + "*"));
     }
 
+    // A leftover staging name (this code's old scheme, a journal, a "<target>.partial") beside the
+    // target is neither read, restored, completed nor removed: its content is proof of nothing.
     [Fact]
-    public async Task InsufficientSpace_ThrowsBeforeCopying()
+    public async Task LeftoversAndJournals_BesideTheTarget_AreNeitherRestoredNorDeleted()
     {
         var cache = CreateCache();
         var target = Path.Combine(root, "pkg");
-        var cloner = new FakeCloner(probe: true, clone: (s, d) => { File.Copy(s, d); return true; });
+        Directory.CreateDirectory(root);
+        var leftovers = new[]
+        {
+            target + PackageMaterializer.PartialSuffix,
+            target + PackageMaterializer.JournalSuffix,
+            Path.Combine(root, "." + Path.GetFileName(target) + PackageMaterializer.StagingSuffix + "old"),
+        };
+        foreach (var leftover in leftovers)
+        {
+            Directory.CreateDirectory(leftover);
+            File.WriteAllText(Path.Combine(leftover, "keep.txt"), "someone else's folder");
+        }
+        var before = leftovers.Select(Text).ToArray();
 
-        var error = await Assert.ThrowsAsync<PhaketException>(() => PackageMaterializer.MaterializeAsync(
-            cache, target, null, cloner, CT, freeBytes: _ => 1024));
+        await Refused(cache, target, new FakeCloner(probe: true));
 
-        Assert.Equal(ErrorCodes.DiskFull, error.Error.Code);
-        Assert.Equal(0, cloner.Clones);
+        Assert.Equal(before, leftovers.Select(Text).ToArray());
+        Assert.All(leftovers, path => Assert.True(Directory.Exists(path)));
         Assert.False(Directory.Exists(target));
-        // Polish first, English always present (AGENTS.md).
-        Assert.Contains("Za mało miejsca na dysku", error.LocalizedMessage("pl-PL"));
-        Assert.Contains("Not enough disk space", error.LocalizedMessage("en"));
     }
 
+    // A partial tree swapped in at the staging name while a copy would run: the refusal never gets
+    // there, so the swapped name keeps its content.
     [Fact]
-    public async Task FallbackCloner_StillCopiesEverything()
+    public async Task SwappedPartial_IsNotDeletedByAnyCleanup()
+    {
+        var cache = CreateCache();
+        var target = Path.Combine(root, "pkg");
+        Directory.CreateDirectory(root);
+        var swapped = Path.Combine(root, "." + Path.GetFileName(target) + PackageMaterializer.StagingSuffix + "swapped");
+        Directory.CreateDirectory(Path.Combine(swapped, "nested"));
+        File.WriteAllText(Path.Combine(swapped, "nested", "keep.txt"), "not ours");
+
+        var error = PackageMaterializer.Disabled(target);
+        await Refused(cache, target, new FakeCloner(probe: true));
+
+        Assert.Equal(PackageMaterializer.DisabledCode, error.Error.Code);
+        Assert.Equal("not ours", File.ReadAllText(Path.Combine(swapped, "nested", "keep.txt")));
+    }
+
+    // Cancellation cannot reach a copy: there is none. The refusal is the same answer, so the
+    // caller's own cancellation message stays the one the user sees.
+    [Fact]
+    public async Task CancelledRequest_IsRefusedTheSameWayAndLeavesNothing()
+    {
+        var cache = CreateCache();
+        var target = Path.Combine(root, "pkg");
+        var cloner = new FakeCloner(probe: true);
+        using var cancelled = new CancellationTokenSource();
+        await cancelled.CancelAsync();
+
+        var directories = Directory.GetDirectories(root, "*", SearchOption.AllDirectories).Order(StringComparer.Ordinal).ToArray();
+        var error = await Assert.ThrowsAsync<PhaketException>(() =>
+            PackageMaterializer.MaterializeAsync(cache, target, null, cloner, cancelled.Token));
+
+        Assert.Equal(PackageMaterializer.DisabledCode, error.Error.Code);
+        Assert.Equal(0, cloner.Probes);
+        Assert.False(Directory.Exists(target));
+        Assert.Equal(directories, Directory.GetDirectories(root, "*", SearchOption.AllDirectories).Order(StringComparer.Ordinal).ToArray());
+    }
+
+    // The disk-full refusal is not reached either: a lying free-space reading changes nothing.
+    [Fact]
+    public async Task InsufficientSpace_IsNotEvenReached()
     {
         var cache = CreateCache();
         var target = Path.Combine(root, "pkg");
         var cloner = new FakeCloner(probe: true);
 
-        await PackageMaterializer.MaterializeAsync(cache, target, null, cloner, CT);
+        await Refused(cache, target, cloner, freeBytes: _ => 0);
 
-        Assert.True(cloner.Clones > 0);
-        Assert.Equal(Hashes(cache), Hashes(target));
-    }
-
-    [Fact]
-    public async Task ClonePath_IsUsedWhenItSucceeds()
-    {
-        var cache = CreateCache();
-        var target = Path.Combine(root, "pkg");
-        var cloner = new CopyingCloner();
-
-        await PackageMaterializer.MaterializeAsync(cache, target, null, cloner, CT);
-
-        Assert.Equal(4, cloner.Clones);
-        Assert.Equal(Hashes(cache), Hashes(target));
-    }
-
-    [Fact]
-    public async Task CacheHashMismatch_IsDetected()
-    {
-        var cache = CreateCache();
-        File.WriteAllText(Path.Combine(cache, "Among Us.exe"), "tampered");
-        var target = Path.Combine(root, "pkg");
-
-        var error = await Assert.ThrowsAsync<PhaketException>(() => PackageMaterializer.MaterializeAsync(
-            cache, target, null, new FakeCloner(probe: false), CT));
-
-        Assert.Equal(ErrorCodes.ArtifactHashMismatch, error.Error.Code);
+        Assert.Equal(0, cloner.Clones);
         Assert.False(Directory.Exists(target));
     }
 
+    // The cache itself is never written: a target that is an alias of the source is refused by the
+    // same guard, without resolving either path.
     [Fact]
-    public async Task TargetInsideSource_IsRefused_AndCacheWithoutMarkerStillCopies()
+    public async Task SourceAndTargetAliases_AreRefusedWithoutResolving()
     {
-        var cache = CreateCache(withManifest: false);
-        await Assert.ThrowsAsync<PhaketException>(() => PackageMaterializer.MaterializeAsync(
-            cache, Path.Combine(cache, "nested"), null, new FakeCloner(probe: false), CT));
-        Assert.False(Directory.Exists(Path.Combine(cache, "nested")));
+        var cache = CreateCache();
+        var alias = Path.Combine(root, "alias-of-cache");
+        Directory.CreateSymbolicLink(alias, cache);
+        var before = TreeBytes(cache);
 
-        var target = Path.Combine(root, "pkg");
-        await PackageMaterializer.MaterializeAsync(cache, target, null, new FakeCloner(probe: false), CT);
-        Assert.Equal(Hashes(cache), Hashes(target));
+        await Refused(cache, alias, new FakeCloner(probe: true));
+        await Refused(alias, Path.Combine(cache, "nested"), new FakeCloner(probe: true));
+
+        Assert.Equal(before, TreeBytes(cache));
+        Assert.False(Directory.Exists(Path.Combine(cache, "nested")));
     }
 
+    // The single-file entry the executor goes through (BareTree.CopyOne -> here) is refused too:
+    // it would write into a tree that already exists, which is the same path decision.
     [Fact]
-    public void CopyOne_FallsBackWhenCloningIsUnsupported()
+    public void CopyOne_IsRefusedAndCreatesNoDirectory()
     {
         var cache = CreateCache();
         var destination = Path.Combine(root, "tree", "dir", "copy.bin");
-        var source = Path.Combine(cache, "Among Us_Data", "sharedassets0.assets");
-        PackageMaterializer.CopyOne(source, destination);
-        Assert.Equal(Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(source))),
-            Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(destination))));
+
+        var error = Assert.Throws<PhaketException>(() =>
+            PackageMaterializer.CopyOne(Path.Combine(cache, "Among Us.exe"), destination));
+
+        Assert.Equal(PackageMaterializer.DisabledCode, error.Error.Code);
+        Assert.Equal(destination, error.Error.Parameters["path"]);
+        Assert.False(Directory.Exists(Path.Combine(root, "tree")));
+        Assert.Equal("Among Us.exe", Path.GetFileName(Path.Combine(cache, "Among Us.exe")));
+        Assert.NotEmpty(File.ReadAllText(Path.Combine(cache, "Among Us.exe"))); // the source is untouched
+    }
+
+    // The name decisions the closed half kept for its re-enable are still the ones tested here:
+    // a staging name is a hidden sibling of the target that nothing holds, and a refusal of it
+    // carries a path. (Internal: this assembly, the way PlanExecutor reaches them.)
+    [Fact]
+    public void KeptStagingName_IsAHiddenFreeSiblingOfTheTarget()
+    {
+        var parent = Directory.CreateDirectory(Path.Combine(root, "packages")).FullName;
+        var first = PackageMaterializer.NewStaging(parent, "pkg");
+        var second = PackageMaterializer.NewStaging(parent, "pkg");
+        Directory.CreateDirectory(first); // the run that owns the name creates it
+
+        Assert.Equal(parent, Path.GetDirectoryName(first));
+        Assert.StartsWith(".pkg" + PackageMaterializer.StagingSuffix, Path.GetFileName(first), StringComparison.Ordinal);
+        Assert.NotEqual(first, second);
+        Assert.False(Path.Exists(second));
+        var refusal = PackageMaterializer.Unresolved("reason", first);
+        Assert.Equal(ErrorCodes.ArtifactMissing, refusal.Error.Code);
+        Assert.Equal(first, refusal.Error.Parameters["path"]);
+        Assert.Equal("reason", refusal.Error.Parameters["reason"]);
     }
 
     [Fact]
@@ -253,7 +281,7 @@ public sealed class PackageMaterializerTests : IDisposable
     // source unchanged (copy-on-write). Runs where the volume answers (btrfs/XFS homedir,
     // ReFS on Windows); /tmp on tmpfs and NTFS cannot, so the test returns early.
     [Fact]
-    public async Task Reflink_IsCopyOnWrite_AndMaterializeLeavesSourceUnchanged()
+    public async Task Reflink_IsCopyOnWrite_AndLeavesSourceUnchanged()
     {
         foreach (var candidate in CloneCandidates())
         {
@@ -269,7 +297,6 @@ public sealed class PackageMaterializerTests : IDisposable
                 var source = Path.Combine(cache, "asset.bin");
                 File.WriteAllBytes(source, bytes);
 
-                // 1. A raw clone is copy-on-write.
                 var copy = Path.Combine(work, "pkg", "asset.bin");
                 Directory.CreateDirectory(Path.GetDirectoryName(copy)!);
                 Assert.Equal(PackageMaterializer.CloneResult.Success, PackageMaterializer.TryCloneFile(source, copy));
@@ -280,12 +307,6 @@ public sealed class PackageMaterializerTests : IDisposable
                 }
                 Assert.Equal(bytes, await File.ReadAllBytesAsync(source, CT));
                 Assert.NotEqual(bytes[0], (await File.ReadAllBytesAsync(copy, CT))[0]);
-
-                // 2. The full materializer keeps the cache byte-identical.
-                var target = Path.Combine(work, "materialized");
-                await PackageMaterializer.MaterializeAsync(cache, target, null, PackageMaterializer.DefaultCloner(), CT);
-                Assert.Equal(bytes, await File.ReadAllBytesAsync(source, CT));
-                Assert.Equal(bytes, await File.ReadAllBytesAsync(Path.Combine(target, "asset.bin"), CT));
                 return;
             }
             finally
@@ -296,53 +317,8 @@ public sealed class PackageMaterializerTests : IDisposable
         // No clone-capable volume on this machine: the platform clone path was not exercised.
     }
 
-    // Review PAK-146a finding 1: a lexical comparison let a target that is an alias of the cache
-    // through. Both sides are canonicalized now.
-    [Fact]
-    public async Task TargetSymlinkToSource_IsRefused()
-    {
-        var cache = CreateCache();
-        var alias = Path.Combine(root, "alias-of-cache");
-        Directory.CreateSymbolicLink(alias, cache);
-
-        var error = await Assert.ThrowsAsync<PhaketException>(() => PackageMaterializer.MaterializeAsync(
-            cache, alias, null, new FakeCloner(probe: false), CT));
-
-        Assert.Equal(ErrorCodes.PathOutOfBounds, error.Error.Code);
-        Assert.False(Directory.Exists(alias + PackageMaterializer.PartialSuffix));
-    }
-
-    [Fact]
-    public async Task TargetUnderSymlinkedParentOfSource_IsRefused()
-    {
-        var cache = CreateCache();
-        // "<root>/cache" reached through a link: the lexical paths differ, the real trees do not.
-        var parent = Path.Combine(root, "linked-root");
-        Directory.CreateSymbolicLink(parent, root);
-
-        var error = await Assert.ThrowsAsync<PhaketException>(() => PackageMaterializer.MaterializeAsync(
-            cache, Path.Combine(parent, "cache", "nested"), null, new FakeCloner(probe: false), CT));
-
-        Assert.Equal(ErrorCodes.PathOutOfBounds, error.Error.Code);
-    }
-
-    [Fact]
-    public async Task SourceSymlinkToTarget_IsRefused()
-    {
-        var cache = CreateCache();
-        var real = Path.Combine(root, "real-target");
-        Directory.CreateDirectory(real);
-        var linkedCache = Path.Combine(root, "linked-cache");
-        Directory.CreateSymbolicLink(linkedCache, real);
-
-        var error = await Assert.ThrowsAsync<PhaketException>(() => PackageMaterializer.MaterializeAsync(
-            linkedCache, Path.Combine(real, "pkg"), null, new FakeCloner(probe: false), CT));
-
-        Assert.Equal(ErrorCodes.PathOutOfBounds, error.Error.Code);
-    }
-
     // The case-insensitivity itself is Windows-only; the shared rule is asserted through the
-    // comparer PathBoundary uses, which is the one the materializer compares with.
+    // comparer PathBoundary uses, which is the one the materializer compared with.
     [Fact]
     public void BoundaryComparison_FollowsThePlatformCaseRule()
     {
@@ -351,65 +327,9 @@ public sealed class PackageMaterializerTests : IDisposable
         else Assert.False(same);
     }
 
-    // Review PAK-146a finding 3: a crash between the two renames of PromotePartial leaves the
-    // previous package under "partial-old-*" and no target at all.
-    [Fact]
-    public async Task OrphanedPartialOld_WithoutTarget_IsRestored()
-    {
-        var cache = CreateCache();
-        var target = Path.Combine(root, "pkg");
-        var orphan = target + PackageMaterializer.OrphanSuffix + "stale";
-        Directory.CreateDirectory(Path.Combine(orphan, "Among Us_Data"));
-        File.WriteAllText(Path.Combine(orphan, "previous.txt"), "old");
-
-        // Materialization fails after recovery, so the restored tree is the only thing observed.
-        var cloner = new FakeCloner(probe: true, clone: (_, _) => throw new IOException("simulated"));
-        await Assert.ThrowsAsync<IOException>(() => PackageMaterializer.MaterializeAsync(cache, target, null, cloner, CT));
-
-        Assert.Equal("old", File.ReadAllText(Path.Combine(target, "previous.txt")));
-        Assert.False(Directory.Exists(orphan));
-        Assert.False(Directory.Exists(target + PackageMaterializer.PartialSuffix));
-    }
-
-    [Fact]
-    public async Task OrphanedPartialOld_WithTarget_IsDiscarded()
-    {
-        var cache = CreateCache();
-        var target = Path.Combine(root, "pkg");
-        Directory.CreateDirectory(target);
-        File.WriteAllText(Path.Combine(target, "previous.txt"), "old");
-        var orphan = target + PackageMaterializer.OrphanSuffix + "stale";
-        Directory.CreateDirectory(orphan);
-        File.WriteAllText(Path.Combine(orphan, "stale.txt"), "stale");
-
-        await PackageMaterializer.MaterializeAsync(cache, target, null, new FakeCloner(probe: false), CT);
-
-        Assert.False(Directory.Exists(orphan));
-        Assert.Equal(Hashes(cache), Hashes(target));
-        Assert.DoesNotContain(Directory.GetDirectories(root), d => d.Contains(PackageMaterializer.OrphanSuffix));
-    }
-
-    // R3d #8: ReFS clones need cluster-aligned ranges, so the size is rounded up to a whole
-    // cluster before the clone and trimmed back afterwards. The arithmetic is platform-neutral.
-    [Fact]
-    public void CloneAlignmentRoundsToTheSmallestClusterMultiple()
-    {
-        Assert.Equal(0, PackageMaterializer.CloneAlignment(0, 65536));
-        Assert.Equal(65536, PackageMaterializer.CloneAlignment(1, 65536));
-        Assert.Equal(65536, PackageMaterializer.CloneAlignment(65536, 65536));
-        Assert.Equal(131072, PackageMaterializer.CloneAlignment(65537, 65536));
-        Assert.Equal(100, PackageMaterializer.CloneAlignment(100, 0)); // no geometry: unchanged
-        Assert.Equal(100, PackageMaterializer.CloneAlignment(100, 1));
-    }
-
+    // A reflink volume is probed outside /tmp first: /tmp may be tmpfs.
     private static IEnumerable<string> CloneCandidates() =>
         OperatingSystem.IsWindows()
             ? [Path.GetTempPath()]
             : [Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), Path.GetTempPath()];
-
-    // Progress that reports on the calling thread, so a test can assert right after await.
-    private sealed class SyncTupleProgress(Action<(long copied, long total)> report) : IProgress<(long copied, long total)>
-    {
-        public void Report((long copied, long total) value) => report(value);
-    }
 }

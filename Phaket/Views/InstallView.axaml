@@ -79,13 +79,21 @@
                                 </ItemsControl.ItemTemplate>
                             </ItemsControl>
                             <TextBlock Text="{Binding StatusMessage}" TextWrapping="Wrap" />
+                            <Border IsVisible="{Binding IsMaterializationUnavailable}" Classes="card" Padding="12">
+                              <StackPanel Spacing="4" AutomationProperties.LiveSetting="Polite"
+                                          AutomationProperties.Name="{Binding PlanUnavailableText}">
+                                <TextBlock Text="{Binding PlanUnavailableTitle}" FontWeight="SemiBold" TextWrapping="Wrap" />
+                                <TextBlock Text="{Binding PlanUnavailableText}" TextWrapping="Wrap" />
+                              </StackPanel>
+                            </Border>
                             <TextBlock Classes="muted" TextWrapping="Wrap" Text="{Binding [Install.Sandbox], Source={x:Static services:LocalizationService.Instance}}" />
                         </StackPanel>
                     </Border>
                     <WrapPanel HorizontalAlignment="Right">
                         <Button Classes="secondary" Margin="4" Command="{Binding CancelCommand}" Content="{Binding [Install.Cancel], Source={x:Static services:LocalizationService.Instance}}" AutomationProperties.Name="{Binding [Install.Cancel], Source={x:Static services:LocalizationService.Instance}}" />
                         <Button Classes="secondary" Margin="4" Command="{Binding RollbackCommand}" IsEnabled="{Binding CanRollback}" Content="{Binding [Install.Rollback], Source={x:Static services:LocalizationService.Instance}}" AutomationProperties.Name="{Binding [Install.Rollback], Source={x:Static services:LocalizationService.Instance}}" />
-                        <Button Classes="cta" Margin="4" Command="{Binding StartCommand}" IsEnabled="{Binding CanStart}" Content="{Binding [Install.Start], Source={x:Static services:LocalizationService.Instance}}" AutomationProperties.Name="{Binding [Install.Start], Source={x:Static services:LocalizationService.Instance}}" />
+                        <Button Classes="cta" Margin="4" Command="{Binding StartCommand}" IsEnabled="{Binding CanInstallNow}"
+                                Content="{Binding StartLabel}" AutomationProperties.Name="{Binding StartLabel}" />
                     </WrapPanel>
                 </StackPanel>
             </Grid>

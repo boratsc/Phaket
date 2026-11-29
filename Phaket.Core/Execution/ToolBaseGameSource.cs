@@ -69,12 +69,12 @@ public sealed class ToolBaseGameSource : IBaseGameSource
     }
 
     public async Task<BaseGamePrepareResult> TryPrepareAsync(string store, string version, string? manifestId,
-        string targetDirectory, CancellationToken ct = default)
+        string targetDirectory, CancellationToken ct = default, string? depotId = null)
     {
         Directory.CreateDirectory(targetDirectory);
         try
         {
-            if (store == "steam") return await PrepareSteamAsync(version, manifestId, targetDirectory, ct);
+            if (store == "steam") return await PrepareSteamAsync(version, manifestId, targetDirectory, ct, depotId);
             if (store == "epic") return await PrepareEpicAsync(version, manifestId, targetDirectory, ct);
             return BaseGamePrepareResult.Fail(ErrorCodes.ValidationFailed, ("detail", $"unsupported store: {store}"));
         }
@@ -89,7 +89,8 @@ public sealed class ToolBaseGameSource : IBaseGameSource
         }
     }
 
-    private async Task<BaseGamePrepareResult> PrepareSteamAsync(string version, string? manifestId, string targetDirectory, CancellationToken ct)
+    private async Task<BaseGamePrepareResult> PrepareSteamAsync(string version, string? manifestId, string targetDirectory,
+        CancellationToken ct, string? depotId)
     {
         // Steam can only pin a version through a manifest id (observed by running
         // DepotDownloader once); without it the tool would fetch the CURRENT depot,
@@ -104,7 +105,7 @@ public sealed class ToolBaseGameSource : IBaseGameSource
         string depotDownloader;
         try { depotDownloader = await EnsureToolAsync("depotdownloader", depotDownloaderPath, ct); }
         catch (PhaketException ex) { return BaseGamePrepareResult.Fail(ex.Error.Code, ex.Error.Parameters.Select(p => (p.Key, p.Value)).ToArray()); }
-        return await RunSteamAsync(depotDownloader, targetDirectory, manifestId, account, ct);
+        return await RunSteamAsync(depotDownloader, targetDirectory, manifestId, account, ct, depotId);
     }
 
     private async Task<SteamInstallCredentials?> ReadAccountAsync(CancellationToken ct)
@@ -116,10 +117,10 @@ public sealed class ToolBaseGameSource : IBaseGameSource
     }
 
     private async Task<BaseGamePrepareResult> RunSteamAsync(string executable, string targetDirectory, string manifestId,
-        SteamInstallCredentials account, CancellationToken ct)
+        SteamInstallCredentials account, CancellationToken ct, string? depotId)
     {
         var fileName = executable;
-        var args = new List<string>(BaseGameToolArguments.DepotDownloader(targetDirectory, manifestId, account.Username));
+        var args = new List<string>(BaseGameToolArguments.DepotDownloader(targetDirectory, manifestId, account.Username, depotId));
         // The managed DepotDownloader is a framework-dependent .dll; it needs the dotnet host.
         if (executable.EndsWith(".dll", StringComparison.OrdinalIgnoreCase))
         {

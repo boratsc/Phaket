@@ -20,6 +20,7 @@ public sealed class OnboardingLanguageTests : IDisposable
     private readonly string directory = TestAccounts.TempPath();
     private readonly string settings;
     private readonly List<Window> windows = [];
+    private readonly List<OnboardingViewModel> wizards = [];
     private readonly string previousLanguage = LocalizationService.Instance.CurrentLanguage;
     private readonly CultureInfo? previousLocale = LanguageStepViewModel.LocaleOverride;
 
@@ -30,13 +31,19 @@ public sealed class OnboardingLanguageTests : IDisposable
         // The wizard preselects the OS locale; pin it so the expectations never depend on
         // the machine's locale (CI runs with an English one, dev machines often Polish).
         LanguageStepViewModel.LocaleOverride = CultureInfo.GetCultureInfo("pl-PL");
+        // The labels these tests read are Polish, and the constructor runs on the session's UI
+        // thread for an AvaloniaFact. Dispose puts the previous language back after the steps
+        // are detached (PAK-147).
+        LocalizationService.Instance.CurrentLanguage = "pl-PL";
     }
 
     public void Dispose()
     {
+        foreach (var window in windows) window.Close();
+        // Detach the wizard's steps before the language goes back: they listen to it.
+        foreach (var wizard in wizards) wizard.Dispose();
         LanguageStepViewModel.LocaleOverride = previousLocale;
         LocalizationService.Instance.CurrentLanguage = previousLanguage;
-        foreach (var window in windows) window.Close();
         Directory.Delete(directory, true);
     }
 
@@ -51,6 +58,8 @@ public sealed class OnboardingLanguageTests : IDisposable
         var basics = new BasicsStepViewModel(settings, new Phaket.Services.UpdateService(settings),
             _ => Task.FromResult<IReadOnlyList<DetectedGame>>([]));
         var wizard = new OnboardingViewModel(new OnboardingService(settings), new OnboardingFlow(step, platforms, basics));
+        // The steps listen to the shared language service; the fixture detaches them on dispose.
+        wizards.Add(wizard);
         return (wizard, step);
     }
 
@@ -61,7 +70,7 @@ public sealed class OnboardingLanguageTests : IDisposable
         return doc.RootElement.TryGetProperty("language", out var value) ? value.GetString() : null;
     }
 
-    [Fact]
+    [AvaloniaFact]
     public void Locale_preselects_the_step_and_an_unsupported_locale_falls_back_to_polish()
     {
         Assert.Equal("en", LanguageStepViewModel.Detect(CultureInfo.GetCultureInfo("en-GB")));

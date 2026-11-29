@@ -13,11 +13,12 @@ namespace Phaket.Core.Execution;
 public interface IBaseGameSource
 {
     // Store id ("steam" | "epic"), game version label (e.g. "2026.8.18"),
-    // optional pinned manifest id. A failure carries a readable, localized error code
-    // (the executor then fails with it) instead of a raw tool string. The call may be
+    // optional pinned manifest id and the Steam depot that manifest belongs to (a pin is the
+    // pair; without the depot the default one is used). A failure carries a readable, localized
+    // error code (the executor then fails with it) instead of a raw tool string. The call may be
     // interactive (Steam sign-in), so it is async and must not run on the UI thread.
     Task<BaseGamePrepareResult> TryPrepareAsync(string store, string version, string? manifestId,
-        string targetDirectory, CancellationToken ct = default);
+        string targetDirectory, CancellationToken ct = default, string? depotId = null);
 }
 
 public sealed record BaseGamePrepareResult(bool Success, string? ErrorCode = null, IReadOnlyDictionary<string, string>? Parameters = null)
@@ -149,23 +150,31 @@ public static class VanillaCache
     }
 
     // SHA-256 over "relative path, lowercase file hash" of the game content (marker files
-    // excluded); null when no file could be hashed.
+    // excluded); null when no file could be hashed. A link anywhere in the entry answers null
+    // too: hashing through it would describe a tree the entry does not own.
     public static string? ComputeTreeHash(string cacheDirectory)
     {
         if (!System.IO.Directory.Exists(cacheDirectory)) return null;
+        // Listed once and only content: the "nothing to hash" answer is the filtered count. The
+        // sidecars are named by the caller's rule (WriteMarker writes them after this hash, and the
+        // verify path re-reads a tree that already holds them); a link anywhere refuses the hash.
+        List<string> files;
+        try { files = BareTree.Files(cacheDirectory, ErrorCodes.ArtifactMissing, cacheDirectory); }
+        catch (PhaketException) { return null; }
+        files = files.Where(f => Path.GetFileName(f) is not (MarkerFileName or HashFileName))
+            .OrderBy(f => f, StringComparer.Ordinal).ToList();
+        if (files.Count == 0) return null;
         try
         {
-            long count = 0;
             var total = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-            foreach (var file in EnumerateContent(cacheDirectory))
+            foreach (var file in files)
             {
                 var relative = Path.GetRelativePath(cacheDirectory, file).Replace('\\', '/');
                 total.AppendData(System.Text.Encoding.UTF8.GetBytes(relative + "\n"));
                 total.AppendData(System.Text.Encoding.UTF8.GetBytes(
                     Convert.ToHexStringLower(SHA256.HashData(File.ReadAllBytes(file))) + "\n"));
-                count++;
             }
-            return count == 0 ? null : Convert.ToHexStringLower(total.GetHashAndReset());
+            return Convert.ToHexStringLower(total.GetHashAndReset());
         }
         catch (IOException) { return null; }
         catch (UnauthorizedAccessException) { return null; }
@@ -183,12 +192,6 @@ public static class VanillaCache
         catch (IOException) { return null; }
         catch (UnauthorizedAccessException) { return null; }
     }
-
-    // Game content only: the marker and the hash sidecar are Phaket metadata.
-    private static IEnumerable<string> EnumerateContent(string cacheDirectory) =>
-        System.IO.Directory.GetFiles(cacheDirectory, "*", SearchOption.AllDirectories)
-            .Where(f => f != Path.Combine(cacheDirectory, MarkerFileName) && f != Path.Combine(cacheDirectory, HashFileName))
-            .OrderBy(f => f, StringComparer.Ordinal);
 
     public const string HashFileName = ".phaket-vanilla.sha256";
 
@@ -209,9 +212,12 @@ public static class BaseGameToolArguments
     public const string SteamDepotId = "945361";
     public const string EpicManifestMirror = "https://github.com/whichtwix/Data/raw/master/epic/manifests/";
 
-    public static IReadOnlyList<string> DepotDownloader(string targetDirectory, string? manifestId, string? username = null)
+    public static IReadOnlyList<string> DepotDownloader(string targetDirectory, string? manifestId, string? username = null,
+        string? depotId = null)
     {
-        var args = new List<string> { "-app", SteamAppId, "-depot", SteamDepotId, "-dir", targetDirectory };
+        // Steam holds a manifest per depot: the depot must be the one the manifest was read from.
+        var depot = string.IsNullOrWhiteSpace(depotId) ? SteamDepotId : depotId;
+        var args = new List<string> { "-app", SteamAppId, "-depot", depot, "-dir", targetDirectory };
         // The account name is an argument (the tool never prompts for it); the password
         // still goes to standard input only.
         if (!string.IsNullOrWhiteSpace(username)) { args.Add("-username"); args.Add(username); }

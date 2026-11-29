@@ -30,10 +30,42 @@ public sealed class LifecycleTests
             Task.FromResult(Packs.FirstOrDefault(p => p.Slug == slug));
     }
 
-    private sealed class GatedInstaller(Task gate) : IModpackInstallService
+    // The service work a test holds open between the click and its answer: the test releases it.
+    private sealed class Gate
     {
+        private readonly TaskCompletionSource completion = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public Task Task => completion.Task;
+        public void Release() => completion.TrySetResult();
+    }
+
+    // The service work a test holds open: the run's own token answers a stop while its call is
+    // still open, so "the service observed the cancellation" is a fact of this run, not timing.
+    // An ignoring service returns a successful result after a stop: that is a late answer.
+    private sealed class GatedInstaller : IModpackInstallService
+    {
+        private readonly Gate gate;
+        private readonly bool ignored;
+
+        public GatedInstaller(Task gate) : this(gate, ignored: false) { }
+        public GatedInstaller(Task gate, bool ignored)
+        {
+            this.gate = new Gate();
+            if (gate.IsCompleted) this.gate.Release();
+            else _ = gate.ContinueWith(_ => this.gate.Release(), TaskScheduler.Default);
+            this.ignored = ignored;
+        }
+        private GatedInstaller(Gate gate, bool ignored) { this.gate = gate; this.ignored = ignored; }
+
+        public static (GatedInstaller Installer, Gate Gate) Held(bool ignored = false)
+        {
+            var gate = new Gate();
+            return (new GatedInstaller(gate, ignored), gate);
+        }
+
         public int PrepareCount { get; private set; }
         public int InstallCount { get; private set; }
+        // The run's own token: a stop means this one is cancelled while the call is still open.
+        public CancellationToken RunToken { get; private set; }
 
         public Task<ModpackInstallPlan> PrepareAsync(GameCatalogItem game, ModpackDefinition pack,
             CancellationToken cancellationToken = default)
@@ -46,7 +78,9 @@ public sealed class LifecycleTests
             ModpackInstallPlan plan, IProgress<double>? progress = null, CancellationToken cancellationToken = default)
         {
             InstallCount++;
-            await gate;
+            RunToken = cancellationToken;
+            if (ignored) await gate.Task;
+            else await gate.Task.WaitAsync(cancellationToken);
             return new ModpackInstallResult(true, "created-profile", null);
         }
     }
@@ -125,11 +159,12 @@ public sealed class LifecycleTests
         finally { vm.Dispose(); }
     }
 
-    [Fact]
+    // Two presses never open two passes; the run that ends on the pool still releases the page.
+    [AvaloniaFact(Timeout = 60_000)]
     public async Task Running_installation_blocks_a_second_parallel_run()
     {
         string root = TestAccounts.TempPath();
-        var gate = new TaskCompletionSource();
+        var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var installer = new GatedInstaller(gate.Task);
         var vm = new ModpackCatalogViewModel(Game(), root, new StubApi(), installer, autoLoad: false);
         try
@@ -139,7 +174,8 @@ public sealed class LifecycleTests
             Assert.True(vm.IsPlanOpen);
 
             var running = vm.ConfirmInstallCommand.ExecuteAsync(null);
-            Assert.True(vm.IsInstallRunning);
+            // The run opens once the page gets to the service; until then the button is already off.
+            await WaitUntilAsync(() => vm.IsInstallRunning);
 
             // Re-entering the tab or clicking again must not open a second download/apply pass.
             await vm.StartInstallCommand.ExecuteAsync(null);
@@ -149,6 +185,8 @@ public sealed class LifecycleTests
 
             gate.SetResult();
             await running;
+            // The run ended on the pool: its success is already recorded, the page notices on the loop.
+            Settle();
             Assert.False(vm.IsInstallRunning);
             Assert.Equal("Catalog.InstallSuccess", vm.StatusKey);
 
@@ -162,7 +200,222 @@ public sealed class LifecycleTests
         }
     }
 
-    [Fact]
+    // The page helper: start the plan and confirm it, then wait until the run is open (its request
+    // reaches InstallAsync) so the test drives the run the page actually holds.
+    private static async Task<(Task Run, CancellationToken Token)> StartHeldRunAsync(ModpackCatalogViewModel vm,
+        GatedInstaller installer)
+    {
+        await vm.StartInstallCommand.ExecuteAsync(null);
+        Assert.True(vm.IsPlanOpen);
+        var run = vm.ConfirmInstallCommand.ExecuteAsync(null);
+        await WaitUntilAsync(() => vm.IsInstallRunning && installer.RunToken.CanBeCanceled);
+        Assert.True(vm.IsProgressOpen);
+        return (run, installer.RunToken);
+    }
+
+    // A run that ended on the pool only queues its page changes for the UI loop: reading the page
+    // means pumping the loop first, on the thread that owns it (an [AvaloniaFact] test).
+    private static void Settle()
+    {
+        if (Dispatcher.UIThread.CheckAccess()) Dispatcher.UIThread.RunJobs();
+    }
+
+    // The run's own continuations may sit on the pool and wait for the UI loop this test holds:
+    // the loop is pumped between checks, on a thread that may pump it ([AvaloniaFact] owns it).
+    private static async Task WaitUntilAsync(Func<bool> condition)
+    {
+        for (var waited = 0; waited < 500 && !condition(); waited++)
+        {
+            await Task.Delay(10);
+            if (Dispatcher.UIThread.CheckAccess()) Dispatcher.UIThread.RunJobs();
+        }
+        Assert.True(condition(), "the page did not reach the run");
+    }
+
+    // Closing the panel of a run that is still working stops that very run: the service sees its
+    // own token cancelled, the page offers the stop's reason (not a retry of what was stopped),
+    // and the run clears everything it holds when it ends.
+    [AvaloniaFact]
+    public async Task Closing_the_failure_panel_stops_the_running_install_and_reports_the_stop()
+    {
+        var language = LocalizationService.Instance.CurrentLanguage;
+        string root = TestAccounts.TempPath();
+        var (installer, gate) = GatedInstaller.Held();
+        var vm = new ModpackCatalogViewModel(Game(), root, new StubApi(), installer, autoLoad: false);
+        try
+        {
+            LocalizationService.Instance.CurrentLanguage = "pl-PL";
+            vm.SelectedPack = Pack("Pack", new ModpackMod { Name = "Mod A", Version = "1", Source = "thunderstore" });
+            var (run, token) = await StartHeldRunAsync(vm, installer);
+
+            vm.CloseFailureCommand.Execute(null);
+
+            // The run's own token is what the service waits on: it is cancelled while the call is open.
+            Assert.True(token.IsCancellationRequested);
+            await run;
+
+            Assert.False(vm.IsInstallRunning);
+            Assert.False(vm.IsProgressOpen);
+            Assert.True(vm.IsFailureOpen);
+            Assert.Equal("Catalog.InstallCancelled", vm.InstallErrorKey);
+            Assert.Equal(LocalizationService.Instance["Catalog.InstallCancelled"], vm.InstallErrorText);
+            Assert.True(vm.IsFailureFinal);
+            Assert.Equal(LocalizationService.Instance["Catalog.Close"], vm.RetryLabel);
+            // Nothing was installed: no profile, no success status, no reason left behind.
+            Assert.DoesNotContain(new ProfileStore(root).For("among-us").Profiles, profile => profile.Name == "Pack");
+            Assert.Null(vm.StatusKey);
+        }
+        finally
+        {
+            LocalizationService.Instance.CurrentLanguage = language;
+            vm.Dispose();
+            if (Directory.Exists(root)) Directory.Delete(root, true);
+        }
+    }
+
+    // A service that ignores the token answers after the gate was closed. That late success must
+    // not install, register, save a pack or claim success over the stop the user was told about.
+    [AvaloniaFact]
+    public async Task A_late_answer_after_the_stop_does_not_install_or_replace_the_reason()
+    {
+        var language = LocalizationService.Instance.CurrentLanguage;
+        string root = TestAccounts.TempPath();
+        var (installer, gate) = GatedInstaller.Held(ignored: true);
+        var vm = new ModpackCatalogViewModel(Game(), root, new StubApi(), installer, autoLoad: false);
+        try
+        {
+            LocalizationService.Instance.CurrentLanguage = "pl-PL";
+            var pack = Pack("Late pack", new ModpackMod { Name = "Mod A", Version = "1", Source = "thunderstore" });
+            vm.SelectedPack = pack;
+
+            var (run, token) = await StartHeldRunAsync(vm, installer);
+            vm.CloseFailureCommand.Execute(null);
+            Assert.True(token.IsCancellationRequested);
+            // The answer arrives after the stop: the service ignores the token, as a tool that is
+            // mid-work can. The page must still hold the stop, not the success it answered with.
+            gate.Release();
+            await run;
+            Assert.False(vm.IsInstallRunning);
+            Settle();
+
+            Assert.True(vm.IsFailureOpen, vm.InstallErrorKey);
+            Assert.Equal("Catalog.InstallCancelled", vm.InstallErrorKey);
+            Assert.True(vm.IsFailureFinal);
+            Assert.Null(vm.StatusKey);
+            Assert.DoesNotContain(new ProfileStore(root).For("among-us").Profiles, profile => profile.Name == "Late pack");
+            Assert.DoesNotContain(new ModpackStore(root).ForGame("among-us"), saved => saved.Name == "Late pack");
+        }
+        finally
+        {
+            LocalizationService.Instance.CurrentLanguage = language;
+            vm.Dispose();
+            if (Directory.Exists(root)) Directory.Delete(root, true);
+        }
+    }
+
+    // One run at a time is only the truth when a finished run releases the page, whether it
+    // succeeded, failed, or was stopped: the next run must neither be refused nor arrive cancelled.
+    [AvaloniaFact]
+    public async Task A_finished_run_releases_the_page_however_it_ended()
+    {
+        var language = LocalizationService.Instance.CurrentLanguage;
+        string root = TestAccounts.TempPath();
+        var installer = new ScriptedInstaller();
+        var vm = new ModpackCatalogViewModel(Game(), root, new StubApi(), installer, autoLoad: false);
+        try
+        {
+            LocalizationService.Instance.CurrentLanguage = "pl-PL";
+            vm.SelectedPack = Pack("Scripted pack", new ModpackMod { Name = "Mod A", Version = "1", Source = "thunderstore" });
+
+            // Success.
+            await vm.StartInstallCommand.ExecuteAsync(null);
+            Assert.True(vm.IsPlanOpen);
+            await vm.ConfirmInstallCommand.ExecuteAsync(null);
+            Assert.False(vm.IsInstallRunning);
+            Assert.Equal("Catalog.InstallSuccess", vm.StatusKey);
+
+            // Every next run carries a token of its own, never the finished run's.
+            CancellationToken lastRun = default;
+            async Task RunWith(Func<CancellationToken, Task<ModpackInstallResult>> next)
+            {
+                installer.Next = next;
+                await vm.StartInstallCommand.ExecuteAsync(null);
+                Assert.True(vm.IsPlanOpen);
+                await vm.ConfirmInstallCommand.ExecuteAsync(null);
+                Assert.False(vm.IsInstallRunning);
+                Settle();
+                lastRun = installer.LastToken;
+            }
+
+            // A failure result offers a retry and releases the page the same way.
+            await RunWith(_ => Task.FromResult(new ModpackInstallResult(false, "", "Catalog.InstallArchiveUnsupported")));
+            Assert.True(vm.IsFailureOpen);
+            Assert.Equal("Catalog.InstallArchiveUnsupported", vm.InstallErrorKey);
+            Assert.False(vm.IsFailureFinal);
+            Assert.Equal(LocalizationService.Instance["Catalog.Retry"], vm.RetryLabel);
+            vm.CloseFailureCommand.Execute(null);
+
+            // An exception is reported as a failure, not left as a stuck run.
+            await RunWith(_ => Task.FromException<ModpackInstallResult>(new IOException("disk")));
+            Assert.True(vm.IsFailureOpen);
+            Assert.Equal("Catalog.InstallFailed", vm.InstallErrorKey);
+            vm.CloseFailureCommand.Execute(null);
+
+            // A stop mid-run arrives as a stop, and the page is free again afterwards.
+            var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            installer.Next = async token =>
+            {
+                await gate.Task.WaitAsync(token);
+                return new ModpackInstallResult(true, "created-profile", null);
+            };
+            await vm.StartInstallCommand.ExecuteAsync(null);
+            var stopped = vm.ConfirmInstallCommand.ExecuteAsync(null);
+            await WaitUntilAsync(() => vm.IsInstallRunning);
+            vm.CloseFailureCommand.Execute(null);
+            gate.SetResult();
+            await stopped;
+            await WaitUntilAsync(() => !vm.IsInstallRunning);
+            Settle();
+            Assert.Equal("Catalog.InstallCancelled", vm.InstallErrorKey);
+            Assert.True(vm.IsFailureFinal);
+            vm.CloseFailureCommand.Execute(null);
+
+            await RunWith(_ => Task.FromResult(new ModpackInstallResult(true, "created-profile", null)));
+            Assert.True(installer.InstallCount == 5, $"every run after a finished one must start, was {installer.InstallCount}");
+            Assert.True(lastRun.CanBeCanceled);
+            Assert.False(lastRun.IsCancellationRequested);
+            Assert.Equal("Catalog.InstallSuccess", vm.StatusKey);
+        }
+        finally
+        {
+            LocalizationService.Instance.CurrentLanguage = language;
+            vm.Dispose();
+            if (Directory.Exists(root)) Directory.Delete(root, true);
+        }
+    }
+
+    // An installer whose every call is chosen by the test.
+    private sealed class ScriptedInstaller : IModpackInstallService
+    {
+        public Func<CancellationToken, Task<ModpackInstallResult>> Next { get; set; } =
+            _ => Task.FromResult(new ModpackInstallResult(true, "created-profile", null));
+        public int InstallCount { get; private set; }
+        public CancellationToken LastToken { get; private set; }
+
+        public Task<ModpackInstallPlan> PrepareAsync(GameCatalogItem game, ModpackDefinition pack,
+            CancellationToken cancellationToken = default) =>
+            Task.FromResult(new ModpackInstallPlan("test", ["plan"], [], ReadyForExecution: true));
+
+        public Task<ModpackInstallResult> InstallAsync(GameCatalogItem game, ModpackDefinition pack,
+            ModpackInstallPlan plan, IProgress<double>? progress = null, CancellationToken cancellationToken = default)
+        {
+            InstallCount++;
+            LastToken = cancellationToken;
+            return Next(cancellationToken);
+        }
+    }
+
+    [AvaloniaFact]
     public void Disposed_catalog_stops_being_kept_alive_by_the_localization_service()
     {
         string root = TestAccounts.TempPath();

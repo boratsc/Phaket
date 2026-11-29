@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using System.ComponentModel;
 using System.Net;
 using System.Text.Json;
 using Avalonia.Threading;
@@ -89,20 +90,35 @@ public sealed class CommunityMessageViewModel(CommunityMessage message)
     public string Timestamp => message.CreatedAt.ToLocalTime().ToString("t");
 }
 
-public partial class CommunitiesViewModel : ViewModelBase
+public partial class CommunitiesViewModel : ViewModelBase, IDisposable
 {
     private readonly ICommunitiesApiClient api;
     private readonly IModpackApiClient packages;
     private readonly string appDataRoot;
     private readonly TimeSpan chatPollInterval;
+    private readonly PageLanguageSubscription language;
+    // PAK-147: create/join/leave are cancelled with the page. Their own catches stay silent once the
+    // token is cancelled, so a closed page never shows the failure of a request it no longer owns.
+    private readonly CancellationTokenSource lifetime = new();
     private CancellationTokenSource? searchCancellation;
+    // PAK-147: the search whose debounce has not ended yet. It holds nothing in the field, so a
+    // refresh can never supersede it by cancelling a source it does not own.
+    private CancellationTokenSource? pendingSearch;
     private CancellationTokenSource? selectedLoadCancellation;
     private CancellationTokenSource? channelPollingCancellation;
     private Task? refreshTask;
     private long chatCursor;
     private int selectionGeneration;
+    // Bumped by Dispose and by every explicit refresh: an answer of an older generation is not
+    // shown, and an answer made by test stubs that ignore the token is still refused after a dispose.
+    private int refreshGeneration;
+    private int refreshes;
     private int consecutivePollFailures;
     private bool hasLoaded;
+    private bool disposed;
+    // Runs whose request is in flight, and runs stopped while one was: their release is deferred.
+    private readonly HashSet<CancellationTokenSource> claims = [];
+    private readonly HashSet<CancellationTokenSource> releasedWhileClaimed = [];
 
     // Review Ś5: a server that keeps failing must not be polled forever.
     internal const int MaxConsecutivePollFailures = 5;
@@ -122,7 +138,7 @@ public partial class CommunitiesViewModel : ViewModelBase
             OnPropertyChanged(nameof(IsEmpty));
             OnPropertyChanged(nameof(ShowEmptyState));
         };
-        LocalizationService.Instance.PropertyChanged += (_, _) =>
+        language = new PageLanguageSubscription((_, _) =>
         {
             OnPropertyChanged(nameof(Title));
             OnPropertyChanged(nameof(Subtitle));
@@ -135,8 +151,39 @@ public partial class CommunitiesViewModel : ViewModelBase
             foreach (var community in Communities) community.RefreshLocalized();
             SelectedCommunity?.RefreshLocalized();
             RefreshAccessModes();
-        };
+        });
         RefreshAccessModes();
+        // Subscribed after the constructor: a page whose construction is still running is never
+        // reachable from the process-wide service.
+        language.Subscribe();
+    }
+
+    // Called as the shell navigates away: the source is released on the UI thread once its search
+    // is queued behind this dispose, exactly as a close is ordered on the page's own queue.
+    public void DetachSearch()
+    {
+        if (disposed) return;
+        // Both owners are taken out before anything is cancelled: a cancelled source the field still
+        // points at is a source the next search would cancel again.
+        Interlocked.Exchange(ref searchCancellation, null)?.Cancel();
+        Interlocked.Exchange(ref pendingSearch, null)?.Cancel();
+    }
+
+    public void Dispose()
+    {
+        if (disposed) return;
+        disposed = true;
+        refreshGeneration++;
+        // Every request this page owns is stopped here; the catch blocks below check the token and
+        // write nothing for a cancelled one.
+        lifetime.Cancel();
+        // Dropped here and released by the search or the refresh that owned it: neither a dispose nor
+        // a later search ever cancels (or disposes) a source that is already dead.
+        Interlocked.Exchange(ref searchCancellation, null)?.Cancel();
+        Interlocked.Exchange(ref pendingSearch, null)?.Cancel();
+        Interlocked.Exchange(ref selectedLoadCancellation, null)?.Cancel();
+        StopChannelPolling();
+        language.Dispose();
     }
 
     public GameCatalogItem? Game { get; private set; }
@@ -218,12 +265,19 @@ public partial class CommunitiesViewModel : ViewModelBase
 
     partial void OnSearchTextChanged(string value)
     {
+        if (disposed) return;
         OnPropertyChanged(nameof(EmptyTitle));
         OnPropertyChanged(nameof(EmptyMessage));
-        searchCancellation?.Cancel();
-        searchCancellation?.Dispose();
-        searchCancellation = new CancellationTokenSource();
-        _ = SearchAfterTypingAsync(searchCancellation.Token);
+        // The debounce of the text before this one is dropped, never left in the field: a cancelled
+        // source a later search cancels again is the ObjectDisposedException this used to be.
+        var previous = Interlocked.Exchange(ref pendingSearch, null);
+        previous?.Cancel();
+        previous?.Dispose();
+        var cancellation = new CancellationTokenSource();
+        pendingSearch = cancellation;
+        // The running refresh is superseded, not shared: the next answer must be this query's.
+        refreshGeneration++;
+        _ = SearchAfterTypingAsync(cancellation);
     }
 
     partial void OnIsLoadingChanged(bool value)
@@ -308,30 +362,60 @@ public partial class CommunitiesViewModel : ViewModelBase
 
     public void SetGame(GameCatalogItem? game)
     {
+        if (disposed) return;
         Game = game;
         OnPropertyChanged(nameof(Game));
         if (SelectedCommunity is not null) _ = LoadSelectedDetailsAsync(SelectedCommunity);
     }
 
+    // PAK-147: an explicit refresh wins over a search still typing, and a refresh it replaces
+    // never writes again. The query is read in one place, so a queued refresh cannot see a stale one.
     [RelayCommand]
-    private async Task RefreshAsync(CancellationToken cancellationToken = default)
+    private async Task RefreshAsync()
     {
-        if (IsLoading && refreshTask is not null)
+        if (disposed) return;
+        // Both superseded sources are taken out before they are cancelled, so neither is read again.
+        // A refresh no longer owns the field: a later search or dispose cancels it, and its own
+        // finally below only disposes it.
+        Interlocked.Exchange(ref pendingSearch, null)?.Cancel();
+        Interlocked.Exchange(ref searchCancellation, null)?.Cancel();
+        refreshGeneration++;
+        // Armed before the request: a search that completes first cancels its own late write.
+        var cancellation = new CancellationTokenSource();
+        searchCancellation = cancellation;
+        refreshTask = RefreshCoreAsync(SearchText, cancellation.Token);
+        try { await refreshTask; }
+        finally
         {
-            await refreshTask;
-            return;
+            // The field never points at this source again (a later refresh took it already), so the
+            // owner releases it here instead of leaving it dead under a Cancel.
+            Interlocked.CompareExchange(ref searchCancellation, null, cancellation);
+            cancellation.Dispose();
         }
-        refreshTask = RefreshCoreAsync(SearchText, cancellationToken);
-        await refreshTask;
+    }
+
+    // Counts the refreshes in flight: a superseded one ends without clearing the indicator of
+    // the one that replaced it, and a closed page never leaves a busy indicator behind.
+    private void StartLoading()
+    {
+        if (Interlocked.Increment(ref refreshes) == 1) IsLoading = true;
+    }
+
+    private void StopLoading()
+    {
+        if (Interlocked.Decrement(ref refreshes) == 0) IsLoading = false;
     }
 
     private async Task RefreshCoreAsync(string query, CancellationToken cancellationToken)
     {
-        IsLoading = true;
+        int generation = refreshGeneration;
+        StartLoading();
         StatusMessage = "";
         try
         {
             var page = await api.ListAsync(query, cancellationToken: cancellationToken);
+            // The answer may come from a stub that ignores the token, so the generation is checked too.
+            if (generation != refreshGeneration || disposed || cancellationToken.IsCancellationRequested) return;
             var visible = page.Communities.Where(community => community.AccessMode != CommunityAccessModes.InviteCode || community.IsMember)
                 .Where(community => Matches(community, query)).ToArray();
             var selectedSlug = SelectedCommunity?.Slug;
@@ -347,27 +431,48 @@ public partial class CommunitiesViewModel : ViewModelBase
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { }
         catch (Exception ex)
         {
+            if (generation != refreshGeneration || disposed || cancellationToken.IsCancellationRequested) return;
             IsOffline = true;
             hasLoaded = true;
             StatusMessage = ErrorMessage(ex, "Communities.LoadFailed");
         }
         finally
         {
-            IsLoading = false;
-            OnPropertyChanged(nameof(EmptyTitle));
-            OnPropertyChanged(nameof(EmptyMessage));
-            OnPropertyChanged(nameof(HasCommunities));
+            // A closed page keeps the busy flag it showed: its last state is not touched again.
+            if (!disposed) StopLoading();
+            // A superseded or closed refresh leaves the rest of the state to the one that replaced it.
+            if (generation == refreshGeneration && !disposed && !cancellationToken.IsCancellationRequested)
+            {
+                OnPropertyChanged(nameof(EmptyTitle));
+                OnPropertyChanged(nameof(EmptyMessage));
+                OnPropertyChanged(nameof(HasCommunities));
+            }
         }
     }
 
-    private async Task SearchAfterTypingAsync(CancellationToken cancellationToken)
+    // The search owns its query and token; an explicit refresh cancels it through pendingSearch. Its
+    // own source is released here, and only here: nothing else ever holds or disposes it.
+    private async Task SearchAfterTypingAsync(CancellationTokenSource cancellation)
     {
         try
         {
+            var cancellationToken = cancellation.Token;
             await Task.Delay(300, cancellationToken);
-            await RefreshAsync(cancellationToken);
+            // The debounce is over: the field takes the source again for the request that follows.
+            if (Interlocked.CompareExchange(ref pendingSearch, null, cancellation) != cancellation) return;
+            Interlocked.Exchange(ref searchCancellation, cancellation);
+            int generation = ++refreshGeneration;
+            await RefreshCoreAsync(SearchText, cancellationToken);
+            if (generation != refreshGeneration) return;
         }
         catch (OperationCanceledException) { }
+        finally
+        {
+            // Whatever path ended it, the field must not point at this released source afterwards.
+            Interlocked.CompareExchange(ref pendingSearch, null, cancellation);
+            Interlocked.CompareExchange(ref searchCancellation, null, cancellation);
+            cancellation.Dispose();
+        }
     }
 
     [RelayCommand]
@@ -422,26 +527,30 @@ public partial class CommunitiesViewModel : ViewModelBase
             CommunityError = LocalizationService.Instance["Communities.NameExists"];
             return;
         }
+        var token = lifetime.Token;
         try
         {
             var request = CommunitiesApiClient.ValidateCreateRequest(new(NewCommunityName, NewCommunityDescription,
                 NewAccessMode, NewPassword, NewInviteCode, NewPackageSlug));
             IsBusy = true;
-            var created = await api.CreateAsync(request);
+            var created = await api.CreateAsync(request, token);
+            // A stub may answer after the page was closed: the closed page shows nothing it returned.
+            if (disposed) return;
             var item = Upsert(created);
             SelectedCommunity = item;
             IsCreateDialogOpen = false;
             StatusMessage = LocalizationService.Instance["Communities.CreateSuccess"];
         }
-        catch (ArgumentException ex)
+        // A cancelled request has no message to show: the page that asked for it is gone or replaced.
+        catch (ArgumentException ex) when (!token.IsCancellationRequested)
         {
             CommunityError = ValidationMessage(ex, "Communities.CreateInvalid");
         }
-        catch (Exception ex)
+        catch (Exception ex) when (!token.IsCancellationRequested)
         {
             CommunityError = ErrorMessage(ex, "Communities.CreateFailed");
         }
-        finally { IsBusy = false; }
+        finally { if (!disposed) IsBusy = false; }
     }
 
     [RelayCommand]
@@ -449,19 +558,21 @@ public partial class CommunitiesViewModel : ViewModelBase
     {
         if (JoinTarget is null) return;
         JoinError = "";
+        var token = lifetime.Token;
         try
         {
             CommunitiesApiClient.ValidateJoinRequest(JoinTarget.Model.AccessMode, JoinPassword, JoinInviteCode);
             IsBusy = true;
-            var joined = await api.JoinAsync(JoinTarget.Slug, JoinTarget.Model.AccessMode, JoinPassword, JoinInviteCode);
+            var joined = await api.JoinAsync(JoinTarget.Slug, JoinTarget.Model.AccessMode, JoinPassword, JoinInviteCode, token);
+            if (disposed) return;
             var item = Upsert(joined with { IsMember = true });
             SelectedCommunity = item;
             IsJoinDialogOpen = false;
             StatusMessage = LocalizationService.Instance["Communities.JoinSuccess"];
         }
-        catch (ArgumentException ex) { JoinError = ValidationMessage(ex, "Communities.JoinCredentialsRequired"); }
-        catch (Exception ex) { JoinError = ErrorMessage(ex, "Communities.JoinFailed"); }
-        finally { IsBusy = false; }
+        catch (ArgumentException ex) when (!token.IsCancellationRequested) { JoinError = ValidationMessage(ex, "Communities.JoinCredentialsRequired"); }
+        catch (Exception ex) when (!token.IsCancellationRequested) { JoinError = ErrorMessage(ex, "Communities.JoinFailed"); }
+        finally { if (!disposed) IsBusy = false; }
     }
 
     [RelayCommand]
@@ -469,20 +580,22 @@ public partial class CommunitiesViewModel : ViewModelBase
     {
         JoinError = "";
         var slug = JoinCommunitySlug.Trim();
+        var token = lifetime.Token;
         try
         {
             if (!IsValidCommunitySlug(slug)) throw new ArgumentException("Invalid community slug.");
             CommunitiesApiClient.ValidateJoinRequest(CommunityAccessModes.InviteCode, null, JoinInviteCode);
             IsBusy = true;
-            var joined = await api.JoinAsync(slug, CommunityAccessModes.InviteCode, null, JoinInviteCode);
+            var joined = await api.JoinAsync(slug, CommunityAccessModes.InviteCode, null, JoinInviteCode, token);
+            if (disposed) return;
             var item = Upsert(joined with { IsMember = true });
             SelectedCommunity = item;
             IsJoinCodeDialogOpen = false;
             StatusMessage = LocalizationService.Instance["Communities.JoinSuccess"];
         }
-        catch (ArgumentException ex) { JoinError = ValidationMessage(ex, "Communities.JoinCodeInvalid"); }
-        catch (Exception ex) { JoinError = ErrorMessage(ex, "Communities.JoinFailed"); }
-        finally { IsBusy = false; }
+        catch (ArgumentException ex) when (!token.IsCancellationRequested) { JoinError = ValidationMessage(ex, "Communities.JoinCodeInvalid"); }
+        catch (Exception ex) when (!token.IsCancellationRequested) { JoinError = ErrorMessage(ex, "Communities.JoinFailed"); }
+        finally { if (!disposed) IsBusy = false; }
     }
 
     [RelayCommand]
@@ -490,18 +603,20 @@ public partial class CommunitiesViewModel : ViewModelBase
     {
         if (SelectedCommunity is not { IsMember: true } community) return;
         StatusMessage = "";
+        var token = lifetime.Token;
         try
         {
             IsBusy = true;
-            await api.LeaveAsync(community.Slug);
+            await api.LeaveAsync(community.Slug, token);
+            if (disposed) return;
             var updated = community.Model with { IsMember = false, MemberCount = Math.Max(0, community.Model.MemberCount - 1) };
             Communities.Remove(community);
             if (updated.AccessMode != CommunityAccessModes.InviteCode) Communities.Add(new CommunityItemViewModel(updated));
             SelectedCommunity = Communities.FirstOrDefault();
             StatusMessage = LocalizationService.Instance["Communities.LeaveSuccess"];
         }
-        catch (Exception ex) { StatusMessage = ErrorMessage(ex, "Communities.LeaveFailed"); }
-        finally { IsBusy = false; }
+        catch (Exception ex) when (!token.IsCancellationRequested) { StatusMessage = ErrorMessage(ex, "Communities.LeaveFailed"); }
+        finally { if (!disposed) IsBusy = false; }
     }
 
     [RelayCommand]
@@ -515,6 +630,7 @@ public partial class CommunitiesViewModel : ViewModelBase
     private async Task OpenChatAsync(string? slug = null)
     {
         if (!hasLoaded) await RefreshAsync();
+        if (disposed) return;
         IsChatOpen = true;
         ChatStatus = "";
         SelectedChatChannel = null;
@@ -536,12 +652,17 @@ public partial class CommunitiesViewModel : ViewModelBase
         try
         {
             var details = await api.GetAsync(community.Slug);
+            if (disposed) return;
             if (details is null) { ChatStatus = LocalizationService.Instance["Chat.CommunityUnavailable"]; return; }
             foreach (var channel in details.Channels) ChatChannels.Add(channel);
             SelectedChatChannel = ChatChannels.FirstOrDefault();
             if (ChatChannels.Count == 0) ChatStatus = LocalizationService.Instance["Chat.NoChannels"];
         }
-        catch (Exception ex) { ChatStatus = ErrorMessage(ex, "Chat.LoadFailed"); }
+        catch (Exception ex)
+        {
+            if (disposed) return;
+            ChatStatus = ErrorMessage(ex, "Chat.LoadFailed");
+        }
         OnPropertyChanged(nameof(HasChatChannels));
         OnPropertyChanged(nameof(ChatEmptyMessage));
     }
@@ -560,20 +681,37 @@ public partial class CommunitiesViewModel : ViewModelBase
     private async Task SendMessageAsync()
     {
         if (ChatCommunity is null || SelectedChatChannel is null || !CanSendMessage) return;
+        var community = ChatCommunity;
+        var channel = SelectedChatChannel;
         var text = ChatDraft;
+        // Captured before the send: the run it belongs to is taken by reference, never read from the
+        // field later, because a stopped run's source is released right after it was stopped.
+        var polling = Volatile.Read(ref channelPollingCancellation);
         ChatStatus = "";
         try
         {
             IsSendingMessage = true;
-            var sent = await api.SendMessageAsync(ChatCommunity.Slug, SelectedChatChannel.Id, text);
+            var sent = await api.SendMessageAsync(community.Slug, channel.Id, text);
+            // A closed chat clears these: the answer must not bring them back.
+            if (disposed) return;
             ChatDraft = "";
-            if (sent is not null) AppendMessages([sent], ChatCommunity.Slug, SelectedChatChannel.Id);
-            else await PollChannelOnceAsync(ChatCommunity.Slug, SelectedChatChannel.Id, channelPollingCancellation?.Token ?? CancellationToken.None);
+            // PAK-147: a sent message is shown with or without a reply body: the poll that follows reads it.
+            // A run replaced while the send was in flight left a released source: the reply is not collected.
+            if (sent is not null) AppendMessages([sent], community.Slug, channel.Id);
+            else if (polling is not null) await PollChannelOnceAsync(community.Slug, channel.Id, polling);
         }
         catch (OperationCanceledException) { }
-        catch (ArgumentException ex) { ChatStatus = ValidationMessage(ex, "Chat.MessageInvalid"); }
-        catch (Exception ex) { ChatStatus = ErrorMessage(ex, "Chat.SendFailed"); }
-        finally { IsSendingMessage = false; }
+        catch (ArgumentException ex)
+        {
+            if (disposed) return;
+            ChatStatus = ValidationMessage(ex, "Chat.MessageInvalid");
+        }
+        catch (Exception ex)
+        {
+            if (disposed) return;
+            ChatStatus = ErrorMessage(ex, "Chat.SendFailed");
+        }
+        finally { if (!disposed) IsSendingMessage = false; }
     }
 
     private void StartChannelPolling(CommunityItemViewModel community, CommunityChannel channel)
@@ -583,43 +721,92 @@ public partial class CommunitiesViewModel : ViewModelBase
         chatCursor = 0;
         ChatMessages.Clear();
         ChatStatus = "";
-        channelPollingCancellation = new CancellationTokenSource();
-        _ = PollChannelAsync(community.Slug, channel.Id, channelPollingCancellation.Token);
+        var cancellation = new CancellationTokenSource();
+        channelPollingCancellation = cancellation;
+        // The loop owns its source, so a run may always read its own token: a stopped one only
+        // releases it on the UI thread, after the release of this run.
+        _ = PollChannelAsync(community.Slug, channel.Id, cancellation);
     }
 
-    private async Task PollChannelAsync(string slug, string channelId, CancellationToken cancellationToken)
+    // A late failure of a superseded run is not a failure of the run now showing: every write is
+    // gated by this run's own source still being the chat's, before it touches state at all.
+    private bool StillOwner(CancellationTokenSource source) =>
+        !disposed && ReferenceEquals(Volatile.Read(ref channelPollingCancellation), source);
+
+    // PAK-147: the token is claimed before it is read, in the same block that asks whether the run
+    // still owns it. A run stopped before this point has already released its source (nothing held
+    // it), so a claim made after the check returns false instead of touching a dead source.
+    private bool TryStart(CancellationTokenSource source, out CancellationToken token)
     {
-        while (!cancellationToken.IsCancellationRequested && IsChatOpen)
+        lock (claims)
         {
-            try
-            {
-                await PollChannelOnceAsync(slug, channelId, cancellationToken);
-                consecutivePollFailures = 0;
-                await Dispatcher.UIThread.InvokeAsync(() =>
-                {
-                    if (IsChatOpen && SelectedChatChannel?.Id == channelId) ChatStatus = "";
-                });
-            }
-            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { break; }
-            catch (Exception ex)
-            {
-                if (++consecutivePollFailures >= MaxConsecutivePollFailures) break;
-                await Dispatcher.UIThread.InvokeAsync(() =>
-                {
-                    if (IsChatOpen && SelectedChatChannel?.Id == channelId) ChatStatus = ErrorMessage(ex, "Chat.PollFailed");
-                });
-            }
-
-            try { await Task.Delay(chatPollInterval, cancellationToken); }
-            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { break; }
+            token = default;
+            if (!StillOwner(source)) return false;
+            claims.Add(source);
+            token = source.Token;
+            return true;
         }
+    }
 
-        if (consecutivePollFailures >= MaxConsecutivePollFailures)
-            await Dispatcher.UIThread.InvokeAsync(() =>
+    private async Task PollChannelAsync(string slug, string channelId, CancellationTokenSource source)
+    {
+        if (!TryStart(source, out _)) return;
+        try
+        {
+            while (!source.IsCancellationRequested && IsChatOpen)
             {
-                if (IsChatOpen && SelectedChatChannel?.Id == channelId)
-                    ChatStatus = LocalizationService.Instance["Chat.ConnectionLost"];
-            });
+                try
+                {
+                    await PollChannelOnceAsync(slug, channelId, source, claim: false);
+                    if (!StillOwner(source)) return;
+                    consecutivePollFailures = 0;
+                    await Dispatcher.UIThread.InvokeAsync(() =>
+                    {
+                        if (StillOwner(source) && IsChatOpen && SelectedChatChannel?.Id == channelId) ChatStatus = "";
+                    });
+                }
+                // PAK-147: every cancellation ends the loop. The token is the chat's own, so it is only
+                // cancelled by closing or replacing this chat; before, a cancelled request was counted as
+                // a failure and the five failures of a cancelled loop could break a later chat.
+                catch (OperationCanceledException) { return; }
+                // A released source of a run that is no longer the chat's ends it quietly: only the
+                // run before the release behaves exactly as it always did.
+                catch (ObjectDisposedException) when (!StillOwner(source)) { return; }
+                catch (Exception ex)
+                {
+                    // A failure of a run that was already replaced counts against nothing: it only ends itself.
+                    // Five failures of the run still showing are five requests; before the run was judged by
+                    // its own source, a late failure of a replaced run could spend one of them.
+                    if (!StillOwner(source)) return;
+                    if (++consecutivePollFailures >= MaxConsecutivePollFailures) break;
+                    await Dispatcher.UIThread.InvokeAsync(() =>
+                    {
+                        if (StillOwner(source) && IsChatOpen && SelectedChatChannel?.Id == channelId)
+                            ChatStatus = ErrorMessage(ex, "Chat.PollFailed");
+                    });
+                }
+
+                try
+                {
+                    if (!StillOwner(source)) return;
+                    // Started inside the claim and drained outside it: the delay is not a token read.
+                    var delay = Task.Delay(chatPollInterval, source.Token);
+                    await delay;
+                }
+                catch (OperationCanceledException) { return; }
+                catch (ObjectDisposedException) when (!StillOwner(source)) { return; }
+            }
+
+            // A gave-up loop belongs to the chat that is still open; a disposed page says nothing.
+            if (!source.IsCancellationRequested && consecutivePollFailures >= MaxConsecutivePollFailures &&
+                StillOwner(source))
+                await Dispatcher.UIThread.InvokeAsync(() =>
+                {
+                    if (StillOwner(source) && IsChatOpen && SelectedChatChannel?.Id == channelId)
+                        ChatStatus = LocalizationService.Instance["Chat.ConnectionLost"];
+                });
+        }
+        finally { EndClaim(source); }
     }
 
     // Ś5: after the loop gave up, the user can reconnect to the same channel without reopening the chat.
@@ -630,11 +817,51 @@ public partial class CommunitiesViewModel : ViewModelBase
             StartChannelPolling(community, channel);
     }
 
-    private async Task PollChannelOnceAsync(string slug, string channelId, CancellationToken cancellationToken)
+    private async Task PollChannelOnceAsync(string slug, string channelId, CancellationTokenSource source, bool claim = true)
     {
         var after = chatCursor;
-        var messages = await api.GetMessagesAsync(slug, channelId, after, 50, cancellationToken);
-        await Dispatcher.UIThread.InvokeAsync(() => AppendMessages(messages, slug, channelId));
+        // PAK-147: the source is claimed before its token is read. A run stopped while it was waiting
+        // here releases its own source at once (nothing held it), so a claim after the stop is refused
+        // instead of reaching a dead source. The loop already holds its claim; a send does not.
+        if (claim && !TryClaim(source)) return;
+        try
+        {
+            var messages = await api.GetMessagesAsync(slug, channelId, after, 50, source.Token);
+            // A stub may answer after the token was cancelled: this run's own source still decides, so
+            // an answer of a replaced run lands on nothing.
+            if (!StillOwner(source)) return;
+            await Dispatcher.UIThread.InvokeAsync(() =>
+            {
+                if (StillOwner(source)) AppendMessages(messages, slug, channelId);
+            });
+        }
+        finally
+        {
+            // Only the caller that made the claim releases it: the loop keeps its own until it ends.
+            if (claim) EndClaim(source);
+        }
+    }
+
+    // While a run is in a request its source is never released: the release is deferred to the end
+    // of that request (EndClaim), so the token of the request is always the token it started with.
+    private bool TryClaim(CancellationTokenSource source)
+    {
+        lock (claims)
+        {
+            if (!StillOwner(source) || claims.Contains(source)) return false;
+            claims.Add(source);
+            return true;
+        }
+    }
+
+    private void EndClaim(CancellationTokenSource source)
+    {
+        lock (claims)
+        {
+            if (!claims.Remove(source) || !releasedWhileClaimed.Remove(source)) return;
+        }
+        // Released here, on the same thread that ends the request: the token is never read after.
+        Dispatcher.UIThread.Post(() => source.Dispose(), DispatcherPriority.Background);
     }
 
     private void AppendMessages(IEnumerable<CommunityMessage> messages, string slug, string channelId)
@@ -652,18 +879,35 @@ public partial class CommunitiesViewModel : ViewModelBase
 
     private void StopChannelPolling()
     {
-        channelPollingCancellation?.Cancel();
-        channelPollingCancellation?.Dispose();
-        channelPollingCancellation = null;
+        var stopped = Interlocked.Exchange(ref channelPollingCancellation, null);
+        if (stopped is null) return;
+        stopped.Cancel();
+        // Released once nothing of that run is in a request any more: immediately when it is idle,
+        // or at the end of the request it started (EndClaim). A stopped run never holds a dead source.
+        ReleaseWhenIdle(stopped);
+    }
+
+    private void ReleaseWhenIdle(CancellationTokenSource source)
+    {
+        lock (claims)
+        {
+            if (claims.Contains(source)) { releasedWhileClaimed.Add(source); return; }
+        }
+        // After this replacement has already stopped every write of the old run, so its own loop
+        // never looks at a released source. Queued behind it, exactly like Dispose.
+        Dispatcher.UIThread.Post(() => source.Dispose(), DispatcherPriority.Background);
     }
 
     private async Task LoadSelectedDetailsAsync(CommunityItemViewModel item)
     {
+        if (disposed) return;
         var generation = ++selectionGeneration;
-        selectedLoadCancellation?.Cancel();
-        selectedLoadCancellation?.Dispose();
-        selectedLoadCancellation = new CancellationTokenSource();
-        var cancellationToken = selectedLoadCancellation.Token;
+        // The source is taken out before it is touched: the load it belonged to reads the token it
+        // captured, and only the owner releases it, once that load has returned.
+        Interlocked.Exchange(ref selectedLoadCancellation, null)?.Cancel();
+        var source = new CancellationTokenSource();
+        selectedLoadCancellation = source;
+        var cancellationToken = source.Token;
         item.SetChannels([]);
         item.SetPackage(null, null);
         try
@@ -671,25 +915,38 @@ public partial class CommunitiesViewModel : ViewModelBase
             if (item.IsMember)
             {
                 var details = await api.GetAsync(item.Slug, cancellationToken);
-                if (generation != selectionGeneration || cancellationToken.IsCancellationRequested) return;
+                if (generation != selectionGeneration || disposed || cancellationToken.IsCancellationRequested) return;
                 item.SetChannels(details?.Channels ?? []);
             }
             if (!item.HasPackage) return;
             var package = await packages.GetAsync(item.Model.PackageSlug!, cancellationToken);
-            if (generation != selectionGeneration || cancellationToken.IsCancellationRequested) return;
+            if (generation != selectionGeneration || disposed || cancellationToken.IsCancellationRequested) return;
             if (package is null)
             {
+                // PAK-147: the item may have been closed with its page while this answer was on its
+                // way; a closed item keeps whatever it showed, exactly like the page's own state.
+                if (disposed) return;
                 item.SetPackage(null, null, unavailable: true);
                 return;
             }
             item.SetPackage(package, HasMatchingProfile(package));
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { }
+        catch (ObjectDisposedException) when (generation != selectionGeneration) { }
         catch (Exception ex)
         {
-            if (generation != selectionGeneration) return;
+            // PAK-147: a closed page writes nothing, neither onto its items nor its status bar.
+            if (generation != selectionGeneration || disposed) return;
+            // The item was closed with the page before the failure came back: the details are frozen
+            // on whatever it showed, exactly like the page's own state.
             if (item.HasPackage) item.SetPackage(null, null, unavailable: true);
             if (ex is CommunityApiException) StatusMessage = ErrorMessage(ex, "Communities.DetailsFailed");
+        }
+        finally
+        {
+            // Every path releases its own source, and only after it stopped reading the token.
+            Interlocked.CompareExchange(ref selectedLoadCancellation, null, source);
+            source.Dispose();
         }
     }
 

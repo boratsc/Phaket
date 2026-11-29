@@ -21,6 +21,9 @@ public class UxFirstRunTests : IDisposable
     private readonly string previousLanguage = LocalizationService.Instance.CurrentLanguage;
     private readonly List<Window> windows = [];
 
+    // PAK-147: this constructor switches the shared language, so the class needs the UI thread:
+    // every test here is an AvaloniaFact, which runs both the constructor and the test on the
+    // dispatcher, and a switch made from a worker thread would only be applied there later.
     public UxFirstRunTests() => LocalizationService.Instance.CurrentLanguage = "pl-PL";
 
     public void Dispose()
@@ -218,7 +221,8 @@ public class UxFirstRunTests : IDisposable
             text => text.Text == vm.AvatarInitials && text.IsEffectivelyVisible);
     }
 
-    [Fact]
+    // PAK-147: the constructor pins the language on the UI thread, so this body runs there too.
+    [AvaloniaFact]
     public void Initials_follow_the_nickname_shape()
     {
         Assert.Equal("G", MainWindowViewModel.InitialsOf("Gracz-1a2b"));
@@ -269,7 +273,7 @@ public class UxFirstRunTests : IDisposable
         frame?.Save(RenderArtifacts.Path(name), PngBitmapEncoderOptions.Default);
     }
 
-    [Fact]
+    [AvaloniaFact]
     public async Task Default_nickname_is_unique_per_device_key_and_follows_the_fingerprint()
     {
         string prefix = LocalizationService.Instance["Identity.NickPrefix"];
@@ -285,7 +289,7 @@ public class UxFirstRunTests : IDisposable
         }
     }
 
-    [Fact]
+    [AvaloniaFact]
     public async Task Legacy_shared_nickname_is_replaced_once_and_a_chosen_nickname_is_kept()
     {
         string directory = TestAccounts.TempPath();

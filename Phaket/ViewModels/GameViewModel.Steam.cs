@@ -23,11 +23,21 @@ public partial class GameViewModel
     internal string? HelperArguments { get; set; }
     internal LaunchOutcome? LastLaunch { get; private set; }
 
+    // PAK-146 E: no play path of ours runs a Windows-only package directly. The precondition is
+    // the pair (definition.Platforms, HostOs): a package of such a game started here needs Proton,
+    // which the game page has no verified path for, so it is not started directly. Vanilla always
+    // goes through Steam, which already runs Windows-only games with Proton, so it is untouched.
+    // Tests replace only the launcher seam (all arguments, as the launcher reads them).
+    internal Func<string?, string?, string?, LaunchOutcome>? LaunchShortcutOverride { get; set; }
+
     // Vanilla uses the detected store folder (and Steam's store id); a selected package uses its
     // own prepared tree. The selector is per game page, so the choice lasts for this session.
+    // A package that is not ready has no launch target at all: its folder may exist without the
+    // game file (PAK-146 E) and "Graj" must not fall back to vanilla through an empty root.
     internal string LaunchRoot => SelectedPackage is { IsVanilla: false } package
         ? package.Root
         : Game.SelectedInstallation?.RootPath ?? "";
+    internal string? PackageLaunchRoot => PackageReady(SelectedPackage!) ? LaunchRoot : null;
 
     private string LaunchExe => Path.Combine(LaunchRoot, Game.Definition.MainExecutable ?? "");
 
@@ -115,12 +125,19 @@ public partial class GameViewModel
         HasSteamShortcut = InSteam();
     }
 
-    // Step 1: ask. Nothing is written until the yes.
+    // Step 1: ask. Nothing is written until the yes, and asking stays available everywhere:
+    // an existing shortcut must still be removable where the game would not run. Only the add
+    // is refused for a Windows-only package on this host (fail closed), with the page's words.
     [RelayCommand]
     private void ToggleSteamShortcut()
     {
         if (SteamTarget() is null) { StatusMessage = Loc["Game.NoSteam"]; return; }
         SteamRemoveMode = HasSteamShortcut;
+        if (!SteamRemoveMode && !CanAddSteamShortcut)
+        {
+            StatusMessage = Loc["Game.WindowsOnly"];
+            return;
+        }
         IsSteamConsentOpen = true;
         StatusMessage = "";
     }
@@ -187,12 +204,27 @@ public partial class GameViewModel
         }
     }
 
+    // A package of a game whose binary only ships for other systems (windows on linux) needs
+    // Proton. Vanilla is not affected: Steam is the verified runner for it.
+    private bool NeedsProton =>
+        !string.Equals(HostOs, "windows", StringComparison.Ordinal)
+        && Game.Definition.Platforms is { Count: > 0 } systems
+        && systems.Contains("windows", StringComparer.Ordinal)
+        && !systems.Contains(HostOs, StringComparer.Ordinal);
+
+    // Called when a package is picked: the notice of this page follows the selection.
+    private void NotifyLaunchAvailability()
+    {
+        OnPropertyChanged(nameof(PackageStateText));
+    }
+
     // "Graj": vanilla goes through Steam; a selected package is always started directly from its
     // prepared tree so Phaket can pass the isolated environment. A failed preparation stops here,
-    // never with a silent vanilla fallback.
+    // never with a silent vanilla fallback. A Windows-only package on Linux stops before anything
+    // is started: the exe belongs to Proton, which no path here confirms, and the page says so.
     private async Task PlayDirectAsync()
     {
-        if (IsPreparingPackage) return;
+        if (IsPreparingPackage || (NeedsProton && SelectedPackage is { IsVanilla: false })) return;
         var package = SelectedPackage is { IsVanilla: false } choice ? choice : null;
         var parallelLaunch = new ParallelLaunchContext(Game.Definition, "steam", HostOs);
         try
@@ -200,9 +232,15 @@ public partial class GameViewModel
             IsBusy = true;
             IsSavesSharedNoticeVisible = false;
             StatusMessage = "";
-            if (package is not null && !await EnsurePackageReadyAsync(package)) return;
+            // Not materialized (refused, cancelled, failed): the page already says why, and a
+            // cancelled package must not claim a launch failure on top of that.
+            // Re-checked after the preparation: ready means the plain package tree with the game
+            // file. Nothing is launched from a root that is not this package's own (no vanilla
+            // fallback, no link to someone else's folder).
+            if (package is not null && (!await EnsurePackageReadyAsync(package)
+                || PackageReady(package) is false || PackageLaunchRoot is not { } targetRoot)) return;
 
-            var root = LaunchRoot;
+            var root = PackageLaunchRoot ?? LaunchRoot;
             var plan = new PackageSavesIsolation.Result(SavesIsolationPlanner.Plan(HostOs,
                 Game.Definition.SavesIsolationFor(HostOs), null), null);
             if (package is not null)
@@ -221,9 +259,10 @@ public partial class GameViewModel
                 // Vanilla may use the user's Phaket shortcut, but its id always comes from the
                 // tagged shortcuts.vdf entry — never from the removed .appid sidecar.
                 var shortcutAppId = HasSteamShortcut ? ShortcutAppId() : 0;
-                started = Launch.LaunchShortcut(shortcutAppId != 0
-                    ? shortcutAppId.ToString(System.Globalization.CultureInfo.InvariantCulture)
-                    : null, Game.SteamAppId, Game.ProfileName, parallelLaunch);
+                var appId = shortcutAppId != 0 ? shortcutAppId.ToString(System.Globalization.CultureInfo.InvariantCulture) : null;
+                started = LaunchShortcutOverride is { } launcher
+                    ? launcher(appId, Game.SteamAppId, Game.ProfileName)
+                    : Launch.LaunchShortcut(appId, Game.SteamAppId, Game.ProfileName, parallelLaunch);
             }
             LastLaunch = started;
             if (!started.Started)

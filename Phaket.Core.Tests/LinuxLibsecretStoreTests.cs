@@ -1,4 +1,8 @@
+using System.Collections.Concurrent;
+using System.Runtime.ExceptionServices;
+using System.Text;
 using Phaket.Core.Accounts;
+using Phaket.Core.Nexus;
 
 namespace Phaket.Core.Tests;
 
@@ -32,6 +36,44 @@ public class LinuxLibsecretStoreTests
     {
         var store = new LinuxLibsecretStore(new Fake(token => { token.WaitHandle.WaitOne(); token.ThrowIfCancellationRequested(); return null; }), TimeSpan.FromMilliseconds(50));
         Assert.Equal("SECRET_STORE_TIMEOUT", (await Assert.ThrowsAsync<SecretStoreException>(() => store.GetAsync("test", TestContext.Current.CancellationToken))).Code);
+    }
+
+    [Fact]
+    public void NexusReadCompletesWhenCallerSynchronizationContextIsBlocked()
+    {
+        var context = new QueuedSynchronizationContext();
+        string? result = null;
+        Exception? failure = null;
+        var caller = new Thread(() =>
+        {
+            try
+            {
+                SynchronizationContext.SetSynchronizationContext(context);
+                var native = new Fake(_ => Convert.ToBase64String(Encoding.UTF8.GetBytes("synthetic-nexus-key")));
+                result = new NexusApiKeyStore(new LinuxLibsecretStore(native)).ReadAsync().GetAwaiter().GetResult();
+            }
+            catch (Exception ex) { failure = ex; }
+            finally { SynchronizationContext.SetSynchronizationContext(null); }
+        }) { IsBackground = true };
+
+        caller.Start();
+        var drainTimeout = TimeSpan.FromSeconds(5);
+        bool completedBeforeDrain = caller.Join(drainTimeout);
+        bool completedAfterDrain = completedBeforeDrain;
+        if (!completedBeforeDrain)
+        {
+            var deadline = DateTime.UtcNow + drainTimeout;
+            while (!completedAfterDrain && DateTime.UtcNow < deadline)
+            {
+                context.RunQueued();
+                completedAfterDrain = caller.Join(TimeSpan.FromMilliseconds(10));
+            }
+        }
+
+        Assert.True(completedBeforeDrain, "Synchronous Nexus read required the blocked caller synchronization context.");
+        Assert.True(completedAfterDrain, "Caller thread did not finish after the bounded synchronization context drain.");
+        if (failure is not null) ExceptionDispatchInfo.Capture(failure).Throw();
+        Assert.Equal("synthetic-nexus-key", result);
     }
 
     [Fact]
@@ -78,5 +120,17 @@ public class LinuxLibsecretStoreTests
             Assert.Null(await store.GetAsync(key, TestContext.Current.CancellationToken));
         }
         finally { await store.DeleteAsync(key, CancellationToken.None); }
+    }
+
+    private sealed class QueuedSynchronizationContext : SynchronizationContext
+    {
+        private readonly ConcurrentQueue<(SendOrPostCallback Callback, object? State)> callbacks = new();
+
+        public override void Post(SendOrPostCallback d, object? state) => callbacks.Enqueue((d, state));
+
+        public void RunQueued()
+        {
+            while (callbacks.TryDequeue(out var callback)) callback.Callback(callback.State);
+        }
     }
 }

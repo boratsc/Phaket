@@ -19,17 +19,53 @@ public interface IFileCloner
 
 public enum CloneSupport { None, BtrfsOrXfs, ReFS, Unknown }
 
-// Builds a complete tree under "<target>.partial" and renames it into place last, so a
-// reader never sees a half-materialized package. A crash leaves only a ".partial" tree,
-// removed by the next run.
+// PAK-146 review: materialization is temporarily disabled. Building beside the target and
+// renaming it into place is a path race - the target and the staging name are looked up, then
+// used, and .NET offers no renameat/no-follow-by-handle primitive - and a GUID or a journal
+// file proves nothing about who owns the name it carries. Until those guarantees exist, every
+// call is refused before it reads the source, creates a directory, copies a byte or deletes
+// anything: no staging tree is ever left to clean up. Everything below is kept for that
+// re-enable; only the entry points are closed.
+// The switch is a compile-time constant, not a settable property: a live host or a test cannot
+// open the tree-building half while these guarantees are missing. Turning it back on is a code
+// change made together with handle-based rename/delete, never a runtime flag.
+// shortcut: materialization off until renameat/open-by-handle lands; re-enable behind it
+// (and behind PackageMaterializerTests / Pak146PackageUiTests, which describe the contract).
 public static class PackageMaterializer
 {
-    public const string PartialSuffix = ".partial";
-    public const string OrphanSuffix = PartialSuffix + "-old-";
+    // The refusal of a disabled materialization: its own code, so a caller can say "not available
+    // in this build" instead of a missing-artifact cause the user cannot act on.
+    public const string DisabledCode = "PACKAGE_MATERIALIZATION_DISABLED";
 
-    // Same rule as PathBoundary: Windows paths are case-insensitive, everything else is not.
-    private static StringComparison Comparison =>
-        OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+    public static PhaketException Disabled(string target) =>
+        new(DisabledCode, ("path", target));
+
+    public const string PartialSuffix = ".partial";
+    // Suffix of a staging tree: "<parent>/.<target>.partial-<guid>". That shape is what a killed
+    // run of the closed half leaves behind, so it is the pattern a refusal of it names.
+    public const string StagingSuffix = PartialSuffix + "-";
+    public const string JournalSuffix = PartialSuffix + ".journal";
+    public const string LeftoverSuffix = PartialSuffix + "-";
+
+    // The directory/file name decisions of the closed half: what it would create beside the
+    // target, and what it would refuse. Kept (and tested) for the handle-based re-enable, whose
+    // staging, journal and leftover names a host may well find on disk by then.
+    // shortcut: dead until the build returns; its own test in PackageMaterializerTests holds it.
+    internal static string NewStaging(string parent, string targetName)
+    {
+        for (var attempt = 0; attempt < 8; attempt++)
+        {
+            var candidate = Path.Combine(parent, "." + targetName + StagingSuffix + Guid.NewGuid().ToString("N"));
+            if (!Path.Exists(candidate)) return candidate;
+        }
+        throw Unresolved("no free staging name", parent);
+    }
+
+    internal static PhaketException Occupied(string reason, string path) =>
+        new(ErrorCodes.ArtifactMissing, ("artifact", path), ("path", path), ("reason", reason));
+
+    internal static PhaketException Unresolved(string reason, string path) =>
+        new(ErrorCodes.ArtifactMissing, ("artifact", path), ("path", path), ("reason", reason));
 
     public static Task<IReadOnlyList<string>> MaterializeAsync(
         string sourceDir, string targetDir, IProgress<(long copiedBytes, long totalBytes)>? progress = null,
@@ -37,132 +73,54 @@ public static class PackageMaterializer
         MaterializeAsync(sourceDir, targetDir, progress, DefaultCloner(), ct);
 
     // freeBytes: injected so tests can force the disk-full refusal before any copy.
-    public static async Task<IReadOnlyList<string>> MaterializeAsync(
+    // shortcut: the whole build is gone; it returns when handle-based rename/delete lands.
+    public static Task<IReadOnlyList<string>> MaterializeAsync(
         string sourceDir, string targetDir, IProgress<(long copiedBytes, long totalBytes)>? progress,
         IFileCloner cloner, CancellationToken ct = default, Func<string, long>? freeBytes = null)
     {
-        var source = Path.GetFullPath(sourceDir).TrimEnd(Path.DirectorySeparatorChar);
-        var target = Path.GetFullPath(targetDir).TrimEnd(Path.DirectorySeparatorChar);
-        if (!Directory.Exists(source))
-            throw new PhaketException(ErrorCodes.ValidationFailed, ("detail", $"vanilla cache missing: {source}"));
-        // Writing into the cache (or into itself) is never a materialization. Both sides are
-        // canonicalized: links are resolved over existing components and the comparison is
-        // case-insensitive on Windows, so an alias of the cache is refused too. Nesting is
-        // checked once while the target is absent; the target tree itself never holds links.
-        var realSource = PathBoundary.Resolve(source, ".");
-        var realTarget = ResolvePending(target);
-        AssertOutsideCache(realSource, realTarget, target);
-
-        RecoverOrphans(target);
-
-        var files = EnumerateContent(source);
-        var total = files.Sum(f => new FileInfo(f).Length);
-        var free = freeBytes?.Invoke(target) ?? FreeBytes(Path.GetDirectoryName(target)!);
-        if (free < total)
-        {
-            var missingMb = (total - Math.Max(free, 0) + (1 << 20) - 1) >> 20;
-            throw new PhaketException(ErrorCodes.DiskFull,
-                ("requiredMb", missingMb.ToString(System.Globalization.CultureInfo.InvariantCulture)),
-                ("path", target));
-        }
-
-        Directory.CreateDirectory(Path.GetDirectoryName(target)!);
-        var partial = target + PartialSuffix;
-        if (Directory.Exists(partial)) Directory.Delete(partial, recursive: true);
-        var created = new List<string>(files.Count);
-        try
-        {
-            Directory.CreateDirectory(partial);
-            var useClone = cloner.Probe(partial);
-            long copied = 0;
-            foreach (var file in files)
-            {
-                ct.ThrowIfCancellationRequested();
-                var relative = file[(source.Length + 1)..];
-                var destination = Path.Combine(partial, relative);
-                Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
-                if (!useClone || !cloner.TryClone(file, destination))
-                    CopyFile(file, destination);
-                created.Add(Path.Combine(target, relative));
-                copied += new FileInfo(file).Length;
-                progress?.Report((copied, total));
-            }
-            VerifyTreeHash(source, partial);
-            PromotePartial(partial, target);
-            return created;
-        }
-        catch
-        {
-            if (Directory.Exists(partial)) Directory.Delete(partial, recursive: true);
-            throw;
-        }
+        // Fail closed first: no path is resolved, no directory created, no source read. The guard is
+        // unconditional until the handle-based promotion exists; there is no switch to bypass it.
+        return Task.FromException<IReadOnlyList<string>>(Disabled(targetDir));
     }
 
-    // An existing target is moved aside first: on a failed promotion the previous package
-    // stays intact instead of being deleted. A same-volume rename keeps it atomic.
-    private static void PromotePartial(string partial, string target)
-    {
-        if (!Directory.Exists(target)) { Directory.Move(partial, target); return; }
-        var stale = target + OrphanSuffix + Guid.NewGuid().ToString("N");
-        Directory.Move(target, stale);
-        try { Directory.Move(partial, target); }
-        catch { Directory.Move(stale, target); throw; }
-        Directory.Delete(stale, recursive: true);
-    }
+    // PAK-146 D: is this directory exactly the cached build? The cache's own hash is the trust
+    // anchor (an entry without one proves nothing). Vanilla files may be missing from the
+    // directory (a switched branch); a file the cache lacks is allowed only when it belongs to
+    // the plan that was installed here (the caller passes its game-relative targets).
+    public static bool Matches(string directory, string? buildId, string cacheDirectory,
+        CancellationToken ct = default, IEnumerable<string>? written = null) =>
+        Matches(directory, cacheDirectory, ct, written, buildId: buildId);
 
-    // A process killed between the two renames of PromotePartial leaves target absent and a
-    // "partial-old-*" tree behind. That tree is the last good package: putting it back is the
-    // only recovery that neither loses the package nor blocks the next run.
-    private static void RecoverOrphans(string target)
+    // PAK-146: when the caller knows which store/version/manifest the entry must be, a marker
+    // naming another build is not accepted even though its own hash is consistent. False is the
+    // answer for any cache that cannot be read as a plain tree (a link inside it included).
+    public static bool Matches(string directory, string cacheDirectory, CancellationToken ct = default,
+        IEnumerable<string>? written = null, string? buildId = null, string? store = null,
+        string? version = null, string? manifestId = null)
     {
-        var parent = Path.GetDirectoryName(target);
-        if (parent is null || !Directory.Exists(parent)) return;
-        var orphans = Directory.GetDirectories(parent, Path.GetFileName(target) + OrphanSuffix + "*")
-            .OrderByDescending(d => d, StringComparer.FromComparison(Comparison))
-            .ToList();
-        if (orphans.Count == 0) return;
-        if (!Directory.Exists(target))
-        {
-            Directory.Move(orphans[0], target);
-            orphans.RemoveAt(0);
-        }
-        // Anything left over is a stale copy of a package that is already in place.
-        foreach (var orphan in orphans) Directory.Delete(orphan, recursive: true);
-    }
-
-    // The target does not exist yet, so only its existing ancestor can hold links.
-    private static string ResolvePending(string target)
-    {
-        var existing = target;
-        while (!Directory.Exists(existing) && Path.GetDirectoryName(existing) is { } parent) existing = parent;
-        var rest = target[existing.Length..].TrimStart(Path.DirectorySeparatorChar);
-        return PathBoundary.Resolve(existing, rest.Length == 0 ? "." : rest);
-    }
-
-    private static void AssertOutsideCache(string realSource, string realTarget, string target)
-    {
-        if (PathBoundary.IsWithin(realSource, realTarget) || PathBoundary.IsWithin(realTarget, realSource))
-            throw new PhaketException(ErrorCodes.PathOutOfBounds, ("path", target));
-    }
-
-    // Game content only: the marker and the hash sidecar are Phaket metadata (same rule as
-    // PlanExecutor.EnumerateVanilla and VanillaCache.ComputeTreeHash).
-    private static List<string> EnumerateContent(string source) =>
-        Directory.GetFiles(source, "*", SearchOption.AllDirectories)
-            .Where(f => Path.GetFileName(f) is not (VanillaCache.MarkerFileName or VanillaCache.HashFileName))
-            .OrderBy(f => f, StringComparer.Ordinal)
-            .ToList();
-
-    // The hash recorded at fetch time is the trust anchor; a cache written before PAK-100
-    // carries none, so there is nothing to compare against.
-    private static void VerifyTreeHash(string source, string partial)
-    {
-        if (VanillaCache.ReadTreeHash(source) is { } expected && VanillaCache.ComputeTreeHash(partial) != expected)
-            throw new PhaketException(ErrorCodes.ArtifactHashMismatch, ("artifact", source));
+        // A verified hash still says nothing about a build id that was not named: the caller's id
+        // was accepted for every entry, which would let any cached full package answer for it.
+        if (buildId is not null && (store is null || version is null)) return false;
+        var hash = store is null || version is null
+            ? VanillaTree.Verify(buildId, cacheDirectory)
+            : VanillaTree.Verify(cacheDirectory, store, version, manifestId);
+        if (hash is null) return false;
+        // A writable-area pattern is a folder or a file tree the mods may own; "BepInEx/**"
+        // also names the folder itself, so the pattern is cut at the first segment boundary.
+        var directoryFull = Path.GetFullPath(directory);
+        var ignored = (written ?? []).Select(area => Path.GetFullPath(Path.Combine(directoryFull,
+            area.Split('/', '\\')[0])));
+        try { return VanillaTree.Matches(cacheDirectory, directoryFull, ignored, ct); }
+        catch (PhaketException) { return false; }
     }
 
     private static void CopyFile(string source, string destination)
     {
+        // The enumeration refused links already; this keeps the single-file entry honest.
+        if (BareTree.IsLink(source))
+            throw new PhaketException(ErrorCodes.ArtifactMissing, ("artifact", source), ("path", source));
+        // File.Copy, not a stream pump: the source's mode travels with the copy (a game's
+        // executable must stay executable) - a File.Create destination would drop it.
         File.Copy(source, destination, overwrite: true);
         // Timestamps are preserved like the pre-PAK-146 copy; attribute translation across
         // volumes is not (it throws on the other platform's flags).
@@ -235,9 +193,15 @@ public static class PackageMaterializer
     // base state): clone, then full copy. The caller-visible behaviour is File.Copy's.
     public static void CopyOne(string source, string destination)
     {
+        // PAK-146 review: same path race as MaterializeAsync, and this one writes into a tree that
+        // already exists. Refused at the I/O boundary all its callers go through
+        // (PlanExecutor.CopyVanilla refuses the provision before it, so nothing is fetched for it).
+        throw Disabled(destination);
+#pragma warning disable CS0162 // the previous implementation, kept for the re-enable
         Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(destination))!);
         if (TryCloneFile(source, destination) == CloneResult.Success) return;
         CopyFile(source, destination);
+#pragma warning restore CS0162
     }
 
     // Every file attempts a clone and the platform decides; the probe would only repeat the

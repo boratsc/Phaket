@@ -1,3 +1,4 @@
+using System.Collections.ObjectModel;
 using Phaket.Core.Domain;
 using Phaket.Core.Launch;
 using Phaket.Core.Omrl;
@@ -85,6 +86,29 @@ public sealed class DefinitionGameAdapter : IGameAdapter
     private InstallBaseline? LoadBaseline(string installationId) =>
         InstallBaseline.LoadForPlan(stateRoot ?? profileRoot, installationId);
 
+    // A deep snapshot of the plan that shares nothing mutable with the caller: the record is
+    // immutable, but a List under Operations/Verification, a List under Preconditions or a
+    // Dictionary under Parameters survives a 'with', so a host could change what it approved
+    // after the check. Every list is copied and every dictionary becomes read-only over a copy.
+    // Internal: ModInstallService runs the host-free install path and needs the same guarantee.
+    internal static OperationPlan Snapshot(OperationPlan plan) => plan with
+    {
+        Operations = [.. plan.Operations.Select(Snapshot)],
+        Conflicts = [.. plan.Conflicts.Select(c => c with { Owners = [.. c.Owners] })],
+        // A host mutating this list during Approve must change this copy, never what runs.
+        Warnings = [.. plan.Warnings],
+        Verification = [.. plan.Verification.Select(Snapshot)],
+    };
+
+    private static PlannedOperation Snapshot(PlannedOperation operation) => operation with
+    {
+        Preconditions = [.. operation.Preconditions],
+        RequiredPermissions = [.. operation.RequiredPermissions],
+        Parameters = operation.Parameters is { } parameters
+            ? new ReadOnlyDictionary<string, string>(new Dictionary<string, string>(parameters))
+            : null,
+    };
+
     public Task<ExecutionJournal> ApplyPlan(OperationPlan plan, IPlanExecutorHost host, CancellationToken cancellationToken)
     {
         // Step-by-step execution cannot ask per path here: an answered plan is the host's
@@ -92,6 +116,20 @@ public sealed class DefinitionGameAdapter : IGameAdapter
         if (plan.Conflicts.Any(c => c.Resolution == Phaket.Core.Execution.SaveBackup.PlanLifecycle.ConflictsRequireDecision))
             throw new PhaketException(ErrorCodes.FileConflictRequiresDecision,
                 ("path", plan.Conflicts[0].Path));
+        // PAK-146 review: the host is an IPlanExecutorHost here, so Approve/ExecuteOperation are
+        // all it can be asked. The whole plan is refused by the same rule the executor uses,
+        // before Approve: that call writes the journal (over an earlier transaction's) and the
+        // first operations would write the game tree before an unfinishable later one failed.
+        // A host that also checks refuses too; this is the adapter's own guarantee, for every
+        // host implementation.
+        //
+        // The plan record is not immutable (a mutable list under Operations and mutable
+        // dictionaries under Parameters survive a 'with'), so the plan is snapshotted ONCE into a
+        // deep, read-only copy: this check, the run below and the host all see that same snapshot
+        // and none of them shares a mutable list or dictionary with the caller. After Approve the
+        // executor re-checks the plan it is given before every operation.
+        plan = Snapshot(plan);
+        PlanExecutor.RefuseProvision([plan]);
         var journal = host.Approve(plan);
         foreach (var operation in plan.Operations)
         {

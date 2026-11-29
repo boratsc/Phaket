@@ -1,15 +1,17 @@
 using Avalonia.Controls;
 using Avalonia.Headless.XUnit;
+using Avalonia.Media.Imaging;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Phaket.Services;
 using Phaket.ViewModels;
-using Avalonia.Media.Imaging;
 
 namespace Phaket.Tests;
 
 // The explanations that used to sit under every settings field belong here instead:
 // secrets, the (unneeded) Steam key, external tools and the catalog server.
+// A page subscribes to the language service when it is shown, not when it is built (PAK-147):
+// a fixture switches the language it needs before the window is shown.
 public class HelpContentTests
 {
     [AvaloniaTheory]
@@ -20,7 +22,10 @@ public class HelpContentTests
         var loc = LocalizationService.Instance;
         var previous = loc.CurrentLanguage;
         loc.CurrentLanguage = language;
-        var window = new Window { Width = 1280, Height = 800, Content = new Phaket.Views.HelpView { DataContext = new HelpViewModel() } };
+        // The page listens to the shared service: the fixture detaches it before the language
+        // goes back, so no later switch rebuilds this window's guide list.
+        using var vm = new HelpViewModel();
+        var window = new Window { Width = 1280, Height = 800, Content = new Phaket.Views.HelpView { DataContext = vm } };
         window.Show();
         try
         {
@@ -38,19 +43,20 @@ public class HelpContentTests
         }
         finally
         {
-            loc.CurrentLanguage = previous;
             window.Close();
+            loc.CurrentLanguage = previous;
         }
     }
 
     [AvaloniaFact]
     public void Settings_no_longer_shows_a_steam_api_key_field()
     {
-        var window = new MainWindow(TestAccounts.ViewModel()) { Width = 1280, Height = 800 };
+        var vm = TestAccounts.ViewModel();
+        var window = new MainWindow(vm) { Width = 1280, Height = 800 };
         window.Show();
         try
         {
-            ((MainWindowViewModel)window.DataContext!).NavigateCommand.Execute("settings");
+            vm.NavigateCommand.Execute("settings");
             Dispatcher.UIThread.RunJobs();
             var loc = LocalizationService.Instance;
             var texts = window.GetVisualDescendants().OfType<TextBlock>().Select(t => t.Text).ToHashSet(StringComparer.Ordinal);
@@ -58,6 +64,8 @@ public class HelpContentTests
             Assert.Contains(loc["Settings.Catalog.Title"], texts);
             Assert.Contains(loc["Settings.MoreInHelp"], window.GetVisualDescendants().OfType<Button>().Select(b => b.Content as string));
         }
-        finally { window.Close(); }
+        // A closed shell detaches its pages from the shared language service, so a restore of the
+        // language afterwards reaches no closed window's bindings.
+        finally { window.Close(); vm.Dispose(); }
     }
 }

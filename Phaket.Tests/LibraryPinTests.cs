@@ -225,7 +225,7 @@ public class LibraryPinTests
                 Assert.Equal(LocalizationService.Instance["Duplicates.Explanation"], Assert.Single(diagnostics.Groups).Hint);
                 Assert.DoesNotContain(buttons, b2 => (b2.Content?.ToString() ?? "").Contains("Usuń", StringComparison.OrdinalIgnoreCase));
             }
-            finally { window.Close(); }
+            finally { window.Close(); vm.Dispose(); }
         }
         finally { Directory.Delete(a, true); Directory.Delete(b, true); }
     }

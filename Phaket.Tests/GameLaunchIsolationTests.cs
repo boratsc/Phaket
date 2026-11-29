@@ -375,6 +375,10 @@ public class GameLaunchIsolationTests : IDisposable
         var helper = InstallHelper(package);
         var vm = Create(Item(SteamInstallationFolder(), "shared"), out var launch);
         vm.HelperArguments = helper.Arguments;
+        // The texts below are asserted in Polish: the shared language singleton must not be left
+        // on "en" by another class (collections run in nondeterministic order).
+        var language = LocalizationService.Instance.CurrentLanguage;
+        LocalizationService.Instance.CurrentLanguage = "pl-PL";
         try
         {
             Play(vm, helper);
@@ -393,7 +397,11 @@ public class GameLaunchIsolationTests : IDisposable
             vm.DismissSavesSharedNoticeCommand.Execute(null);
             Assert.False(vm.IsSavesSharedNoticeVisible);
         }
-        finally { StopHelpers(); }
+        finally
+        {
+            LocalizationService.Instance.CurrentLanguage = language;
+            StopHelpers();
+        }
     }
 
     [AvaloniaFact]

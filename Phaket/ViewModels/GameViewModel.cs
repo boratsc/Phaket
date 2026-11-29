@@ -246,6 +246,9 @@ public partial class GameViewModel : ViewModelBase
         await PlayDirectAsync();
     }
 
+    // "Graj" stays enabled for every game: vanilla always goes through Steam (the verified
+    // Proton runner); only a Windows-only package is refused, and the page says why (PAK-146 E).
+
     // PAK-143: "stop" only applies to a process we launched ourselves. Another game
     // started through Steam has no PID on our side, so there is nothing to confirm or stop.
     public bool CanStopGame => PendingStop is null && FindTrackedGame() is not null;

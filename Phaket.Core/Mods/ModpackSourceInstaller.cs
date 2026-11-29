@@ -104,9 +104,10 @@ public sealed class ModpackSourceInstaller
                 itemStagingRoot, itemPackageRoot, context.Game, context.Facts, context.ExistingOwners);
             var plan = OperationPlanner.Plan(generated.Recipe, planner,
                 generated.Ownership.ToDictionary(owner => owner.StepId, owner => owner.Ownership));
+            // PAK-146 review: a package provisions from the verified cache only, never by a fetch.
             var execution = new PlanExecutionContext(gameRoot, itemProfileRoot, itemStagingRoot,
                 itemPackageRoot, context.Game, recipeId, context.ProfileId, context.StateRoot,
-                InstallationId: plan.InstallationRef);
+                InstallationId: plan.InstallationRef, ProvisionPolicy: PlanExecutionContext.CacheOnlyProvision);
             planned.Add(new PlannedModpackSource(name, version, plan, execution));
         }
         return new ModpackSourceInstallPlan(planned);

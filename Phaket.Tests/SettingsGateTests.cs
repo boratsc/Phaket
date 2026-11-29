@@ -1,4 +1,7 @@
 using System.Text.Json;
+using Avalonia.Headless;
+using Avalonia.Headless.XUnit;
+using Avalonia.Threading;
 using Phaket.Core.Tests;
 using Phaket.Services;
 using Phaket.ViewModels;
@@ -8,6 +11,8 @@ namespace Phaket.Tests;
 // settings.json is written by three independent features (theme, device nick, preferences).
 // They must share one read-modify-write gate, otherwise a concurrent save drops the other
 // feature's key, and none of them may replace a malformed document with a partial one.
+// ThemeService writes Application.RequestedThemeVariant, so every test here runs on the UI
+// thread (AvaloniaFact); a plain [Fact] landed on a pool thread and failed the access check.
 public sealed class SettingsGateTests
 {
     private static (string Root, string Path, ThemeService Theme, DeviceKeyStore Keys, SettingsViewModel Settings) Create(
@@ -23,7 +28,7 @@ public sealed class SettingsGateTests
             new SettingsViewModel(path, new SettingsViewModel.SecretStoreSeam(new InMemorySecretStore(), root)));
     }
 
-    [Fact]
+    [AvaloniaFact]
     public async Task Concurrent_writers_keep_every_key_and_leave_valid_json()
     {
         // The stored language is written as the one already active: a test must not move the
@@ -44,7 +49,12 @@ public sealed class SettingsGateTests
                 }, TestContext.Current.CancellationToken),
                 Task.Run(() =>
                 {
-                    for (int i = 0; i < 25; i++) settings.SaveCatalogEndpointCommand.Execute(null);
+                    // A command runs where a view raises it, on the UI thread: the endpoint text it
+                    // reads is a bound property, and the page's Loc access is UI-thread guarded (PAK-147).
+                    Dispatcher.UIThread.Invoke(() =>
+                    {
+                        for (int i = 0; i < 25; i++) settings.SaveCatalogEndpointCommand.Execute(null);
+                    });
                 }, TestContext.Current.CancellationToken)
             };
             for (int i = 0; i < 25; i++) Assert.True(theme.SetTheme(i % 2 == 0 ? "dark" : "light"));
@@ -63,7 +73,7 @@ public sealed class SettingsGateTests
         finally { if (Directory.Exists(root)) Directory.Delete(root, true); }
     }
 
-    [Fact]
+    [AvaloniaFact]
     public async Task Malformed_settings_are_rejected_by_every_writer()
     {
         const string corrupt = "{ not json";
