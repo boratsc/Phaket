@@ -51,7 +51,7 @@ public sealed class HttpCatalogTransport : ICatalogTransport
             response.Headers.TryGetValues("X-Phaket-Signature", out var signature) ? signature.FirstOrDefault() : null,
             response.Headers.TryGetValues("X-Phaket-Key-Id", out var keyId) ? keyId.FirstOrDefault() : null,
             response.Headers.TryGetValues("X-Phaket-Signature-V2", out var v2) ? v2.FirstOrDefault() : null,
-            uri?.PathAndQuery, uri is null || ModCatalogSigning.RequiresSignature(uri));
+            ModCatalogSigning.SignedTarget(uri), uri is null || ModCatalogSigning.RequiresSignature(uri));
     }
 }
 

@@ -160,6 +160,9 @@ public static class ModCatalogSigning
 
     // PAK-153: every catalog answer of a real server must be signed; an answer without signature
     // headers is accepted (as Unverified) only from a development host, never from the internet.
+    // What the server signs in V2: its Request.Path (decoded) followed by the raw query string.
+    public static string? SignedTarget(Uri? uri) => uri is null ? null : Uri.UnescapeDataString(uri.AbsolutePath) + uri.Query;
+
     public static bool RequiresSignature(Uri uri) =>
         !(uri.IsLoopback || uri.Host.EndsWith(".test", StringComparison.OrdinalIgnoreCase)
             || uri.Host.EndsWith(".localhost", StringComparison.OrdinalIgnoreCase)
@@ -183,7 +186,7 @@ public static class ModCatalogSigning
         var uri = requestUri ?? response.RequestMessage?.RequestUri;
         string? Header(string name) => response.Headers.TryGetValues(name, out var values) ? values.FirstOrDefault() : null;
         return Verify(new CatalogResponse((int)response.StatusCode, null, body, Header("X-Phaket-Signature"), Header("X-Phaket-Key-Id"),
-            Header("X-Phaket-Signature-V2"), uri?.PathAndQuery, uri is null || RequiresSignature(uri)));
+            Header("X-Phaket-Signature-V2"), SignedTarget(uri), uri is null || RequiresSignature(uri)));
     }
 
     public static CatalogTrust Verify(string? body, string? signature, string? keyId)

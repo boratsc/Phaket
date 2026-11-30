@@ -233,6 +233,15 @@ public sealed class Pak51CatalogSigningTests
         Assert.Equal(ErrorCodes.CatalogSignatureInvalid, replayed.Error.Code);
     }
 
+    // The server signs its decoded Request.Path and the raw query (contract with PhaketServer, PAK-153).
+    [Fact]
+    public void The_v2_target_is_the_decoded_path_with_the_raw_query()
+    {
+        Assert.Equal("/packages/a b?q=x%20y&limit=50",
+            ModCatalogSigning.SignedTarget(new Uri("https://stage.phaket.app/packages/a%20b?q=x%20y&limit=50")));
+        Assert.Equal("/mods/changes?since=12", ModCatalogSigning.SignedTarget(new Uri("https://stage.phaket.app/mods/changes?since=12")));
+    }
+
     // PAK-153: a real server's answer with its signature headers stripped is refused (fail closed);
     // only a development host may answer without them.
     [Fact]
