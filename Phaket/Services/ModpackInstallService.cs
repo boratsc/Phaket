@@ -850,8 +850,15 @@ public sealed class ModpackInstallService : IModpackInstallService
                 : null;
             var version = GameBuildRegistry.VersionForBuildId(known, selected.Store, buildId)
                 ?? GameBuildRegistry.VersionForManifests(known, selected.Store, manifests);
+            // A build the registry has not labelled yet (it often only knows patch-note dates) is still
+            // one exact build when the appmanifest names a single installed depot: its build id labels
+            // the cache and its depot+manifest pin the fetch. Several depots stay unlabelled (fail closed).
+            if (version is null && buildId is not null && depots is { Count: 1 })
+                return new("build-" + manifest.BuildId, manifest.BuildId, manifests, depots, [.. depots.Keys]);
+            // One installed depot is the game's own depot even when the registry lists none.
             return version is null ? null
-                : new(version, manifest.BuildId, manifests, depots, registered?.DepotIds ?? []);
+                : new(version, manifest.BuildId, manifests, depots,
+                    registered?.DepotIds ?? (depots is { Count: 1 } ? [.. depots.Keys] : []));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or FormatException
             or Microsoft.Data.Sqlite.SqliteException or PhaketException)

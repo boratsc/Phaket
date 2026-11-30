@@ -194,6 +194,22 @@ public sealed class Pak51CatalogSigningTests
     }
 
     [Fact]
+    public async Task An_empty_delta_at_the_cached_revision_is_up_to_date()
+    {
+        var (t, s, c, dir) = Setup();
+        try
+        {
+            t.Responses.Enqueue(new(200, "e", Page(Mod("a"), revision: 4)));
+            await c.SyncAsync("among-us", Ct);
+            // What a server answers when nothing changed since the cached revision (stage, 2026-11-30).
+            t.Responses.Enqueue(new(200, null, """{"reset":false,"revision":4,"changes":[]}"""));
+            await c.SyncAsync("among-us", Ct);
+            Assert.Equal("a", Assert.Single(s.GetMods("among-us")).Id);
+        }
+        finally { s.Dispose(); Directory.Delete(dir, true); }
+    }
+
+    [Fact]
     public async Task SignedDeltaIsVerified()
     {
         ModCatalogSigning.AddTrustedKeyForTests(TestKey.Public);

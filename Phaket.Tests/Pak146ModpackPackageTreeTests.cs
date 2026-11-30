@@ -344,7 +344,7 @@ public sealed class Pak146ModpackPackageTreeTests : IDisposable
         try
         {
             LocalizationService.Instance.CurrentLanguage = "pl-PL";
-            Assert.Contains("tymczasowo wyłączone", LocalizationService.Instance["Catalog.InstallBaseFetchRequired"]);
+            Assert.Contains("nie jest jeszcze we wspólnym cache", LocalizationService.Instance["Catalog.InstallBaseFetchRequired"]);
             LocalizationService.Instance.CurrentLanguage = "en";
             Assert.Contains("not in the shared cache yet", LocalizationService.Instance["Catalog.InstallBaseFetchRequired"]);
         }
@@ -411,6 +411,40 @@ public sealed class Pak146ModpackPackageTreeTests : IDisposable
         var plan = await Service().PrepareAsync(Game(), Pack(), TestContext.Current.CancellationToken);
 
         Assert.Equal("Catalog.InstallBaseUnverified", plan.BlockReason);
+    }
+
+    [Fact]
+    public async Task Unlabelled_build_with_one_depot_is_pinned_by_its_own_build_id()
+    {
+        // The registry often only knows patch-note dates (Valheim on stage, 2026-11-30); the
+        // appmanifest still names one exact build: its build id labels it, its depot+manifest pin it.
+        File.WriteAllText(Path.Combine(SteamApps, "appmanifest_945360.acf"), $$"""
+            "AppState"
+            {
+                "appid"		"945360"
+                "name"		"Among Us"
+                "buildid"		"99999999"
+                "branch"		"public"
+                "manifest"		"1"
+                "installdir"	"Among Us"
+                "InstalledDepots"
+                {
+                    "945361"
+                    {
+                        "manifest"		"7654321098765432"
+                    }
+                }
+            }
+            """);
+
+        var plan = await Service().PrepareAsync(Game(), Pack(), TestContext.Current.CancellationToken);
+
+        Assert.Null(plan.BlockReason);
+        Assert.True(plan.BaseFetchRequired);
+        var fetch = plan.Steps.Single(step => step.StartsWith("Catalog.PlanBaseFetch", StringComparison.Ordinal));
+        Assert.Contains("build-99999999", fetch);
+        Assert.Contains("945361", fetch);
+        Assert.Contains("7654321098765432", fetch);
     }
 
     [Fact]

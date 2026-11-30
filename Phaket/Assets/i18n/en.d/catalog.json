@@ -67,7 +67,7 @@
   "Catalog.PlanPrepare": "Preparing a separate copy of the game for this modpack",
   "Catalog.PlanBaseFetch": "Downloading the exact game version into the shared cache (once, after your consent)",
   "Catalog.PlanModSource": "Mod source required by the modpack",
-  "Catalog.InstallBaseFetchRequired": "This game version is not in the shared cache yet. Automatic downloading is temporarily disabled in this Phaket build: once it returns, and after you agree, Phaket downloads exactly this version once (Steam sign-in and Steam Guard) and verifies its checksum. Your game installation stays untouched until you agree.",
+  "Catalog.InstallBaseFetchRequired": "This game version is not in the shared cache yet. After you agree, Phaket downloads exactly this version once with the official Steam tool (Steam sign-in and Steam Guard if asked), checks it against your installation and builds the package beside the game. Your game installation stays untouched.",
   "Catalog.InstallBaseFetchPinned": "The modpack requires exactly this game version. Phaket does not install a different version now and does not silently pick \"latest\". To play right now, update the game in Steam to this version or refresh the version list.",
   "Catalog.InstallBaseFetchFailed": "The required game version could not be downloaded. Your game and the package cache were not changed — check the connection and try again.",
   "Catalog.InstallBaseFetchUnavailable": "Downloading the required game version is temporarily disabled in this Phaket build, so the modpack will not be installed. Your game was not changed and no restore point was made; Phaket only read the game's files to identify its version. Trying again will not fix this until downloading is enabled — install the pack after updating Phaket.",
@@ -139,7 +139,7 @@
   "Catalog.PublishFailed": "Could not publish the modpack. Check the connection and the device registration, then try again.",
   "Catalog.PublishInvalid": "Add at least one mod with a name and a pinned version before publishing.",
   "Catalog.PublishUnavailable": "Publishing needs a signed catalog connection. Register this device in the catalog first.",
-  "Catalog.ConfirmFetch": "I agree — download this game version (temporarily unavailable: downloading is disabled in this Phaket build)",
+  "Catalog.ConfirmFetch": "I agree — download this game version",
   "Catalog.InstallBaseIncomplete": "The downloaded game version does not match the independent download or does not hold exactly the same files as your installation, so Phaket does not promote it. The cache and your game stay untouched — try again.",
   "Catalog.InstallBasePairMissing": "Your game installation does not name exactly one depot+manifest pair, so Phaket cannot pin the download to this version and downloads nothing. Verify the game files in Steam, then try again."
 }

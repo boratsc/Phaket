@@ -831,9 +831,8 @@ public sealed class Pak146BaseFetchConsentTests : IDisposable
                 // The consent text exists in both languages and names no other build.
                 Assert.NotEmpty(LocalizationService.Instance["Catalog.InstallBaseFetchRequired"]);
                 Assert.NotEmpty(LocalizationService.Instance["Catalog.InstallBaseFetchPinned"]);
-                // PAK-146 fail-closed: the notice says the automatic download is off right now, so
-                // it never promises a fetch this build refuses to run.
-                Assert.Contains(locale == "en" ? "temporarily disabled" : "tymczasowo wyłączone",
+                // The fetch runs in 0.1: the notice names the consent and promises the game stays untouched.
+                Assert.Contains(locale == "en" ? "stays untouched" : "pozostaje nietknięta",
                     LocalizationService.Instance["Catalog.InstallBaseFetchRequired"]);
                 // The refusal tells the user that asking again does not help.
                 Assert.Contains(locale == "en" ? "will not fix this" : "Ponowienie niczego nie naprawi",

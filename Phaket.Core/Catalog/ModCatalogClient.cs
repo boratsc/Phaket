@@ -93,6 +93,8 @@ public sealed class ModCatalogStore : IDisposable
     public long Revision => long.TryParse(Meta("revision"), out var n) ? n : 0;
     internal long GameRevision(string gameId) => long.TryParse(Meta($"rev:{gameId}"), out var n) ? n : 0;
     internal long DeltaCursor => Math.Min(GameRevision("among-us"), GameRevision("valheim"));
+    // The newest revision this cache has seen; a server cannot honestly answer below it.
+    internal long NewestRevision => Math.Max(GameRevision("among-us"), GameRevision("valheim"));
     public DateTimeOffset? LastSync => DateTimeOffset.TryParse(Meta("lastSync"), out var d) ? d : null;
     public string? ETag => Meta("etag");
     internal bool HasSnapshot(string gameId) => Meta($"snapshotted:{gameId}") == "true";
@@ -237,6 +239,10 @@ public sealed class ModCatalogClient(ICatalogTransport transport, ModCatalogStor
             if(root.GetProperty("reset").GetBoolean()) return await Snapshot(gameId,cancellationToken);
             // A delta may leave other games' revisions behind, so freshness is checked per game.
             var revision=root.GetProperty("revision").GetInt64();
+            // "Nothing new since the newest revision we hold" is the normal answer for an unchanged catalog;
+            // with no changes there is nothing to roll back, so it is up to date, not stale.
+            if(revision==store.NewestRevision && revision==store.GameRevision(gameId) && root.GetProperty("changes").GetArrayLength()==0)
+            { store.MarkSynced(); return new(trust); }
             if(revision<=store.GameRevision(gameId))
                 throw new PhaketException(ErrorCodes.CatalogRevisionStale,("revision",revision.ToString(System.Globalization.CultureInfo.InvariantCulture)),("cached",store.GameRevision(gameId).ToString(System.Globalization.CultureInfo.InvariantCulture)));
             var upserts=new List<ThunderstoreMod>(); var deleted=new List<string>();
