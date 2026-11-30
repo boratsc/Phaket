@@ -117,9 +117,6 @@ public sealed record GameDefinition(
             or System.Text.RegularExpressions.RegexMatchTimeoutException) { return null; }
     }
 
-    // The Epic manifest file of one version: "<epic app id>_<version>.manifest".
-    public string? EpicManifestFor(string? version) =>
-        version is { Length: > 0 } && StoreIds?.GetValueOrDefault("epic") is { Length: > 0 } app ? $"{app}_{version}.manifest" : null;
 
     // The loader build for an architecture (the definition's default when none was probed).
     public LoaderArtifact? LoaderFor(string? arch) => Loaders?.FirstOrDefault(l => l.Arch == (arch ?? DefaultArch));

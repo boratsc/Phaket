@@ -94,7 +94,7 @@ public sealed class Pak146NativeLinuxBuildTests : IDisposable
     // PAK-154 Epic: the installed version is read from the game's own files (Unity bundle version in
     // globalgamemanagers), never the Unity engine version that sits next to it.
     [Fact]
-    public void The_epic_version_probe_reads_the_bundle_version_and_names_its_manifest()
+    public void The_epic_version_probe_reads_the_bundle_version()
     {
         var amongUs = GameDefinitionLoader.LoadYaml(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "definitions/games/among-us.yaml")));
         Directory.CreateDirectory(Path.Combine(root, "Among Us_Data"));
@@ -104,7 +104,6 @@ public sealed class Pak146NativeLinuxBuildTests : IDisposable
         bytes.AddRange(System.Text.Encoding.ASCII.GetBytes("Innersloth Among Us 2024.11.26")); bytes.Add(0);
         File.WriteAllBytes(Path.Combine(root, "Among Us_Data", "globalgamemanagers"), bytes.ToArray());
         Assert.Equal("2024.11.26", amongUs.ProbeVersion(root));
-        Assert.Equal("963137e4c29d4c79a81323b8fab03a40_2024.11.26.manifest", amongUs.EpicManifestFor("2024.11.26"));
         Assert.Null(amongUs.ProbeVersion(Path.Combine(root, "missing")));
         Assert.StartsWith("https://", amongUs.EpicManifestMirror);
     }

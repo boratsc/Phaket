@@ -840,9 +840,9 @@ public sealed class ModpackInstallService : IModpackInstallService
     // depot manifests actually on disk. Nothing else names a version; no version is guessed.
     // PAK-154: the build an installation is, read from its own appmanifest only (store, build id,
     // every installed depot with its manifest). This is what a published pack pins.
-    public static ModpackGamePin? GamePinOf(string gameId, InstallationChoice? selected, string? vanillaCacheRoot = null)
+    public static ModpackGamePin? GamePinOf(string gameId, InstallationChoice? selected, string? appDataRoot = null)
     {
-        if (selected is { Store: "epic" }) return EpicPinOf(gameId, selected, vanillaCacheRoot);
+        if (selected is { Store: "epic" }) return EpicPinOf(gameId, selected, appDataRoot);
         if (selected is null || selected.Store != "steam") return null;
         try
         {
@@ -862,19 +862,28 @@ public sealed class ModpackInstallService : IModpackInstallService
     }
 
     // PAK-154: an Epic installation names its version in its own files (the definition's probe);
-    // that version names the manifest. Only a fetched tree equal to the installation is trusted.
-    private static ModpackGamePin? EpicPinOf(string gameId, InstallationChoice selected, string? vanillaCacheRoot)
+    // the build registry names that version's manifest, as it does for Steam builds. Only a fetched
+    // tree equal to the installation is trusted.
+    private static string? EpicManifestOf(string gameId, string? version, string catalogPath)
+    {
+        if (string.IsNullOrWhiteSpace(version) || !File.Exists(catalogPath)) return null;
+        using var builds = new CatalogStore(catalogPath);
+        return GameBuildRegistry.ForLabel(builds.GetBuilds(gameId, "epic"), "epic", version)?.ManifestIds.FirstOrDefault(m => m.Length > 0);
+    }
+
+    private static ModpackGamePin? EpicPinOf(string gameId, InstallationChoice selected, string? appDataRoot)
     {
         var definition = GameDefinitions.LoadAll().FirstOrDefault(game => game.Slug == gameId);
-        if (definition?.EpicManifestFor(definition.ProbeVersion(selected.RootPath)) is not { } manifest) return null;
+        var root = appDataRoot ?? DefaultAppDataRoot();
+        string? manifest;
+        try { manifest = EpicManifestOf(gameId, definition?.ProbeVersion(selected.RootPath), Path.Combine(root, "catalog.db")); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or Microsoft.Data.Sqlite.SqliteException) { return null; }
+        if (manifest is null) return null;
         // The manifest this client fetched and verified for that version, when it is in the cache.
         string[]? hashes = null;
-        if (vanillaCacheRoot is not null)
-        {
-            var path = Path.Combine(vanillaCacheRoot, gameId, "epic", "manifests", manifest);
-            try { if (File.Exists(path)) hashes = [Convert.ToHexStringLower(SHA256.HashData(File.ReadAllBytes(path)))]; }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
-        }
+        var path = Path.Combine(new ModpackInstallService(root).CacheRoot, gameId, "epic", "manifests", manifest);
+        try { if (File.Exists(path)) hashes = [Convert.ToHexStringLower(SHA256.HashData(File.ReadAllBytes(path)))]; }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
         return new ModpackGamePin("epic", "", [], [manifest], hashes);
     }
 
@@ -884,7 +893,12 @@ public sealed class ModpackInstallService : IModpackInstallService
         {
             var definition = GameDefinitions.LoadAll().FirstOrDefault(game => game.Slug == gameId);
             var version = definition?.ProbeVersion(selected.RootPath);
-            return definition?.EpicManifestFor(version) is { } manifest ? new(version!, "", [manifest], null, []) : null;
+            try
+            {
+                return EpicManifestOf(gameId, version, Path.Combine(appDataRoot, "catalog.db")) is { } manifest
+                    ? new(version!, "", [manifest], null, []) : null;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or Microsoft.Data.Sqlite.SqliteException) { return null; }
         }
         if (selected.Store != "steam") return null;
         try

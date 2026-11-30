@@ -432,13 +432,28 @@ public sealed class Pak146ModpackPackageTreeTests : IDisposable
         var game = new GameCatalogItem(GameDefinitions.LoadAll().Single(item => item.Slug == GameId), "", "") { EpicInstallPath = epicRoot };
         game.SelectedInstallation = game.AvailableInstallations.Single(i => i.Store == "epic");
         const string manifest = "963137e4c29d4c79a81323b8fab03a40_2024.11.26.manifest";
+        // The registry names each Epic version's manifest, exactly as it names Steam depot manifests.
+        using (var db = new CatalogStore(Path.Combine(AppData, "catalog.db")))
+            db.ReplaceAll(JsonSerializer.SerializeToElement(new[]
+            {
+                new { id = "steam-fixture", gameId = GameId, store = "steam", versionLabel = Version, buildId = BuildId,
+                    depotIds = new[] { "945361" }, manifestIds = new[] { Manifest }, branch = "public",
+                    availabilityStatus = "verified", source = "fixture", sourceReference = "fixture", confidence = 1.0, provenance = "fixture" },
+                new { id = "epic-fixture", gameId = GameId, store = "epic", versionLabel = "2024.11.26", buildId = "observed-epic-2024.11.26",
+                    depotIds = Array.Empty<string>(), manifestIds = new[] { manifest }, branch = "public",
+                    availabilityStatus = "known", source = "fixture", sourceReference = "fixture", confidence = 1.0, provenance = "fixture" },
+            }), 2, null);
 
         var plan = await Service().PrepareAsync(game, Pack(), TestContext.Current.CancellationToken);
         Assert.Null(plan.BlockReason);
         Assert.True(plan.BaseFetchRequired);
         Assert.Equal(("epic", "2024.11.26", manifest), (plan.BaseStore, plan.BaseVersion, plan.BaseManifestId));
         Assert.Equal(new ModpackGamePin("epic", "", [], [manifest]).Manifests,
-            ModpackInstallService.GamePinOf(GameId, game.SelectedInstallation)!.Manifests);
+            ModpackInstallService.GamePinOf(GameId, game.SelectedInstallation, AppData)!.Manifests);
+        // A version the registry does not know has no manifest: nothing is composed from a naming rule.
+        File.WriteAllBytes(Path.Combine(epicRoot, "Among Us_Data", "globalgamemanagers"), System.Text.Encoding.ASCII.GetBytes("\0Among Us 2099.1.1\0"));
+        Assert.Null(ModpackInstallService.GamePinOf(GameId, game.SelectedInstallation, AppData));
+        File.WriteAllBytes(Path.Combine(epicRoot, "Among Us_Data", "globalgamemanagers"), System.Text.Encoding.ASCII.GetBytes("\0\0Among Us 2024.11.26\0\0"));
 
         var other = Pack();
         other.Game = new ModpackGamePin("epic", "", [], ["963137e4c29d4c79a81323b8fab03a40_2024.10.29.manifest"]);

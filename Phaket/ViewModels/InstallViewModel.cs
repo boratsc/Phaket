@@ -140,8 +140,10 @@ public partial class InstallViewModel : ViewModelBase
         Versions.Add(new VersionOption("latest", loc["Install.VersionLatest"]));
         try
         {
+            // The versions of the store the chosen installation comes from (Steam or Epic): the same
+            // registry, the same choice, whichever store the game is from (PAK-154).
             using var store = new CatalogStore(CachePath);
-            foreach (var build in store.GetBuilds(game.Definition.Slug, "steam")
+            foreach (var build in store.GetBuilds(game.Definition.Slug, game.SelectedInstallation?.Store ?? "steam")
                 .Where(b => b.AvailabilityStatus is "known" or "verified" or "downloadable")
                 .OrderByDescending(b => b.ReleasedAt ?? b.ObservedAt ?? DateTimeOffset.MinValue))
                 Versions.Add(new VersionOption(build.VersionLabel,

@@ -740,8 +740,8 @@ public partial class ModpackCatalogViewModel : ViewModelBase, IDisposable
         IsPublishing = true;
         PublishMessage = null;
         // PAK-154: the pack is published with the exact build the author has installed now.
-        if (Game is { } authorGame && ModpackInstallService.GamePinOf(pack.GameId, authorGame.SelectedInstallation,
-                new ModpackInstallService(AppDataRoot).CacheRoot) is { } pin) pack.Game = pin;
+        if (Game is { } authorGame && ModpackInstallService.GamePinOf(pack.GameId, authorGame.SelectedInstallation, AppDataRoot) is { } pin)
+            pack.Game = pin;
         string slug = ModpackPublishGateway.SlugOf(pack);
         bool createNew = pack.PublicVersion is null;
         try
