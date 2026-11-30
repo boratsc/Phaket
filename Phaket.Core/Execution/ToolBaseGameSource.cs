@@ -277,6 +277,7 @@ public sealed class ToolBaseGameSource : IBaseGameSource
         try
         {
             var environment = new Dictionary<string, string?>();
+            var output = new System.Text.StringBuilder();
             if (epicTokens is not null)
             {
                 LegendaryTokens account;
@@ -290,12 +291,34 @@ public sealed class ToolBaseGameSource : IBaseGameSource
             using (var linked = CancellationTokenSource.CreateLinkedTokenSource(ct))
             {
                 linked.CancelAfter(timeout);
-                try { exit = await runner.RunAsync(legendary, BaseGameToolArguments.Legendary(epicAppId, manifestPath, targetDirectory), environment, (_, _, _) => Task.CompletedTask, linked.Token); }
+                // A manifest from outside Epic carries no CDN addresses, and a fresh legendary config has
+                // none ("No base URLs found"). Importing into an empty folder makes legendary fetch the
+                // game's metadata (with its base URLs) without registering or touching any game files.
+                string? baseUrl = null;
+                if (config is not null)
+                {
+                    var warmup = Path.Combine(config, "warmup-" + Guid.NewGuid().ToString("N")[..8]);
+                    Directory.CreateDirectory(warmup);
+                    try { await runner.RunAsync(legendary, BaseGameToolArguments.LegendaryMetadataWarmup(epicAppId, warmup), environment, (_, _, _) => Task.CompletedTask, linked.Token); }
+                    catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+                    { return BaseGamePrepareResult.Fail(ErrorCodes.BaseGameTimeout); }
+                    // install refreshes the metadata and drops those addresses again, so one of them is
+                    // handed to it explicitly (legendary --base-url).
+                    baseUrl = EpicBaseUrl(Path.Combine(config, "metadata", epicAppId + ".json"));
+                }
+                try { exit = await runner.RunAsync(legendary, BaseGameToolArguments.Legendary(epicAppId, manifestPath, targetDirectory, baseUrl), environment,
+                        (_, chunk, _) => { lock (output) output.Append(chunk); return Task.CompletedTask; }, linked.Token); }
                 catch (OperationCanceledException) when (!ct.IsCancellationRequested)
                 { return BaseGamePrepareResult.Fail(ErrorCodes.BaseGameTimeout); }
             }
             if (exit != 0)
-                return BaseGamePrepareResult.Fail(ErrorCodes.BaseGameToolFailed, ("detail", $"legendary exit code {exit}"));
+            {
+                // The tool's own last words are the reason the user can act on (tokens never reach them).
+                string text;
+                lock (output) text = output.ToString();
+                var tail = SanitizeToolOutput(text.Length > MaxToolOutput ? text[^MaxToolOutput..] : text);
+                return BaseGamePrepareResult.Fail(ErrorCodes.BaseGameToolFailed, ("detail", tail.Length > 0 ? tail : $"legendary exit code {exit}"));
+            }
             // legendary installs into <base>/<AppDir>; flatten a single child
             // directory so the cache holds the game tree directly.
             FlattenSingleChild(targetDirectory);
@@ -305,6 +328,21 @@ public sealed class ToolBaseGameSource : IBaseGameSource
         {
             if (config is not null && Directory.Exists(config)) Directory.Delete(config, recursive: true);
         }
+    }
+
+    // The first HTTPS CDN address legendary recorded for the game (metadata/<app>.json "base_urls").
+    internal static string? EpicBaseUrl(string metadataFile)
+    {
+        try
+        {
+            if (!File.Exists(metadataFile)) return null;
+            using var json = System.Text.Json.JsonDocument.Parse(File.ReadAllText(metadataFile));
+            return json.RootElement.TryGetProperty("base_urls", out var urls) && urls.ValueKind == System.Text.Json.JsonValueKind.Array
+                ? urls.EnumerateArray().Select(u => u.ValueKind == System.Text.Json.JsonValueKind.String ? u.GetString() : null)
+                    .FirstOrDefault(u => u is not null && Uri.TryCreate(u, UriKind.Absolute, out var uri) && uri.Scheme == Uri.UriSchemeHttps)
+                : null;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Text.Json.JsonException) { return null; }
     }
 
     private string CreateLegendaryConfig(LegendaryTokens account)

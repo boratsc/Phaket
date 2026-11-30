@@ -194,6 +194,19 @@ public class TownOfUsMiraTests
             BaseGameToolArguments.Legendary("963137e4c29d4c79a81323b8fab03a40",
                 "963137e4c29d4c79a81323b8fab03a40_2026.8.18.manifest", "/t"));
         Assert.Throws<PhaketException>(() => BaseGameToolArguments.Legendary("app", null!, "/t"));
+        // Live run 2026-11-30: a manifest from outside Epic needs a CDN address ("No base URLs found").
+        Assert.Equal(["install", "app", "-y", "--manifest", "m.manifest", "--base-path", "/t", "--base-url", "https://cdn.example/b"],
+            BaseGameToolArguments.Legendary("app", "m.manifest", "/t", "https://cdn.example/b"));
+        var meta = Path.Combine(Path.GetTempPath(), "phaket-meta-" + Guid.NewGuid().ToString("N") + ".json");
+        try
+        {
+            File.WriteAllText(meta, """{"base_urls":["http://plain.example/x","https://cdn.example/b"]}""");
+            Assert.Equal("https://cdn.example/b", ToolBaseGameSource.EpicBaseUrl(meta));
+            File.WriteAllText(meta, "{not json");
+            Assert.Null(ToolBaseGameSource.EpicBaseUrl(meta));
+        }
+        finally { File.Delete(meta); }
+        Assert.Null(ToolBaseGameSource.EpicBaseUrl(meta));
         var dir = VanillaCache.DirectoryFor("/cache", "among-us", "steam", "2026.8.18");
         Assert.Equal(Path.Combine("/cache", "among-us", "steam", "2026.8.18", "2026.8.18"), dir);
         Assert.Throws<PhaketException>(() => VanillaCache.DirectoryFor("/cache", "among-us", "steam", "../escape"));

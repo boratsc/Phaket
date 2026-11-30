@@ -128,7 +128,7 @@ public class LibraryInstallFlowTests
             vm.InstallPlan = plan; vm.TokenConsent = true; vm.PlanAccepted = true;
             await vm.ExecuteGameInstallCommand.ExecuteAsync(null);
             Dispatcher.UIThread.RunJobs();
-            Assert.Equal(new[] { "install", plan.AppName, "--base-path", plan.BasePath, "--yes" }, runner.Arguments);
+            Assert.Equal(new[] { "install", plan.AppName, "--base-path", plan.BasePath, "--game-folder", Path.GetFileName(plan.TargetPath), "--yes" }, runner.Arguments);
             Assert.Equal(2, ownedCalls); Assert.Equal(2, recordCalls);
             var game = Assert.Single(vm.Games, g => g.Definition.Slug == "among-us");
             Assert.True(game.EpicInstalled); Assert.Equal("epic", game.SelectedInstallation?.Store);

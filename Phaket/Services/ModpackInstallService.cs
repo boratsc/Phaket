@@ -72,8 +72,7 @@ public sealed class ModpackInstallService : IModpackInstallService
     // PAK-154: legendary signs in with the user's Epic account to fetch a pinned Epic manifest.
     private readonly Func<CancellationToken, Task<LegendaryTokens>>? epicTokens;
 
-    public ModpackInstallService() : this(DefaultAppDataRoot(),
-        epicTokens: LegendaryTokenProvider.From(new Phaket.Core.Accounts.EpicAccountService())) { }
+    public ModpackInstallService() : this(DefaultAppDataRoot()) { }
 
     internal ModpackInstallService(string appDataRoot, ModpackSourceInstaller? sourceInstaller = null,
         ICatalogTransport? catalogTransport = null, IPackageTransport? packageTransport = null,
@@ -81,7 +80,10 @@ public sealed class ModpackInstallService : IModpackInstallService
         Func<DepotPrompt, CancellationToken, Task<string>>? steamPrompt = null,
         Func<CancellationToken, Task<LegendaryTokens>>? epicTokens = null)
     {
-        this.epicTokens = epicTokens;
+        // The app's own data signs legendary in with the user's Epic account (as Steam uses its stored
+        // sign-in); a test's own root gets no account unless it passes one.
+        this.epicTokens = epicTokens ?? (Phaket.Core.AppPaths.IsDefaultRoot(appDataRoot)
+            ? LegendaryTokenProvider.From(new Phaket.Core.Accounts.EpicAccountService()) : null);
         this.appDataRoot = Path.GetFullPath(appDataRoot);
         this.sourceInstaller = sourceInstaller ?? new ModpackSourceInstaller(packageTransport);
         this.catalogTransport = catalogTransport;

@@ -225,12 +225,20 @@ public static class BaseGameToolArguments
         return args;
     }
 
-    public static IReadOnlyList<string> Legendary(string epicAppId, string manifestPath, string targetDirectory)
+    // Metadata warm-up for an externally supplied manifest: import into an empty folder (nothing to register).
+    public static IReadOnlyList<string> LegendaryMetadataWarmup(string epicAppId, string emptyDirectory) =>
+        string.IsNullOrWhiteSpace(epicAppId)
+            ? throw new PhaketException(ErrorCodes.ValidationFailed, ("detail", "epic app id required for legendary"))
+            : ["import", epicAppId, emptyDirectory, "-y", "--skip-dlcs"];
+
+    public static IReadOnlyList<string> Legendary(string epicAppId, string manifestPath, string targetDirectory, string? baseUrl = null)
     {
         if (string.IsNullOrWhiteSpace(epicAppId))
             throw new PhaketException(ErrorCodes.ValidationFailed, ("detail", "epic app id required for legendary"));
         if (string.IsNullOrWhiteSpace(manifestPath))
             throw new PhaketException(ErrorCodes.ValidationFailed, ("detail", "epic manifest file required to pin the version"));
-        return ["install", epicAppId, "-y", "--manifest", manifestPath, "--base-path", targetDirectory];
+        return baseUrl is null
+            ? ["install", epicAppId, "-y", "--manifest", manifestPath, "--base-path", targetDirectory]
+            : ["install", epicAppId, "-y", "--manifest", manifestPath, "--base-path", targetDirectory, "--base-url", baseUrl];
     }
 }

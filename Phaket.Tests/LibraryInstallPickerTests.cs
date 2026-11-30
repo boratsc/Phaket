@@ -141,7 +141,7 @@ public class LibraryInstallPickerTests
         await vm.PrepareGameInstallCommand.ExecuteAsync(item);
         Assert.NotNull(vm.InstallPlan);
         Assert.Equal(EpicGame.AppName, vm.InstallPlanAppName);
-        Assert.Equal(Path.Combine(chosen, EpicGame.AppName), vm.InstallPlanTargetPath);
+        Assert.Equal(Path.Combine(chosen, "AmongUs"), vm.InstallPlanTargetPath);
         Assert.Contains(nameof(vm.InstallPlanAppName), changed);
         Assert.Contains(nameof(vm.InstallPlanTargetPath), changed);
         var window = new Window { Width = 1280, Height = 800, Content = new LibraryView { DataContext = vm } };
