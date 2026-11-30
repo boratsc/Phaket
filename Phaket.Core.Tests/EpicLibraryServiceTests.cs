@@ -60,6 +60,26 @@ public sealed class EpicLibraryServiceTests
     }
 
     [Fact]
+    public async Task CatalogGivesTitlesAndBoxArtAndDropsWhatIsNotAGame()
+    {
+        var service = Service(new Handler(request =>
+        {
+            var uri = request.RequestUri!;
+            if (uri.Host.StartsWith("library-", StringComparison.Ordinal))
+                return Ok("{\"records\":[{\"appName\":\"Stellula\",\"namespace\":\"ns1\",\"catalogItemId\":\"c1\"},{\"appName\":\"aa31f9e9\",\"namespace\":\"fn\",\"catalogItemId\":\"c2\"}],\"responseMetadata\":{}}");
+            if (uri.Host.StartsWith("catalog-", StringComparison.Ordinal))
+                return uri.AbsolutePath.Contains("/ns1/")
+                    ? Ok("{\"c1\":{\"title\":\"Farming Simulator 19\",\"categories\":[{\"path\":\"games\"}],\"keyImages\":[{\"type\":\"DieselGameBox\",\"url\":\"https://cdn1.epicgames.com/wide.jpg\"},{\"type\":\"DieselGameBoxTall\",\"url\":\"https://cdn1.epicgames.com/tall.jpg\"}]}}")
+                    : Ok("{\"c2\":{\"title\":\"Fortnite add-on\",\"categories\":[{\"path\":\"hidden\"}]}}");
+            return Ok("[]");
+        }));
+        var game = Assert.Single(await service.GetOwnedGamesAsync(TestContext.Current.CancellationToken));
+        Assert.Equal("Farming Simulator 19", game.Title);
+        Assert.Equal("https://cdn1.epicgames.com/tall.jpg", game.CoverUrl);
+        Assert.Equal("https://cdn1.epicgames.com/wide.jpg", game.HeroUrl);
+    }
+
+    [Fact]
     public async Task MapsUnauthorizedAndNetworkErrors()
     {
         var unauthorized = await Assert.ThrowsAsync<PhaketException>(() => Service(new Handler(_ => Task.FromResult(new HttpResponseMessage(HttpStatusCode.Unauthorized)))).GetOwnedGamesAsync(TestContext.Current.CancellationToken));

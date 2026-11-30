@@ -262,10 +262,28 @@ public partial class LibraryViewModel : ViewModelBase
             }
             item.EpicOwned = true;
             epicGames[item] = game;
+            LoadArt(item, game.CoverUrl, game.HeroUrl);
             var record = records.FirstOrDefault(r => !string.IsNullOrEmpty(game.AppName) && string.Equals(r.AppName, game.AppName, StringComparison.OrdinalIgnoreCase) && IsValidRecord(r));
             if (record is not null) item.EpicInstallPath = record.TargetPath;
         }
         OnSearchTextChanged(SearchText);
+    }
+
+    // Seam for tests; the default downloads once into the disk cache.
+    internal static Func<string, CancellationToken, Task<string?>> FetchArt { get; set; } = CoverCache.GetAsync;
+
+    // Owned games outside the catalog have no bundled art; it arrives when downloaded.
+    private static async void LoadArt(GameCatalogItem item, string coverUrl, string heroUrl)
+    {
+        if (item.HasCover || coverUrl.Length == 0) return;
+        try
+        {
+            var cover = await FetchArt(coverUrl, CancellationToken.None);
+            if (cover is null) return;
+            var hero = heroUrl.Length > 0 ? await FetchArt(heroUrl, CancellationToken.None) : null;
+            Dispatcher.UIThread.Post(() => { item.Cover = cover; item.Hero = hero ?? cover; });
+        }
+        catch { /* no art: the placeholder stays */ }
     }
 
     private async Task RefreshSteamAsync()
@@ -329,6 +347,9 @@ public partial class LibraryViewModel : ViewModelBase
             }
             item.SteamOwned = true;
             steamGames[item] = game;
+            // Steam's public CDN has 2:3 library art for most games, no key needed.
+            var art = $"https://shared.steamstatic.com/store_item_assets/steam/apps/{Uri.EscapeDataString(game.AppId)}/";
+            LoadArt(item, art + "library_600x900_2x.jpg", art + "library_hero.jpg");
         }
         OnSearchTextChanged(SearchText);
     }

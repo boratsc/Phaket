@@ -30,7 +30,7 @@
     <!-- PAK-150 hero: the game in front, one amber "Play", the active package in one tile. -->
     <Border Classes="detailPane" CornerRadius="20" Height="300" ClipToBounds="True" Background="{DynamicResource SurfaceBrush}" BorderThickness="0">
       <Grid>
-        <Image Source="{Binding SelectedGame.Hero, Converter={x:Static services:AssetImageConverter.Instance}}" Stretch="UniformToFill"
+        <Image Source="{Binding SelectedGame.Hero, Converter={x:Static services:AssetImageConverter.Instance}, ConverterParameter=1600}" Stretch="UniformToFill"
                IsVisible="{Binding SelectedGame.HasCover, FallbackValue=False}" />
         <Rectangle IsHitTestVisible="False">
           <Rectangle.Fill>
@@ -294,6 +294,8 @@
           <DataTemplate x:DataType="vm:GameCatalogItem">
             <StackPanel Width="176" Spacing="8" AutomationProperties.Name="{Binding Title}">
               <Border Classes="coverFrame" Height="264">
+                <!-- The art is clipped inside the 2 px ring (14 - 2), or its corners cover the rounded frame. -->
+                <Border CornerRadius="12" ClipToBounds="True">
                 <Grid>
                   <Image Source="{Binding Cover, Converter={x:Static services:AssetImageConverter.Instance}}" Stretch="UniformToFill" IsVisible="{Binding HasCover}" />
                   <mi:MaterialIcon Kind="GamepadVariant" Width="40" Height="40" Foreground="{DynamicResource MutedBrush}"
@@ -311,6 +313,7 @@
                     </StackPanel>
                   </Button>
                 </Grid>
+                </Border>
               </Border>
               <StackPanel Spacing="2" Margin="2,0">
                 <TextBlock Text="{Binding Title}" FontSize="15" FontWeight="Bold" TextTrimming="CharacterEllipsis" />

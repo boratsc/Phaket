@@ -15,14 +15,15 @@ public partial class GameCatalogItem : ViewModelBase
     public GameCatalogItem(GameDefinition definition, string cover, string hero)
     {
         Definition = definition;
-        Cover = cover;
-        Hero = hero;
+        this.cover = cover;
+        this.hero = hero;
         Installations.CollectionChanged += (_, _) => UpdateAvailability();
     }
 
     public GameDefinition Definition { get; }
-    public string Cover { get; }
-    public string Hero { get; }
+    // Owned games outside Phaket's catalog get downloaded box art later (CoverCache).
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(HasCover))] private string cover;
+    [ObservableProperty] private string hero;
     public bool HasCover => !string.IsNullOrEmpty(Cover);
     public string Title => Definition.Title?.GetValueOrDefault(LocalizationService.Instance.CurrentLanguage)
         ?? Definition.Title?.GetValueOrDefault("en") ?? Definition.Slug;

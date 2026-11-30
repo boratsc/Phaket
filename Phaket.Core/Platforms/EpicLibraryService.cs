@@ -5,12 +5,14 @@ using Phaket.Core.Omrl;
 
 namespace Phaket.Core.Platforms;
 
-public sealed record OwnedEpicGame(string AppName, string Namespace, string CatalogItemId, string Title, bool Installable, string Source);
+public sealed record OwnedEpicGame(string AppName, string Namespace, string CatalogItemId, string Title, bool Installable, string Source,
+    string CoverUrl = "", string HeroUrl = "");
 
 public sealed class EpicLibraryService
 {
     private const string Library = "https://library-service.live.use1a.on.epicgames.com/library/api/public/items?includeMetadata=true";
     private const string Assets = "https://launcher-public-service-prod06.ol.epicgames.com/launcher/api/public/assets/Windows?label=Live";
+    private const string CatalogItems = "https://catalog-public-service-prod06.ol.epicgames.com/catalog/api/shared/namespace/{0}/bulk/items?id={1}&includeDLCDetails=true&includeMainGameDetails=true&country=US&locale=en-US";
     private const string Entitlements = "https://entitlement-public-service-prod08.ol.epicgames.com/entitlement/api/account/{0}/entitlements?start=0&count=1000";
     private readonly Func<Task<string>> tokenProvider;
     private readonly HttpClient http;
@@ -51,6 +53,7 @@ public sealed class EpicLibraryService
 
         await MergeAsync(Assets, "assets", byId, true, token, ct);
         await MergeAsync(string.Format(Entitlements, Uri.EscapeDataString(accountId)), "entitlements", byId, false, token, ct);
+        await DescribeAsync(byId, token, ct);
         return byId.Values.ToArray();
     }
 
@@ -77,6 +80,59 @@ public sealed class EpicLibraryService
         catch (PhaketException) { /* optional source unavailable; retain other sources */ }
         catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
         catch { /* optional source unavailable; retain other sources */ }
+    }
+
+    // The library and assets lists carry no title: without the catalog the launcher's
+    // code name (Stellula, Thrush) or a hex id was shown. The catalog also says what is
+    // not a game (hidden add-ons, engines) and has the box art, as legendary/Heroic use it.
+    // shortcut: one catalog call per namespace on every refresh, no disk cache; cache it if refreshes get slow.
+    private async Task DescribeAsync(Dictionary<string, OwnedEpicGame> games, string token, CancellationToken ct)
+    {
+        var groups = games.Values.Where(g => g.Namespace.Length > 0 && g.CatalogItemId.Length > 0).GroupBy(g => g.Namespace).ToArray();
+        var found = new System.Collections.Concurrent.ConcurrentDictionary<string, JsonElement>(StringComparer.OrdinalIgnoreCase);
+        await Parallel.ForEachAsync(groups, new ParallelOptions { MaxDegreeOfParallelism = 6, CancellationToken = ct }, async (group, token2) =>
+        {
+            try
+            {
+                var url = string.Format(CatalogItems, Uri.EscapeDataString(group.Key), string.Join(",", group.Select(g => Uri.EscapeDataString(g.CatalogItemId))));
+                using var request = new HttpRequestMessage(HttpMethod.Get, url);
+                request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+                using var response = await http.SendAsync(request, token2);
+                if (!response.IsSuccessStatusCode) return;
+                using var doc = JsonDocument.Parse(await response.Content.ReadAsStringAsync(token2));
+                if (doc.RootElement.ValueKind != JsonValueKind.Object) return;
+                foreach (var item in doc.RootElement.EnumerateObject()) found[item.Name] = item.Value.Clone();
+            }
+            catch (OperationCanceledException) when (token2.IsCancellationRequested) { throw; }
+            catch { /* the catalog is optional: the game keeps its library name */ }
+        });
+        foreach (var (key, game) in games.ToArray())
+        {
+            if (!found.TryGetValue(game.CatalogItemId, out var item)) continue;
+            bool known = definitions.Any(d => d.StoreIds?.TryGetValue("epic", out var id) == true && (id == game.AppName || id == game.CatalogItemId || id == game.Namespace))
+                || game.CatalogItemId.Equals("729a86a5146640a2ace9e8c595414c56", StringComparison.OrdinalIgnoreCase);
+            var categories = item.TryGetProperty("categories", out var c) && c.ValueKind == JsonValueKind.Array
+                ? c.EnumerateArray().Select(x => x.TryGetProperty("path", out var p) ? p.GetString() : null).ToArray() : [];
+            if (!known && categories.Length > 0 && !categories.Contains("games")) { games.Remove(key); continue; }
+            string title = item.TryGetProperty("title", out var t) ? t.GetString() ?? "" : "";
+            games[key] = game with
+            {
+                Title = title.Length > 0 && !known ? title : game.Title,
+                CoverUrl = Image(item, "DieselGameBoxTall", "OfferImageTall"),
+                HeroUrl = Image(item, "DieselGameBox", "OfferImageWide"),
+            };
+        }
+    }
+
+    private static string Image(JsonElement item, params string[] types)
+    {
+        if (!item.TryGetProperty("keyImages", out var images) || images.ValueKind != JsonValueKind.Array) return "";
+        foreach (var type in types)
+            foreach (var image in images.EnumerateArray())
+                if (image.TryGetProperty("type", out var t) && t.GetString() == type && image.TryGetProperty("url", out var u) &&
+                    Uri.TryCreate(u.GetString(), UriKind.Absolute, out var uri) && uri.Scheme == Uri.UriSchemeHttps)
+                    return uri.AbsoluteUri;
+        return "";
     }
 
     private static void Ensure(HttpResponseMessage response)
