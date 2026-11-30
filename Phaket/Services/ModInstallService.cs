@@ -503,7 +503,8 @@ public sealed class ModInstallService
                     plan.RecipeRef.Id, "mod-profile", preparation.StateRoot,
                     baseGameSource ?? new ToolBaseGameSource(steamCredentials: steamCredentials,
                         steamPrompt: steamPrompt, epicTokens: epicTokens,
-                        mobileConfirmation: steamMobileConfirmation),
+                        mobileConfirmation: steamMobileConfirmation,
+                        steamAppId: definition.StoreIds?.GetValueOrDefault("steam")),
                     VanillaCacheRoot: vanillaCacheRoot,
                     InstallationId: plan.InstallationRef);
                 activeAttempt = (ctx, new ExecutionJournal(ExecutionJournal.CurrentSchemaVersion, "", "", JournalState.Approved, []));

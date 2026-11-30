@@ -213,11 +213,15 @@ public static class BaseGameToolArguments
     public const string EpicManifestMirror = "https://github.com/whichtwix/Data/raw/master/epic/manifests/";
 
     public static IReadOnlyList<string> DepotDownloader(string targetDirectory, string? manifestId, string? username = null,
-        string? depotId = null)
+        string? depotId = null, string? appId = null)
     {
         // Steam holds a manifest per depot: the depot must be the one the manifest was read from.
         var depot = string.IsNullOrWhiteSpace(depotId) ? SteamDepotId : depotId;
-        var args = new List<string> { "-app", SteamAppId, "-depot", depot, "-dir", targetDirectory };
+        // The app the depot belongs to: Among Us when no game says otherwise (Valheim is 892970).
+        var app = string.IsNullOrWhiteSpace(appId) ? SteamAppId : appId;
+        if (!app.All(char.IsAsciiDigit) || !depot.All(char.IsAsciiDigit))
+            throw new PhaketException(ErrorCodes.ValidationFailed, ("detail", "steam app and depot ids are numbers"));
+        var args = new List<string> { "-app", app, "-depot", depot, "-dir", targetDirectory };
         // The account name is an argument (the tool never prompts for it); the password
         // still goes to standard input only.
         if (!string.IsNullOrWhiteSpace(username)) { args.Add("-username"); args.Add(username); }

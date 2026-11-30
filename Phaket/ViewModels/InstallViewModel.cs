@@ -304,7 +304,8 @@ public partial class InstallViewModel : ViewModelBase
                     definition, recipe.Id, "install-profile", state,
                     new ToolBaseGameSource(steamCredentials: new SteamCredentialStore(),
                         steamPrompt: (p, ct) => SteamPromptViewModel.Shared.RequestAsync(p, ct, promptContext),
-                        mobileConfirmation: SteamPromptViewModel.MobileConfirmationSink()),
+                        mobileConfirmation: SteamPromptViewModel.MobileConfirmationSink(),
+                        steamAppId: definition.StoreIds?.GetValueOrDefault("steam")),
                     InstallationId: installationId));
                 var reporter = new Progress<InstallProgress>(p => Dispatcher.UIThread.Post(() =>
                 {

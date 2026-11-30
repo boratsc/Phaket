@@ -478,7 +478,8 @@ public sealed class ModpackInstallService : IModpackInstallService
         var ui = SynchronizationContext.Current;
         var prompt = steamPrompt ?? ((p, ct) => SteamPromptViewModel.Shared.RequestAsync(p, ct, ui));
         var source = BaseGameSourceOverride ?? new ToolBaseGameSource(steamCredentials: steamCredentials,
-            steamPrompt: prompt, mobileConfirmation: SteamPromptViewModel.MobileConfirmationSink());
+            steamPrompt: prompt, mobileConfirmation: SteamPromptViewModel.MobileConfirmationSink(),
+            steamAppId: game.Definition.StoreIds?.GetValueOrDefault("steam"));
         var failure = await Task.Run(async () =>
         {
             var cacheDir = VanillaCache.DirectoryFor(CacheRoot, pack.GameId, store, version);

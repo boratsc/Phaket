@@ -182,6 +182,10 @@ public class TownOfUsMiraTests
     {
         Assert.Equal(["-app", "945360", "-depot", "945361", "-dir", "/t", "-manifest", "12345"],
             BaseGameToolArguments.DepotDownloader("/t", "12345"));
+        // Live run 2026-11-30: a Valheim depot fetched under the Among Us app failed; the game's app is passed.
+        Assert.Equal(["-app", "892970", "-depot", "892971", "-dir", "/t", "-manifest", "853228340114251592"],
+            BaseGameToolArguments.DepotDownloader("/t", "853228340114251592", depotId: "892971", appId: "892970"));
+        Assert.Throws<PhaketException>(() => BaseGameToolArguments.DepotDownloader("/t", "1", appId: "892970 -x"));
         Assert.Equal(["install", "963137e4c29d4c79a81323b8fab03a40", "-y", "--manifest",
             "963137e4c29d4c79a81323b8fab03a40_2026.8.18.manifest", "--base-path", "/t"],
             BaseGameToolArguments.Legendary("963137e4c29d4c79a81323b8fab03a40",

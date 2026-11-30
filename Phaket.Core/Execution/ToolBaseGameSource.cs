@@ -25,6 +25,7 @@ public sealed class ToolBaseGameSource : IBaseGameSource
     private readonly string? dotnetHostPath;
     private readonly IDepotProcessRunner runner;
     private readonly SteamCredentialStore? steamCredentials;
+    private readonly string? steamAppId;
     private readonly Func<DepotPrompt, CancellationToken, Task<string>>? steamPrompt;
     private readonly Func<CancellationToken, Task<LegendaryTokens>>? epicTokens;
     private readonly string? legendaryConfigRoot;
@@ -37,8 +38,9 @@ public sealed class ToolBaseGameSource : IBaseGameSource
         Func<DepotPrompt, CancellationToken, Task<string>>? steamPrompt = null,
         Func<CancellationToken, Task<LegendaryTokens>>? epicTokens = null,
         IDepotProcessRunner? runner = null, string? legendaryConfigRoot = null, string? settingsPath = null,
-        IProgress<string?>? mobileConfirmation = null)
+        IProgress<string?>? mobileConfirmation = null, string? steamAppId = null)
     {
+        this.steamAppId = steamAppId;
         this.mobileConfirmation = mobileConfirmation;
         this.toolProvider = toolProvider ?? new ToolProvider();
         this.dotnetHostPath = dotnetHostPath;
@@ -120,7 +122,7 @@ public sealed class ToolBaseGameSource : IBaseGameSource
         SteamInstallCredentials account, CancellationToken ct, string? depotId)
     {
         var fileName = executable;
-        var args = new List<string>(BaseGameToolArguments.DepotDownloader(targetDirectory, manifestId, account.Username, depotId));
+        var args = new List<string>(BaseGameToolArguments.DepotDownloader(targetDirectory, manifestId, account.Username, depotId, steamAppId));
         // The managed DepotDownloader is a framework-dependent .dll; it needs the dotnet host.
         if (executable.EndsWith(".dll", StringComparison.OrdinalIgnoreCase))
         {
