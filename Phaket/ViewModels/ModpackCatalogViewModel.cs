@@ -233,8 +233,23 @@ public partial class ModpackCatalogViewModel : ViewModelBase, IDisposable
     private async Task PlayFromDoneAsync()
     {
         IsDoneOpen = false;
+        // The run just built a package tree: that tree is what "Graj" starts, not vanilla via Steam.
+        if (donePackageId is { } id && Game is { } game && PlayPackage is { } play)
+        {
+            play(game.Definition.Slug, id);
+            return;
+        }
         if (CanPlay) await StartInstallCommand.ExecuteAsync(null);
     }
+
+    // Set by the shell: opens the game page with this package chosen and starts it.
+    public Action<string, string>? PlayPackage { get; set; }
+    private string? donePackageId;
+
+    // The package tree an installed pack of this game was built into (PAK-146 D records its name).
+    private string? InstalledPackageId(ModpackDefinition pack) =>
+        Game is null ? null : new InstallRegistry(Path.Combine(appDataRoot, "installs.json")).ForGame(pack.GameId)
+            .LastOrDefault(entry => !string.IsNullOrWhiteSpace(entry.PackageId) && entry.PackageName == pack.Name)?.PackageId;
     [ObservableProperty] private string? installErrorKey;
     // The failure's own reason when the shared key would promise something the run did not do
     // (a refusal that came after reading, not before). Null means the key describes it exactly.
@@ -787,6 +802,11 @@ public partial class ModpackCatalogViewModel : ViewModelBase, IDisposable
             IsFailureOpen = true;
             return;
         }
+        if (HasInstalledProfile(pack) && InstalledPackageId(pack) is { } packageId && PlayPackage is { } playPackage)
+        {
+            if (CanPlay) playPackage(preparedFor.Definition.Slug, packageId);
+            return;
+        }
         if (HasInstalledProfile(pack))
         {
             // The profile is that pack's, in the game it was read for: a page that no longer shows
@@ -1196,11 +1216,9 @@ public partial class ModpackCatalogViewModel : ViewModelBase, IDisposable
         OnPropertyChanged(nameof(FailureCode));
     }
 
-    // The two features off in this build: downloading a game version, and materializing a package.
-    // Both are final for the user (no other cause to repair), and they are never the same words.
-    private static bool IsDisabledFeature(string error) =>
-        error == PackageMaterializer.DisabledCode || error == "Catalog.InstallBaseFetchUnavailable"
-        || error == "Catalog.InstallPackageUnavailable";
+    // A feature this build does not run is final for the user (asking again repairs nothing). The
+    // fetch and the package tree run in 0.1, so a stale plan or a failed tree can be retried.
+    private static bool IsDisabledFeature(string error) => error == PackageMaterializer.DisabledCode;
 
     // The failure a run that the user stopped leaves behind: the same words as pressing "Cancel" on
     // the plan gate, and never a "retry" panel (asking again would start what was just stopped).
@@ -1285,6 +1303,7 @@ public partial class ModpackCatalogViewModel : ViewModelBase, IDisposable
                     return;
                 }
                 IsProgressOpen = false;
+                donePackageId = plan.PackageId;
                 SaveInstalledPack(pack, touchedPack: true);
             });
         }

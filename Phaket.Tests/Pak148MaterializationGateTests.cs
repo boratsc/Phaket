@@ -380,12 +380,12 @@ public sealed class Pak148MaterializationGateTests : IDisposable
             LocalizationService.Instance.CurrentLanguage = "pl-PL";
             var pl = LocalizationService.Instance["Install.PlanUnavailable"];
             Assert.Contains("paczk", pl, StringComparison.Ordinal);
-            Assert.Contains("pobranie bazy", pl, StringComparison.Ordinal);
+            Assert.Contains("katalogu pakietów", pl, StringComparison.Ordinal);
 
             LocalizationService.Instance.CurrentLanguage = "en";
             var en = LocalizationService.Instance["Install.PlanUnavailable"];
             Assert.Contains("package", en, StringComparison.Ordinal);
-            Assert.Contains("base", en, StringComparison.Ordinal);
+            Assert.Contains("package catalog", en, StringComparison.Ordinal);
             Assert.NotEqual(pl, en);
         }
         finally { LocalizationService.Instance.CurrentLanguage = before; }
@@ -1010,7 +1010,8 @@ public sealed class Pak148MaterializationGateTests : IDisposable
             Assert.NotEqual(install.StartLabel, Plaintext("Install.Start"));
             Assert.Equal(Plaintext("Install.PlanUnavailableTitle"), install.PlanUnavailableTitle);
             Assert.NotEqual(install.PlanUnavailableTitle, install.PlanUnavailableText);
-            Assert.Contains(language == "pl-PL" ? "Przygotowanie paczek jest tymczasowo wyłączone" : "Preparing packages is temporarily disabled",
+            // The wizard installs into a test folder only; a full package is built in the package catalog.
+            Assert.Contains(language == "pl-PL" ? "katalogu pakietów" : "package catalog",
                 install.PlanUnavailableText, StringComparison.Ordinal);
 
             // A recipe without a provision gets its ordinary button back.

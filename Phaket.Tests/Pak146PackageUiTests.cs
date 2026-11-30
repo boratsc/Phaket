@@ -692,4 +692,28 @@ public sealed class Pak146PackageUiTests : IDisposable
             catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
         }
     }
+
+    // Live run 2026-11-30: the chosen package fell back to vanilla after every restart, and a
+    // sandbox test folder (mod files only) was offered as a playable package.
+    [AvaloniaFact]
+    public void The_chosen_package_survives_a_restart_and_a_sandbox_is_never_a_package()
+    {
+        var item = Item();
+        AddPackage("kept", "Kept pack", Cache("kept-cache"));
+        var sandbox = Path.Combine(root, "phaket-install-x");
+        Directory.CreateDirectory(Path.Combine(sandbox, "game"));
+        new InstallRegistry(Path.Combine(appData, "installs.json")).Add(new InstalledRecipe(
+            "sandboxed", "1", "among-us", "steam", Path.Combine(sandbox, "game"), Path.Combine(sandbox, "profile"),
+            Path.Combine(sandbox, "staging"), Path.Combine(root, "state", "sandboxed"), sandbox, DateTimeOffset.UnixEpoch, "Owner-Loader", "1"));
+        var file = Path.Combine(appData, "package-choice.json");
+
+        var first = Vm(item, new PackageSessionState(file));
+        first.LoadPackages();
+        Assert.DoesNotContain(first.PackageChoices, choice => choice.Key.StartsWith("sandbox:", StringComparison.Ordinal));
+        first.SelectPackageCommand.Execute(Package(first, "kept"));
+
+        var afterRestart = Vm(item, new PackageSessionState(file));
+        afterRestart.LoadPackages();
+        Assert.Equal("package:kept", afterRestart.SelectedPackage?.Key);
+    }
 }

@@ -51,7 +51,7 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable
     public DownloadsViewModel Downloads { get; }
 
     private readonly string appDataRoot;
-    private readonly PackageSessionState packageSession = new();
+    private readonly PackageSessionState packageSession;
     private readonly IModpackApiClient modpackApi;
     private readonly ICommunitiesApiClient communitiesApi;
     private readonly PropertyChangedEventHandler localizationChanged;
@@ -70,6 +70,7 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable
     {
         Onboarding = onboarding ?? new OnboardingViewModel();
         this.appDataRoot = appDataRoot ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "phaket");
+        packageSession = new PackageSessionState(Path.Combine(this.appDataRoot, "package-choice.json"));
         var endpoint = CatalogSettings.Load(CatalogSettings.SettingsFile(this.appDataRoot));
         this.modpackApi = modpackApi ?? new ModpackApiClient(endpoint, this.appDataRoot);
         this.communitiesApi = communitiesApi ?? new CommunitiesApiClient(endpoint, signer);
@@ -289,6 +290,15 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable
     {
         if (ModpackCatalog is not null) return ModpackCatalog;
         ModpackCatalog = new ModpackCatalogViewModel(currentGame, appDataRoot, modpackApi, openProfiles: OpenProfiles);
+        // "Graj" for an installed package opens the game page with that package chosen and starts it
+        // there: only the game page starts a package tree (loader script, isolated saves).
+        ModpackCatalog.PlayPackage = (gameSlug, packageId) =>
+        {
+            if (currentGame is not { } game || game.Definition.Slug != gameSlug) return;
+            packageSession.Set(gameSlug, "package:" + packageId);
+            OpenGame(game);
+            if (Game?.SelectedPackage?.Key == "package:" + packageId) Game.PlayCommand.Execute(null);
+        };
         OnPropertyChanged(nameof(ModpackCatalog));
         return ModpackCatalog;
     }

@@ -14,8 +14,36 @@ namespace Phaket.ViewModels;
 public sealed class PackageSessionState
 {
     private readonly Dictionary<string, string> choices = new(StringComparer.Ordinal);
+    private readonly string? path;
+
+    // Without a file the choice lasts for this session; with one it survives a restart.
+    public PackageSessionState(string? path = null)
+    {
+        this.path = path;
+        if (path is null || !File.Exists(path)) return;
+        try
+        {
+            foreach (var (game, key) in System.Text.Json.JsonSerializer.Deserialize<Dictionary<string, string>>(File.ReadAllText(path)) ?? [])
+                choices[game] = key;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Text.Json.JsonException) { }
+    }
+
     public string? Get(string gameSlug) => choices.GetValueOrDefault(gameSlug);
-    public void Set(string gameSlug, string packageKey) => choices[gameSlug] = packageKey;
+
+    public void Set(string gameSlug, string packageKey)
+    {
+        choices[gameSlug] = packageKey;
+        if (path is null) return;
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            var temp = path + ".tmp";
+            File.WriteAllText(temp, System.Text.Json.JsonSerializer.Serialize(choices));
+            File.Move(temp, path, overwrite: true);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+    }
 }
 
 // One entry in "Grasz". Vanilla is always first; packages are grouped by their explicit id,
@@ -140,8 +168,10 @@ public partial class GameViewModel
             var vanillaRoot = Game.SelectedInstallation?.RootPath ?? "";
             var registry = new InstallRegistry(Path.Combine(appDataRoot, "installs.json"));
             var entries = registry.ForGame(Game.Definition.Slug)
+                // A sandbox is a test folder holding only the mod files, never a playable copy of
+                // the game (live 2026-11-30: it showed up as a package named after its loader).
+                .Where(entry => entry.SandboxRoot is null)
                 .Where(entry => !string.IsNullOrWhiteSpace(entry.PackageId)
-                    || entry.SandboxRoot is not null
                     || !SamePath(entry.GameRoot, vanillaRoot)
                     || !SamePath(entry.ProfileRoot, entry.GameRoot))
                 // A deleted legacy in-place install is not a manageable package. An explicit

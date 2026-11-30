@@ -834,8 +834,8 @@ public sealed class Pak146BaseFetchConsentTests : IDisposable
                 // The fetch runs in 0.1: the notice names the consent and promises the game stays untouched.
                 Assert.Contains(locale == "en" ? "stays untouched" : "pozostaje nietknięta",
                     LocalizationService.Instance["Catalog.InstallBaseFetchRequired"]);
-                // The refusal tells the user that asking again does not help.
-                Assert.Contains(locale == "en" ? "will not fix this" : "Ponowienie niczego nie naprawi",
+                // A plan that no longer matches the verified cache is retried, not final (fetch runs in 0.1).
+                Assert.Contains(locale == "en" ? "Try again" : "Spróbuj ponownie",
                     LocalizationService.Instance["Catalog.InstallBaseFetchUnavailable"]);
                 Assert.Contains("2026.8.18", plan.Steps.Single(step => step.StartsWith("Catalog.PlanBaseFetch", StringComparison.Ordinal)));
             }
