@@ -180,7 +180,7 @@ public sealed class ModpackInstallService : IModpackInstallService
         if (installed is null) return Block("Catalog.InstallBaseUnverified");
         // PAK-154: a pack pinned to its author's build installs only onto that build. Another
         // build is said plainly instead of silently building the pack on the user's own one.
-        if (pack.Game is { } pinned && GamePinOf(pack.GameId, selected) is { } own && !pinned.SameBuild(own))
+        if (pack.Game is { } pinned && GamePinOf(pack.GameId, selected, appDataRoot) is { } own && !pinned.SameBuild(own))
             return Block("Catalog.InstallBuildMismatch");
         // A cached base continues into the full plan below (it re-verifies the entry against this
         // installation's build first); a missing one is a preview whose acceptance fetches it.
@@ -840,7 +840,8 @@ public sealed class ModpackInstallService : IModpackInstallService
     // depot manifests actually on disk. Nothing else names a version; no version is guessed.
     // PAK-154: the build an installation is, read from its own appmanifest only (store, build id,
     // every installed depot with its manifest). This is what a published pack pins.
-    public static ModpackGamePin? GamePinOf(string gameId, InstallationChoice? selected, string? appDataRoot = null)
+    // The service's own app data names the catalog (registry) and cache it reads; never a default one.
+    public static ModpackGamePin? GamePinOf(string gameId, InstallationChoice? selected, string appDataRoot)
     {
         if (selected is { Store: "epic" }) return EpicPinOf(gameId, selected, appDataRoot);
         if (selected is null || selected.Store != "steam") return null;
@@ -871,10 +872,10 @@ public sealed class ModpackInstallService : IModpackInstallService
         return GameBuildRegistry.ForLabel(builds.GetBuilds(gameId, "epic"), "epic", version)?.ManifestIds.FirstOrDefault(m => m.Length > 0);
     }
 
-    private static ModpackGamePin? EpicPinOf(string gameId, InstallationChoice selected, string? appDataRoot)
+    private static ModpackGamePin? EpicPinOf(string gameId, InstallationChoice selected, string appDataRoot)
     {
         var definition = GameDefinitions.LoadAll().FirstOrDefault(game => game.Slug == gameId);
-        var root = appDataRoot ?? DefaultAppDataRoot();
+        var root = appDataRoot;
         string? manifest;
         try { manifest = EpicManifestOf(gameId, definition?.ProbeVersion(selected.RootPath), Path.Combine(root, "catalog.db")); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or Microsoft.Data.Sqlite.SqliteException) { return null; }
