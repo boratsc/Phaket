@@ -22,7 +22,10 @@ public sealed record CatalogBuild(
 // PAK-51: the server signs catalog responses (200 only) with Ed25519 over SHA-256 of the raw
 // body. Both headers are optional: a server without a signing key answers unsigned.
 public sealed record CatalogResponse(int StatusCode, string? ETag, string? Body,
-    string? Signature = null, string? KeyId = null);
+    string? Signature = null, string? KeyId = null,
+    // PAK-153: the V2 signature binds the body to the request ("GET\n{path+query}\n{hex sha256}"); a
+    // real server's answer must be signed (SignatureRequired), only a development host may answer bare.
+    string? SignatureV2 = null, string? PathAndQuery = null, bool SignatureRequired = false);
 
 public interface ICatalogTransport
 {
@@ -43,9 +46,12 @@ public sealed class HttpCatalogTransport : ICatalogTransport
         // The signature covers the bytes on the wire, so the decoded string is only kept for
         // callers: ModCatalogClient re-hashes the UTF-8 encoding, which matches the server.
         var body = response.StatusCode == System.Net.HttpStatusCode.NotModified ? null : await response.Content.ReadAsStringAsync(cancellationToken);
+        var uri = response.RequestMessage?.RequestUri ?? (Uri.TryCreate(http.BaseAddress, path, out var built) ? built : null);
         return new CatalogResponse((int)response.StatusCode, etag, body,
             response.Headers.TryGetValues("X-Phaket-Signature", out var signature) ? signature.FirstOrDefault() : null,
-            response.Headers.TryGetValues("X-Phaket-Key-Id", out var keyId) ? keyId.FirstOrDefault() : null);
+            response.Headers.TryGetValues("X-Phaket-Key-Id", out var keyId) ? keyId.FirstOrDefault() : null,
+            response.Headers.TryGetValues("X-Phaket-Signature-V2", out var v2) ? v2.FirstOrDefault() : null,
+            uri?.PathAndQuery, uri is null || ModCatalogSigning.RequiresSignature(uri));
     }
 }
 
@@ -286,6 +292,7 @@ public sealed class CatalogClient
             }
             if (response.StatusCode != 200 || response.Body is null)
                 throw new HttpRequestException($"catalog sync failed: {response.StatusCode}");
+            ModCatalogSigning.Verify(response);
             using var doc = JsonDocument.Parse(response.Body);
             var root = doc.RootElement;
             store.ApplyChanges(root.GetProperty("changes"), since, null);
@@ -310,6 +317,7 @@ public sealed class CatalogClient
             var response = await transport.GetAsync(path, null, cancellationToken);
             if (response.StatusCode != 200 || response.Body is null)
                 throw new HttpRequestException($"catalog snapshot failed: {response.StatusCode}");
+            ModCatalogSigning.Verify(response);
             using var doc = JsonDocument.Parse(response.Body);
             var root = doc.RootElement;
             revision = root.GetProperty("revision").GetInt64();

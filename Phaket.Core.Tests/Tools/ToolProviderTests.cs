@@ -207,49 +207,31 @@ public sealed class ToolProviderTests
         Assert.Equal(bytes, await File.ReadAllBytesAsync(path, cancellationToken: TestContext.Current.CancellationToken));
     }
 
-    // PAK-137: Aurelia publishes its checksum only as the SHA256SUMS asset next to the binaries, so
-    // the provider fetches it instead of reading an API digest.
+    // PAK-153: Aurelia installs only a build whose hash ships with the client; the release's own
+    // SHA256SUMS is never a trust source (same origin as the binary).
     [Fact]
-    public async Task AureliaVerifiesAgainstTheChecksumsAsset()
+    public async Task AureliaInstallsOnlyAPinnedBuild()
     {
         string asset = AureliaAsset;
         byte[] bytes = "aurelia binary"u8.ToArray();
-        string sums = $"{Digest(bytes)}  {asset}\n{new string('0', 64)}  aurelia_linux_arm64\n";
-        HttpRequestMessage? sumsRequest = null;
-        using var fixture = new Fixture(
-            _ => $"[{AureliaRelease("v0.3.1", asset)}]",
-            request => request.RequestUri!.AbsolutePath.EndsWith("SHA256SUMS", StringComparison.Ordinal) ? Encoding.UTF8.GetBytes(sums) : bytes,
-            request => { if (request.RequestUri!.AbsolutePath.EndsWith("SHA256SUMS", StringComparison.Ordinal)) sumsRequest = request; });
+        ToolProvider.PinForTests("v0.3.1-pinned", Digest(bytes));
+        using var fixture = new Fixture(_ => $"[{AureliaRelease("v0.3.1-pinned", asset)}]", _ => bytes);
 
-        string path = await fixture.Provider.EnsureAsync("aurelia", "v0.3.1", ct: TestContext.Current.CancellationToken);
+        string path = await fixture.Provider.EnsureAsync("aurelia", "v0.3.1-pinned", ct: TestContext.Current.CancellationToken);
 
-        Assert.True(File.Exists(path));
         Assert.Equal(bytes, await File.ReadAllBytesAsync(path, cancellationToken: TestContext.Current.CancellationToken));
-        Assert.Equal("https://github.com/Drackrath/Aurelia/releases/download/v0.3.1/SHA256SUMS", sumsRequest?.RequestUri!.ToString());
-        Assert.EndsWith(Path.Combine("v0.3.1", asset), path);
+        Assert.EndsWith(Path.Combine("v0.3.1-pinned", asset), path);
     }
 
     [Fact]
-    public async Task AureliaWithoutItsChecksumIsRejected()
+    public async Task AnUnpinnedBuildIsRejectedEvenWithItsOwnChecksums()
     {
         string asset = AureliaAsset;
-        // The release has no SHA256SUMS asset: the download must never happen unverified.
-        using var fixture = new Fixture(Releases(ReleaseJson("v0.3.1", asset, [], null)));
-
-        var ex = await Assert.ThrowsAsync<PhaketException>(() => fixture.Provider.EnsureAsync("aurelia", ct: TestContext.Current.CancellationToken));
-
-        Assert.Equal("TOOL_VERIFICATION_FAILED", ex.Error.Code);
-    }
-
-    // A checksum line that is not a 64-hex digest is ignored, so the download stays unverified.
-    [Fact]
-    public async Task AureliaIgnoresAMalformedChecksumLine()
-    {
-        string asset = AureliaAsset;
-        string sums = $"not-a-digest  {asset}\n";
+        byte[] bytes = "aurelia binary"u8.ToArray();
+        string sums = $"{Digest(bytes)}  {asset}\n";
         using var fixture = new Fixture(
-            _ => $"[{AureliaRelease("v0.3.1", asset)}]",
-            request => request.RequestUri!.AbsolutePath.EndsWith("SHA256SUMS", StringComparison.Ordinal) ? Encoding.UTF8.GetBytes(sums) : "aurelia binary"u8.ToArray());
+            _ => $"[{AureliaRelease("v9.9.9-unreviewed", asset)}]",
+            request => request.RequestUri!.AbsolutePath.EndsWith("SHA256SUMS", StringComparison.Ordinal) ? Encoding.UTF8.GetBytes(sums) : bytes);
 
         var ex = await Assert.ThrowsAsync<PhaketException>(() => fixture.Provider.EnsureAsync("aurelia", ct: TestContext.Current.CancellationToken));
 
@@ -272,7 +254,15 @@ public sealed class ToolProviderTests
 
     private static string Digest(byte[] bytes) => Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();
     private static string Release(string version, string name, byte[] bytes, string? digest) => Releases(ReleaseJson(version, name, bytes, digest));
-    private static string ReleaseJson(string version, string name, byte[] bytes, string? digest) => JsonSerializer.Serialize(new[] { new { tag_name = version, assets = new[] { new { name, browser_download_url = "https://asset.test/tool", digest = digest == null ? null : "sha256:" + digest } } } });
+    // PAK-153: the provider installs only builds whose hash ships with the client; a fixture's
+    // published digest stands for that reviewed hash.
+    private static string ReleaseJson(string version, string name, byte[] bytes, string? digest)
+    {
+        if (digest is not null) ToolProvider.PinForTests(version, digest);
+        return ReleaseJsonUnpinned(version, name, digest);
+    }
+
+    private static string ReleaseJsonUnpinned(string version, string name, string? digest) => JsonSerializer.Serialize(new[] { new { tag_name = version, assets = new[] { new { name, browser_download_url = "https://asset.test/tool", digest = digest == null ? null : "sha256:" + digest } } } });
     private static string Releases(params string[] releases) => "[" + string.Join(',', releases.Select(x => x[1..^1])) + "]";
     private static byte[] MakeZip(string entryName, byte[] data, int externalAttributes = 0)
     {

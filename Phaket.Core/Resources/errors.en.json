@@ -21,6 +21,7 @@
   "MOD_ARTIFACT_UNAVAILABLE": "No downloadable variant of {artifact} matches this installation (architecture: {arch}, store: {store}). Choose another mod version or installation.",
   "MOD_ARTIFACT_HASH_UNDECLARED": "The mod artifact {artifact} has no declared SHA-256, so it cannot be verified. Installation halted — report it in the mod catalog.",
   "MOD_COMPATIBILITY_BLOCKED": "The mod {full} and the dll {dll} are marked as not working together in the compatibility table. Remove one of them from the plan.",
+  "CATALOG_SIGNATURE_MISSING": "The catalog response carries no server signature, so it was rejected and the previous catalog stays in use. Check the connection (for example a proxy that strips headers) and try again.",
   "CATALOG_SIGNATURE_INVALID": "The mod catalog response signature does not match its content. The response was rejected and the previous catalog stays in use — try again or report it.",
   "CATALOG_SIGNATURE_UNKNOWN_KEY": "The mod catalog is signed with a key {keyId} this app version does not trust. The response was rejected — update Phaket or report it.",
   "CATALOG_REVISION_STALE": "The mod catalog returned revision {revision}, not newer than the cached {cached}. A stale or replayed answer was rejected and the cached catalog stays in use.",

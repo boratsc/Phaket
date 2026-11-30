@@ -209,6 +209,59 @@ public sealed class Pak51CatalogSigningTests
         finally { s.Dispose(); Directory.Delete(dir, true); }
     }
 
+    private static string SignV2(string pathAndQuery, string body)
+    {
+        var signer = new Ed25519Signer();
+        signer.Init(true, TestKey.Private);
+        var message = System.Text.Encoding.UTF8.GetBytes($"GET\n{pathAndQuery}\n{Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(body)))}");
+        signer.BlockUpdate(message, 0, message.Length);
+        return Convert.ToBase64String(signer.GenerateSignature());
+    }
+
+    // PAK-153: V2 binds the body to the request it answers; the same body for another URL is refused.
+    [Fact]
+    public void A_v2_signature_is_bound_to_the_request_path_and_query()
+    {
+        ModCatalogSigning.AddTrustedKeyForTests(TestKey.Public);
+        const string body = "{\"mod\":1}";
+        var keyId = ModCatalogSigning.KeyIdOf(TestKey.Public);
+        var signature = SignV2("/mods/abc", body);
+        Assert.Equal(CatalogTrust.Verified, ModCatalogSigning.Verify(
+            new CatalogResponse(200, null, body, null, keyId, signature, "/mods/abc", SignatureRequired: true)));
+        var replayed = Assert.Throws<PhaketException>(() => ModCatalogSigning.Verify(
+            new CatalogResponse(200, null, body, null, keyId, signature, "/mods/other", SignatureRequired: true)));
+        Assert.Equal(ErrorCodes.CatalogSignatureInvalid, replayed.Error.Code);
+    }
+
+    // PAK-153: a real server's answer with its signature headers stripped is refused (fail closed);
+    // only a development host may answer without them.
+    [Fact]
+    public void An_unsigned_answer_is_refused_unless_it_comes_from_a_development_host()
+    {
+        var stripped = Assert.Throws<PhaketException>(() => ModCatalogSigning.Verify(
+            new CatalogResponse(200, null, "{}", PathAndQuery: "/mods/abc", SignatureRequired: true)));
+        Assert.Equal(ErrorCodes.CatalogSignatureMissing, stripped.Error.Code);
+        Assert.Equal(CatalogTrust.Unverified, ModCatalogSigning.Verify(new CatalogResponse(200, null, "{}", SignatureRequired: false)));
+        Assert.True(ModCatalogSigning.RequiresSignature(new Uri("https://stage.phaket.app/mods/index")));
+        Assert.False(ModCatalogSigning.RequiresSignature(new Uri("http://127.0.0.1:5000/mods/index")));
+        Assert.False(ModCatalogSigning.RequiresSignature(new Uri("https://catalog.test/mods/index")));
+    }
+
+    // PAK-153: the mod details an install downloads from are verified before they are cached.
+    [Fact]
+    public async Task Unsigned_mod_details_from_a_real_server_are_not_cached()
+    {
+        var (t, s, c, dir) = Setup();
+        try
+        {
+            t.Responses.Enqueue(new(200, null, "{\"mod\":" + Mod("a") + ",\"versions\":[]}", PathAndQuery: "/mods/a", SignatureRequired: true));
+            var refused = await Assert.ThrowsAsync<PhaketException>(() => c.GetModAsync("a", Ct));
+            Assert.Equal(ErrorCodes.CatalogSignatureMissing, refused.Error.Code);
+            Assert.Null(s.GetDetails("a"));
+        }
+        finally { s.Dispose(); Directory.Delete(dir, true); }
+    }
+
     [Fact]
     public async Task SignedDeltaIsVerified()
     {

@@ -167,6 +167,8 @@ public class SettingsToolsTests
         var loc = LocalizationService.Instance;
         loc.CurrentLanguage = "pl-PL";
         byte[] bytes = "tool"u8.ToArray();
+        // PAK-153: the fixture binary stands for the reviewed (pinned) build.
+        Phaket.Core.Tools.ToolProvider.PinForTests("0.21.1", Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(bytes)));
         var stub = new Stub { Releases = Releases(("0.21.1", bytes, true)), Body = bytes };
         using var h = Create(stub: stub);
         Assert.Equal(loc["Settings.Tools.NotInstalled"], h.Vm.Legendary.InstalledText);

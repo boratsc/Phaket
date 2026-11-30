@@ -18,6 +18,7 @@ public sealed class LegendaryInstallAdapterTests
         var root = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N")); Directory.CreateDirectory(root);
         byte[] binary = "verified legendary"u8.ToArray();
         string digest = Convert.ToHexString(SHA256.HashData(binary)).ToLowerInvariant();
+        ToolProvider.PinForTests("0.21.1", digest); // PAK-153: the fixture binary stands for the reviewed build
         using var http = new HttpClient(new DownloadHandler(binary, digest));
         try
         {

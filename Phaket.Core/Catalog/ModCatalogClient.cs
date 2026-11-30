@@ -155,9 +155,33 @@ public static class ModCatalogSigning
     public static string KeyIdOf(byte[] publicKey) =>
         Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(publicKey))[..16];
 
-    // Returns Verified only when signature and key id match a built-in key; neither header is
-    // Unverified; exactly one header or a present-but-bad signature throws (fail closed).
-    public static CatalogTrust Verify(CatalogResponse response) => Verify(response.Body, response.Signature, response.KeyId);
+    // PAK-153: every catalog answer of a real server must be signed; an answer without signature
+    // headers is accepted (as Unverified) only from a development host, never from the internet.
+    public static bool RequiresSignature(Uri uri) =>
+        !(uri.IsLoopback || uri.Host.EndsWith(".test", StringComparison.OrdinalIgnoreCase)
+            || uri.Host.EndsWith(".localhost", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(uri.Host, "localhost", StringComparison.OrdinalIgnoreCase));
+
+    // V2 (body bound to the request path and query) wins when present; V1 covers the body alone.
+    // No header at all: refused when the answer had to be signed, else Unverified. Exactly one of
+    // signature/key id, an unknown key or a bad signature throws (fail closed).
+    public static CatalogTrust Verify(CatalogResponse response)
+    {
+        if (!string.IsNullOrEmpty(response.SignatureV2) && response.PathAndQuery is { } pathAndQuery)
+            return VerifyV2(response.Body, pathAndQuery, response.SignatureV2, response.KeyId);
+        if (string.IsNullOrEmpty(response.Signature) && string.IsNullOrEmpty(response.KeyId) && response.SignatureRequired)
+            throw new PhaketException(ErrorCodes.CatalogSignatureMissing);
+        return Verify(response.Body, response.Signature, response.KeyId);
+    }
+
+    // An HTTP answer read outside the catalog transport (public packages): same rule, same keys.
+    public static CatalogTrust Verify(HttpResponseMessage response, string body, Uri? requestUri = null)
+    {
+        var uri = requestUri ?? response.RequestMessage?.RequestUri;
+        string? Header(string name) => response.Headers.TryGetValues(name, out var values) ? values.FirstOrDefault() : null;
+        return Verify(new CatalogResponse((int)response.StatusCode, null, body, Header("X-Phaket-Signature"), Header("X-Phaket-Key-Id"),
+            Header("X-Phaket-Signature-V2"), uri?.PathAndQuery, uri is null || RequiresSignature(uri)));
+    }
 
     public static CatalogTrust Verify(string? body, string? signature, string? keyId)
     {
@@ -167,6 +191,25 @@ public static class ModCatalogSigning
         if (!TrustedKeys.TryGetValue(keyId, out var publicKey))
             throw new PhaketException(ErrorCodes.CatalogSignatureUnknownKey, ("keyId", keyId));
         if (body is not null && VerifySignature(publicKey, body, signature)) return CatalogTrust.Verified;
+        throw new PhaketException(ErrorCodes.CatalogSignatureInvalid);
+    }
+
+    private static CatalogTrust VerifyV2(string? body, string pathAndQuery, string signature, string? keyId)
+    {
+        if (string.IsNullOrEmpty(keyId)) throw new PhaketException(ErrorCodes.CatalogSignatureInvalid);
+        if (!TrustedKeys.TryGetValue(keyId, out var publicKey))
+            throw new PhaketException(ErrorCodes.CatalogSignatureUnknownKey, ("keyId", keyId));
+        if (body is null) throw new PhaketException(ErrorCodes.CatalogSignatureInvalid);
+        var message = $"GET\n{pathAndQuery}\n{Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(body)))}";
+        try
+        {
+            var signer = new Ed25519Signer();
+            signer.Init(false, new Ed25519PublicKeyParameters(publicKey));
+            var bytes = System.Text.Encoding.UTF8.GetBytes(message);
+            signer.BlockUpdate(bytes, 0, bytes.Length);
+            if (signer.VerifySignature(Convert.FromBase64String(signature))) return CatalogTrust.Verified;
+        }
+        catch (Exception ex) when (ex is FormatException or ArgumentException or Org.BouncyCastle.Crypto.CryptoException) { }
         throw new PhaketException(ErrorCodes.CatalogSignatureInvalid);
     }
 
@@ -208,6 +251,9 @@ public sealed class ModCatalogClient(ICatalogTransport transport, ModCatalogStor
         }
         if(response.StatusCode==200 && response.Body is not null)
         {
+            // PAK-153: the versions, download URLs and hashes an install takes come from here, so
+            // this answer is verified like the index before anything of it is cached or used.
+            ModCatalogSigning.Verify(response);
             using var doc=JsonDocument.Parse(response.Body); var root=doc.RootElement;
             var mod=root.GetProperty("mod").Deserialize<ThunderstoreMod>(JsonOptions)!;
             var versions=root.GetProperty("versions").Deserialize<IReadOnlyList<ThunderstoreVersion>>(JsonOptions)!;

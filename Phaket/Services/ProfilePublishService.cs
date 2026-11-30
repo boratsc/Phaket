@@ -18,7 +18,8 @@ public sealed class HttpProfileSnapshotClient : IProfileSnapshotClient
             throw new UriFormatException("A valid HTTP or HTTPS API endpoint is required.");
         using var client = DeviceIdentityServices.Current?.CreateHttpClient(endpoint) ?? new HttpClient { Timeout = TimeSpan.FromSeconds(15) };
         var address = DeviceIdentityServices.NormalizeEndpoint(apiEndpoint);
-        using var response = await client.GetAsync(new Uri(address, $"packages/{Uri.EscapeDataString(link.Slug)}/versions/{link.Version}"), cancellationToken);
+        var requestUri = new Uri(address, $"packages/{Uri.EscapeDataString(link.Slug)}/versions/{link.Version}");
+        using var response = await client.GetAsync(requestUri, cancellationToken);
         response.EnsureSuccessStatusCode();
         await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
         using var limited = new MemoryStream();
@@ -29,7 +30,9 @@ public sealed class HttpProfileSnapshotClient : IProfileSnapshotClient
             if (limited.Length + read > 1_048_576) throw new InvalidDataException("Snapshot too large.");
             await limited.WriteAsync(buffer.AsMemory(0, read), cancellationToken);
         }
-        return JsonDocument.Parse(limited.ToArray());
+        var bytes = limited.ToArray();
+        Phaket.Core.Catalog.ModCatalogSigning.Verify(response, System.Text.Encoding.UTF8.GetString(bytes), requestUri); // PAK-153
+        return JsonDocument.Parse(bytes);
     }
 }
 

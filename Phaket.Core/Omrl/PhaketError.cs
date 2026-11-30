@@ -34,6 +34,8 @@ public static class ErrorCodes
     // PAK-51: the catalog response carries a signature that does not match its body, or a key id
     // outside the built-in keys. The response is refused and the last good snapshot is kept.
     public const string CatalogSignatureInvalid = "CATALOG_SIGNATURE_INVALID";
+    // PAK-153: a catalog answer from a real server without its signature (stripped by a proxy or an attacker).
+    public const string CatalogSignatureMissing = "CATALOG_SIGNATURE_MISSING";
     public const string CatalogSignatureUnknownKey = "CATALOG_SIGNATURE_UNKNOWN_KEY";
     // A replayed or stale catalog answer (revision not newer than the cached one).
     public const string CatalogRevisionStale = "CATALOG_REVISION_STALE";

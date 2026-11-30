@@ -81,8 +81,9 @@ public sealed class ModpackApiClient : IModpackApiClient, IDisposable
         {
             using var response = await http.GetAsync(path, cancellationToken);
             response.EnsureSuccessStatusCode();
-            await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
-            using var json = await JsonDocument.ParseAsync(stream, cancellationToken: cancellationToken);
+            var text = await response.Content.ReadAsStringAsync(cancellationToken);
+            Phaket.Core.Catalog.ModCatalogSigning.Verify(response, text, RequestUri(path)); // PAK-153
+            using var json = JsonDocument.Parse(text);
             var root = json.RootElement;
             var packages = root.GetProperty("packages").EnumerateArray().Select(ParseSearch).ToArray();
             var next = root.TryGetProperty("nextCursor", out var nextCursor) && nextCursor.ValueKind == JsonValueKind.String
@@ -91,7 +92,7 @@ public sealed class ModpackApiClient : IModpackApiClient, IDisposable
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
             return new(packages, next);
         }
-        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or IOException or JsonException)
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or IOException or JsonException or Phaket.Core.Omrl.PhaketException)
         {
             var cached = LoadCache(gameId, query, cursor);
             return new(cached?.Packages ?? [], cached?.NextCursor, true);
@@ -107,14 +108,15 @@ public sealed class ModpackApiClient : IModpackApiClient, IDisposable
             using var response = await http.GetAsync("/packages/" + Uri.EscapeDataString(slug), cancellationToken);
             if (response.StatusCode == System.Net.HttpStatusCode.NotFound) return null;
             response.EnsureSuccessStatusCode();
-            await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
-            using var json = await JsonDocument.ParseAsync(stream, cancellationToken: cancellationToken);
+            var text = await response.Content.ReadAsStringAsync(cancellationToken);
+            Phaket.Core.Catalog.ModCatalogSigning.Verify(response, text, RequestUri("/packages/" + Uri.EscapeDataString(slug))); // PAK-153: the pack's contents decide the install
+            using var json = JsonDocument.Parse(text);
             var detail = ParseDetail(json.RootElement);
             try { SaveDetailCache(slug, detail); }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
             return detail;
         }
-        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or IOException or JsonException)
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or IOException or JsonException or Phaket.Core.Omrl.PhaketException)
         {
             return LoadDetailCache(slug);
         }
@@ -191,6 +193,8 @@ public sealed class ModpackApiClient : IModpackApiClient, IDisposable
         }
         catch (JsonException) { return null; }
     }
+
+    private Uri? RequestUri(string path) => http.BaseAddress is null ? null : new Uri(http.BaseAddress, path);
 
     public void Dispose() { if (ownsHttp) http.Dispose(); }
 

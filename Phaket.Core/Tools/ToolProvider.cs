@@ -76,9 +76,11 @@ public sealed class ToolProvider
                 string? expected = null;
                 foreach (var candidate in releases)
                 {
-                    var digest = candidate.Digest?.StartsWith("sha256:", StringComparison.OrdinalIgnoreCase) == true ? candidate.Digest[7..] : null;
-                    if (tool == "depotdownloader") digest = DepotHashes.TryGetValue((candidate.Version, rid), out var hash) ? hash : digest;
-                    if (tool == "aurelia") digest = await AureliaDigestAsync(candidate.Assets, assetName, ct);
+                    // PAK-153: only a version whose hash ships with this client is installed. A digest
+                    // from the release page comes from the same source as the binary (TOFU), and an
+                    // unpinned "latest" would update itself to a build nobody reviewed.
+                    string? digest;
+                    lock (PinnedHashes) digest = PinnedHashes.TryGetValue((tool, candidate.Version, rid), out var hash) ? hash : null;
                     if (string.IsNullOrEmpty(digest)) continue;
                     release = (candidate.Version, candidate.Url!, digest); expected = digest; break;
                 }
@@ -165,22 +167,6 @@ public sealed class ToolProvider
         _ => "SteamRE/DepotDownloader"
     };
 
-    // Aurelia publishes no API digest, only a SHA256SUMS asset next to the binaries; the assets come
-    // from the release list already fetched. Without a checksum the candidate stays unverified and
-    // the loop rejects it (no digest-free download).
-    private async Task<string?> AureliaDigestAsync(JsonElement[] assets, string assetName, CancellationToken ct)
-    {
-        string? url = assets.Where(a => a.GetProperty("name").GetString() == "SHA256SUMS")
-            .Select(a => a.GetProperty("browser_download_url").GetString()).FirstOrDefault();
-        if (url is null) return null;
-        try
-        {
-            using var response = await http.GetAsync(url, ct);
-            return response.IsSuccessStatusCode ? DigestFromSums(await response.Content.ReadAsStringAsync(ct), assetName) : null;
-        }
-        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException) { return null; }
-    }
-
     // One line of a sha256sum file: "<sha256>  <file>" ('*' marks binary mode). The hex is checked
     // here so a bogus file cannot reach the comparison as garbage.
     private static string? DigestFromSums(string sums, string assetName) =>
@@ -205,11 +191,30 @@ public sealed class ToolProvider
         }
     }
 
-    private static readonly Dictionary<(string, string), string> DepotHashes = new()
+    // The reviewed builds (tool, release tag, rid) → SHA-256 of the release asset. legendary and
+    // aurelia hashes were read from the GitHub release digests on 2026-11-30 and cross-checked against
+    // the legendary binary already installed on the dev machine. A new version ships here first.
+    // Test hook: a fixture release is "reviewed" for this process (every tool, the host rid).
+    internal static void PinForTests(string version, string sha256)
     {
-        [("DepotDownloader_3.4.0", "linux-x64")] = "a999dec66b4850fc961bd50366696d23c2d0fad7b18790e6a5647b2f19097a53",
-        [("DepotDownloader_3.4.0", "win-x64")] = "41c9e9f0df54b3ad02e67a11726756e5c73283bd7c2e1b04acfa5ae4c2ed3767",
-        [("DepotDownloader_3.4.0", "linux-arm64")] = "d9fb612ccebc1db8eeea3b4045d2221ec70431381393ce908fb72f01d4f9c812",
-        [("DepotDownloader_3.4.0", "win-arm64")] = "1449ba47775e9974036e615bedf00d72bef747cc5b93a78048ed4e0b2c63b2b3"
+        string rid = (OperatingSystem.IsWindows() ? "win" : "linux") + "-" + (RuntimeInformation.ProcessArchitecture == Architecture.Arm64 ? "arm64" : "x64");
+        lock (PinnedHashes)
+            foreach (var tool in new[] { "depotdownloader", "legendary", "aurelia" }) PinnedHashes[(tool, version, rid)] = sha256;
+    }
+
+    internal static readonly Dictionary<(string Tool, string Version, string Rid), string> PinnedHashes = new()
+    {
+        [("depotdownloader", "DepotDownloader_3.4.0", "linux-x64")] = "a999dec66b4850fc961bd50366696d23c2d0fad7b18790e6a5647b2f19097a53",
+        [("depotdownloader", "DepotDownloader_3.4.0", "win-x64")] = "41c9e9f0df54b3ad02e67a11726756e5c73283bd7c2e1b04acfa5ae4c2ed3767",
+        [("depotdownloader", "DepotDownloader_3.4.0", "linux-arm64")] = "d9fb612ccebc1db8eeea3b4045d2221ec70431381393ce908fb72f01d4f9c812",
+        [("depotdownloader", "DepotDownloader_3.4.0", "win-arm64")] = "1449ba47775e9974036e615bedf00d72bef747cc5b93a78048ed4e0b2c63b2b3",
+        [("legendary", "0.21.1", "linux-x64")] = "dbed33bbe96031e65858233e4badf0a1d401bb6cb0cc995d1237cf3a0c826a45",
+        [("legendary", "0.21.1", "linux-arm64")] = "e901cb52ada10d5cef6ffb2a0985099958124457bfb455a571023d1e042143d9",
+        [("legendary", "0.21.1", "win-x64")] = "6be77857dc0a6dd33ea7442ce8b5291944ec6da53757f81ca95b57ce794baf5b",
+        [("legendary", "0.21.1", "win-arm64")] = "5ca178d75713cb92ee24daa5df1905c75f05b8b403383669ca7aa32a5809fba3",
+        [("aurelia", "v0.4.0", "linux-x64")] = "d9c5c3a7b66ac2090038973697b3e6069c0fbe3e16607f87191900d7b3e2dc4a",
+        [("aurelia", "v0.4.0", "linux-arm64")] = "467f18a3767c88cb2c9254d8c1d53d39ae99db1b316c77b0e01a38e49ca2c4b3",
+        [("aurelia", "v0.4.0", "win-x64")] = "29876d4c307075ff5b5930f69186d63b0be8472fa03c02096be2864ec022fab7",
+        [("aurelia", "v0.4.0", "win-arm64")] = "0da8698cd2e91c25bef773a5658976550bf0dfdf45a0062dc2e3398649f5849d",
     };
 }
