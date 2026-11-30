@@ -689,5 +689,13 @@
   "Game.PlayingWith": "Playing with",
   "Game.SavesProtected": "Saves backed up",
   "Game.InPackageEmpty": "Plain game, no mods. Pick a package or add mods.",
+  "Mods.Tab.InPackage": "In the package · {0}",
+  "Mods.Tab.Add": "Add mods",
+  "Mods.PackageSummary": "Your package · {0}",
+  "Mods.ListEmpty": "This package has no mods yet. Add them from the catalog.",
+  "Mods.DisabledNote": "A switched-off mod stays in the package — turn it back on any time.",
+  "Mods.Enabled": "On in the package",
+  "Mods.Version": "Version",
+  "Mods.InstalledRecipes": "Installed files and recipes",
   "Library.Curious": "For the curious"
 }

@@ -181,6 +181,9 @@ public partial class ModsViewModel : ViewModelBase, IDisposable
     [ObservableProperty] private int selectedTabIndex;
 
     public string AllLabel => $"{LocalizationService.Instance["Mods.All"]} ({CountAll})";
+    // PAK-150 (mockup 03): "In the package · 5" and "Your package · 5 mods".
+    public string InPackageHeader => string.Format(LocalizationService.Instance["Mods.Tab.InPackage"], CountAll);
+    public string PackageSummary => string.Format(LocalizationService.Instance["Mods.PackageSummary"], GameCatalogItem.ModsText(CountAll));
     public bool IsAllFilter => Filter == "all";
     public bool IsActiveFilter => Filter == "active";
     public bool IsInactiveFilter => Filter == "inactive";
@@ -206,6 +209,8 @@ public partial class ModsViewModel : ViewModelBase, IDisposable
         SelectedMod = previous is not null && Mods.FirstOrDefault(mod => mod.Name == previous.Name) is { } match
             ? match : Mods.FirstOrDefault();
         OnPropertyChanged(nameof(AllLabel));
+        OnPropertyChanged(nameof(InPackageHeader));
+        OnPropertyChanged(nameof(PackageSummary));
     }
 
     partial void OnFilterChanged(string value)

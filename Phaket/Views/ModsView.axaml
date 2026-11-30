@@ -8,106 +8,148 @@
              xmlns:mods="using:Phaket.Core.Mods"
              x:Class="Phaket.Views.ModsView"
              x:DataType="vm:ModsViewModel">
-  <TabControl SelectedIndex="{Binding SelectedTabIndex}">
-    <TabItem Header="{Binding [ModCatalog.Installed], Source={x:Static services:LocalizationService.Instance}}">
-      <DockPanel>
-        <Grid DockPanel.Dock="Top" ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12" Margin="0,0,0,16">
-          <Button Classes="breadcrumb" Command="{Binding BackCommand}" VerticalAlignment="Center"
-                  AutomationProperties.Name="{Binding [Game.Back], Source={x:Static services:LocalizationService.Instance}}">
-            <StackPanel Orientation="Horizontal" Spacing="6">
-              <mi:MaterialIcon Kind="ArrowLeft" Width="16" Height="16" />
-              <TextBlock Text="{Binding [Nav.Library], Source={x:Static services:LocalizationService.Instance}}" />
-              <mi:MaterialIcon Kind="ChevronRight" Width="13" Height="13" Foreground="{DynamicResource QuietBrush}" />
-              <TextBlock Text="{Binding GameTitle}" Foreground="{DynamicResource InkBrush}" />
-            </StackPanel>
-          </Button>
-          <StackPanel Grid.Column="1" Spacing="3">
-            <TextBlock Classes="pageTitle" Text="{Binding [Mods.Title], Source={x:Static services:LocalizationService.Instance}}" AutomationProperties.HeadingLevel="1" />
-            <TextBlock Classes="pageSubtitle" Text="{Binding [Mods.Subtitle], Source={x:Static services:LocalizationService.Instance}}" />
+  <UserControl.Styles>
+    <!-- PAK-150 (mockup 03): the two tabs as one segmented bar. -->
+    <Style Selector="TabControl.packageTabs /template/ ItemsPresenter#PART_ItemsPresenter">
+      <Setter Property="Margin" Value="0" />
+    </Style>
+    <Style Selector="TabControl.packageTabs > TabItem">
+      <Setter Property="FontSize" Value="15" />
+      <Setter Property="FontWeight" Value="Bold" />
+      <Setter Property="MinHeight" Value="40" />
+      <Setter Property="Padding" Value="24,0" />
+      <Setter Property="CornerRadius" Value="10" />
+      <Setter Property="Margin" Value="0,0,4,0" />
+      <Setter Property="Foreground" Value="{DynamicResource MutedBrush}" />
+    </Style>
+    <Style Selector="TabControl.packageTabs > TabItem:selected">
+      <Setter Property="Background" Value="{DynamicResource RaisedBrush}" />
+      <Setter Property="Foreground" Value="{DynamicResource InkBrush}" />
+    </Style>
+    <Style Selector="TabControl.packageTabs > TabItem /template/ Border#PART_SelectedPipe">
+      <Setter Property="IsVisible" Value="False" />
+    </Style>
+    <Style Selector="Border.modRow">
+      <Setter Property="Background" Value="{DynamicResource SurfaceBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource LineBrush}" />
+      <Setter Property="BorderThickness" Value="1.5" />
+      <Setter Property="CornerRadius" Value="14" />
+      <Setter Property="Padding" Value="16,12" />
+    </Style>
+    <Style Selector="ListBox.modList ListBoxItem">
+      <Setter Property="Padding" Value="0" />
+      <Setter Property="Margin" Value="0,0,0,10" />
+      <Setter Property="Background" Value="Transparent" />
+    </Style>
+    <Style Selector="ListBox.modList ListBoxItem:pointerover /template/ ContentPresenter#PART_ContentPresenter, ListBox.modList ListBoxItem:selected /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="Transparent" />
+    </Style>
+    <Style Selector="ListBox.modList ListBoxItem:selected Border.modRow">
+      <Setter Property="BorderBrush" Value="{DynamicResource GoldBrush}" />
+    </Style>
+    <Style Selector="Border.modRow.off TextBlock.modName"><Setter Property="Foreground" Value="{DynamicResource QuietBrush}" /></Style>
+  </UserControl.Styles>
+  <TabControl Classes="packageTabs" SelectedIndex="{Binding SelectedTabIndex}">
+    <TabItem Header="{Binding InPackageHeader}" AutomationProperties.Name="{Binding [ModCatalog.Installed], Source={x:Static services:LocalizationService.Instance}}">
+      <DockPanel Margin="0,16,0,0">
+        <!-- Header: the package with its game cover, how many mods; adding goes to the second tab. -->
+        <Grid DockPanel.Dock="Top" ColumnDefinitions="Auto,*,Auto" ColumnSpacing="16" Margin="0,0,0,20">
+          <Border Width="56" Height="56" CornerRadius="28" ClipToBounds="True" Background="{DynamicResource RaisedBrush}">
+            <Image Source="{Binding Cover, Converter={x:Static services:AssetImageConverter.Instance}}" Stretch="UniformToFill" />
+          </Border>
+          <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
+            <TextBlock Classes="label" Text="{Binding GameTitle}" />
+            <TextBlock Classes="h2" FontSize="30" Text="{Binding ActiveProfileName}" TextTrimming="CharacterEllipsis" AutomationProperties.HeadingLevel="1" />
+            <TextBlock Classes="muted" Text="{Binding PackageSummary}" />
           </StackPanel>
-          <Button Grid.Column="2" Classes="secondary" Command="{Binding AddModCommand}" VerticalAlignment="Center">
-            <StackPanel Orientation="Horizontal" Spacing="7">
-              <mi:MaterialIcon Kind="Plus" Width="15" Height="15" />
+          <Button Grid.Column="2" Classes="secondary lg" Command="{Binding AddModCommand}" VerticalAlignment="Center">
+            <StackPanel Orientation="Horizontal" Spacing="8">
+              <mi:MaterialIcon Kind="Plus" Width="18" Height="18" />
               <TextBlock Text="{Binding [Mods.Add], Source={x:Static services:LocalizationService.Instance}}" />
             </StackPanel>
           </Button>
         </Grid>
-        <Grid DockPanel.Dock="Top" ColumnDefinitions="0.95*,1.2*" ColumnSpacing="14" Margin="0,0,0,12">
-          <Border Classes="card listPane" Padding="12">
-            <Grid RowDefinitions="Auto,Auto,*" RowSpacing="9">
-              <Grid ColumnDefinitions="*,Auto">
-                <StackPanel Spacing="2">
-                  <TextBlock Classes="sectionTitle" Text="{Binding [Ui.Mods.ListTitle], Source={x:Static services:LocalizationService.Instance}}" />
-                  <TextBlock Classes="muted" FontSize="12" Text="{Binding ActiveProfileName}" />
-                </StackPanel>
-                <Border Grid.Column="1" Classes="pill" VerticalAlignment="Center">
-                  <TextBlock Text="{Binding Mods.Count}" Classes="muted" />
-                </Border>
-              </Grid>
-              <Grid Grid.Row="1" RowDefinitions="Auto,Auto" RowSpacing="8">
-                <TextBox Classes="search" Text="{Binding SearchText}" PlaceholderText="{Binding [Mods.Search], Source={x:Static services:LocalizationService.Instance}}"
+        <Grid ColumnDefinitions="*,380" ColumnSpacing="24">
+          <Grid RowDefinitions="Auto,*,Auto" RowSpacing="12">
+            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+              <Panel>
+                <TextBox Classes="search" CornerRadius="12" MinHeight="40" Text="{Binding SearchText}" PlaceholderText="{Binding [Mods.Search], Source={x:Static services:LocalizationService.Instance}}"
                          AutomationProperties.Name="{Binding [Mods.Search], Source={x:Static services:LocalizationService.Instance}}" />
-                <Border Grid.Row="1" Classes="segmentGroup" HorizontalAlignment="Left">
-                  <StackPanel Orientation="Horizontal" Spacing="3">
-                    <Button Classes="segment" Classes.active="{Binding IsAllFilter}" Command="{Binding SetFilterCommand}" CommandParameter="all" Content="{Binding AllLabel}" />
-                    <Button Classes="segment" Classes.active="{Binding IsActiveFilter}" Command="{Binding SetFilterCommand}" CommandParameter="active" Content="{Binding [Mods.Active], Source={x:Static services:LocalizationService.Instance}}" />
-                    <Button Classes="segment" Classes.active="{Binding IsInactiveFilter}" Command="{Binding SetFilterCommand}" CommandParameter="inactive" Content="{Binding [Mods.Inactive], Source={x:Static services:LocalizationService.Instance}}" />
-                  </StackPanel>
-                </Border>
-              </Grid>
-              <Grid Grid.Row="2">
-                <ListBox Classes="plainList" ItemsSource="{Binding Mods}" SelectedItem="{Binding SelectedMod}"
-                         AutomationProperties.Name="{Binding [Ui.Mods.ListTitle], Source={x:Static services:LocalizationService.Instance}}">
-                  <ListBox.ItemTemplate>
-                    <DataTemplate x:DataType="vm:ModItemViewModel">
-                      <Border Classes="selectableRow" Padding="8">
-                        <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="9">
-                          <Border Width="32" Height="32" CornerRadius="7" Background="{DynamicResource SoftBrush}">
-                            <mi:MaterialIcon Kind="PackageVariant" Width="17" Height="17" Foreground="{DynamicResource GoldTextBrush}" HorizontalAlignment="Center" VerticalAlignment="Center" />
-                          </Border>
-                          <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
-                            <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
-                            <TextBlock Text="{Binding Version}" Classes="muted" FontSize="12" />
-                          </StackPanel>
-                          <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
-                            <mi:MaterialIcon Kind="CheckCircle" Width="14" Height="14" Foreground="{DynamicResource SuccessBrush}" IsVisible="{Binding Compatible}" />
-                            <TextBlock Classes="muted" FontSize="12" Text="{Binding CompatibilityKey, Converter={x:Static services:LocKeyConverter.Instance}}" />
-                          </StackPanel>
-                        </Grid>
-                      </Border>
-                    </DataTemplate>
-                  </ListBox.ItemTemplate>
-                </ListBox>
-                <StackPanel IsVisible="{Binding InstalledEmpty}" HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="8" MaxWidth="260">
-                  <mi:MaterialIcon Kind="PackageVariant" Width="24" Height="24" Foreground="{DynamicResource MutedBrush}" HorizontalAlignment="Center" />
-                  <TextBlock Classes="muted" Text="{Binding [Mods.InstalledEmpty], Source={x:Static services:LocalizationService.Instance}}" TextAlignment="Center" TextWrapping="Wrap" />
-                </StackPanel>
-              </Grid>
+                <mi:MaterialIcon Kind="Magnify" Width="18" Height="18" Margin="12,0,0,0" HorizontalAlignment="Left" VerticalAlignment="Center"
+                                 Foreground="{DynamicResource QuietBrush}" IsHitTestVisible="False" />
+              </Panel>
+              <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6">
+                <Button Classes="chip" Classes.active="{Binding IsAllFilter}" Command="{Binding SetFilterCommand}" CommandParameter="all" Content="{Binding AllLabel}" />
+                <Button Classes="chip" Classes.active="{Binding IsActiveFilter}" Command="{Binding SetFilterCommand}" CommandParameter="active" Content="{Binding [Mods.Active], Source={x:Static services:LocalizationService.Instance}}" />
+                <Button Classes="chip" Classes.active="{Binding IsInactiveFilter}" Command="{Binding SetFilterCommand}" CommandParameter="inactive" Content="{Binding [Mods.Inactive], Source={x:Static services:LocalizationService.Instance}}" />
+              </StackPanel>
             </Grid>
-          </Border>
+            <Grid Grid.Row="1">
+              <ListBox Classes="modList" ItemsSource="{Binding Mods}" SelectedItem="{Binding SelectedMod}" Background="Transparent"
+                       AutomationProperties.Name="{Binding [Ui.Mods.ListTitle], Source={x:Static services:LocalizationService.Instance}}">
+                <ListBox.ItemTemplate>
+                  <DataTemplate x:DataType="vm:ModItemViewModel">
+                    <Border Classes="modRow" Classes.off="{Binding !IsEnabled}">
+                      <Grid ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="14">
+                        <Border Width="40" Height="40" CornerRadius="20" Background="{DynamicResource RaisedBrush}">
+                          <mi:MaterialIcon Kind="PuzzleOutline" Width="20" Height="20" Foreground="{DynamicResource GoldTextBrush}" />
+                        </Border>
+                        <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
+                          <TextBlock Classes="modName" Text="{Binding Name}" FontWeight="Bold" FontSize="15" TextTrimming="CharacterEllipsis" />
+                          <TextBlock Classes="small" Text="{Binding Version}" />
+                        </StackPanel>
+                        <Border Grid.Column="2" Classes="statusPill" Classes.ready="{Binding Compatible}" Classes.update="{Binding !Compatible}" VerticalAlignment="Center">
+                          <TextBlock Text="{Binding CompatibilityKey, Converter={x:Static services:LocKeyConverter.Instance}}" />
+                        </Border>
+                        <ToggleSwitch Grid.Column="3" IsChecked="{Binding IsEnabled}" OnContent="" OffContent="" VerticalAlignment="Center" MinWidth="0"
+                                      AutomationProperties.Name="{Binding Name}" ToolTip.Tip="{Binding [Mods.Enabled], Source={x:Static services:LocalizationService.Instance}}" />
+                      </Grid>
+                    </Border>
+                  </DataTemplate>
+                </ListBox.ItemTemplate>
+              </ListBox>
+              <StackPanel IsVisible="{Binding !Mods.Count}" HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="8" MaxWidth="300">
+                <mi:MaterialIcon Kind="PackageVariant" Width="28" Height="28" Foreground="{DynamicResource MutedBrush}" HorizontalAlignment="Center" />
+                <TextBlock Classes="muted" Text="{Binding [Mods.ListEmpty], Source={x:Static services:LocalizationService.Instance}}" TextAlignment="Center" TextWrapping="Wrap" />
+              </StackPanel>
+            </Grid>
+            <TextBlock Grid.Row="2" Classes="small" Text="{Binding [Mods.DisabledNote], Source={x:Static services:LocalizationService.Instance}}" TextWrapping="Wrap" />
+          </Grid>
 
           <ScrollViewer Grid.Column="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
             <StackPanel Spacing="12">
-              <Border Classes="card detailPane" IsVisible="{Binding SelectedMod, Converter={x:Static ObjectConverters.IsNotNull}}">
-                <StackPanel Spacing="12">
-                  <StackPanel Orientation="Horizontal" Spacing="10">
-                    <Border Width="40" Height="40" CornerRadius="8" Background="{DynamicResource SoftBrush}">
-                      <mi:MaterialIcon Kind="PackageVariant" Width="21" Height="21" Foreground="{DynamicResource GoldTextBrush}" HorizontalAlignment="Center" VerticalAlignment="Center" />
+              <!-- The selected mod: a colour band, its name, status pills, version; files for the curious. -->
+              <Border Classes="settingsCard" Padding="0" ClipToBounds="True" IsVisible="{Binding SelectedMod, Converter={x:Static ObjectConverters.IsNotNull}}">
+                <StackPanel>
+                  <Panel Height="110">
+                    <Border Background="{DynamicResource CreatorBackgroundBrush}" Height="80" VerticalAlignment="Top" />
+                    <Border Width="64" Height="64" CornerRadius="32" Margin="22,0,0,0" HorizontalAlignment="Left" VerticalAlignment="Bottom"
+                            Background="{DynamicResource RaisedBrush}" BorderBrush="{DynamicResource SurfaceBrush}" BorderThickness="3">
+                      <mi:MaterialIcon Kind="PuzzleOutline" Width="30" Height="30" Foreground="{DynamicResource GoldTextBrush}" />
                     </Border>
-                    <StackPanel VerticalAlignment="Center" Spacing="3">
-                      <TextBlock Classes="sectionTitle" Text="{Binding SelectedMod.Name}" TextWrapping="Wrap" />
-                      <TextBlock Classes="muted" Text="{Binding SelectedMod.Version}" />
+                  </Panel>
+                  <StackPanel Spacing="12" Margin="22,14,22,22">
+                    <TextBlock Classes="h3" Text="{Binding SelectedMod.Name}" TextWrapping="Wrap" />
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                      <Border Classes="statusPill" Classes.ready="{Binding SelectedMod.Compatible}" Classes.update="{Binding !SelectedMod.Compatible}">
+                        <StackPanel Orientation="Horizontal" Spacing="5">
+                          <mi:MaterialIcon Kind="Check" Width="13" Height="13" IsVisible="{Binding SelectedMod.Compatible}" />
+                          <TextBlock Text="{Binding SelectedMod.CompatibilityKey, Converter={x:Static services:LocKeyConverter.Instance}}" />
+                        </StackPanel>
+                      </Border>
+                      <Border Classes="statusPill" IsVisible="{Binding SelectedMod.IsEnabled}">
+                        <TextBlock Text="{Binding [Mods.Enabled], Source={x:Static services:LocalizationService.Instance}}" />
+                      </Border>
                     </StackPanel>
-                  </StackPanel>
-                  <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12">
-                    <TextBlock Classes="muted" Text="{Binding [Compat.Rating], Source={x:Static services:LocalizationService.Instance}}" />
-                    <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="5">
-                      <mi:MaterialIcon Kind="CheckCircle" Width="15" Height="15" Foreground="{DynamicResource SuccessBrush}" IsVisible="{Binding SelectedMod.Compatible}" />
-                      <TextBlock Text="{Binding SelectedMod.CompatibilityKey, Converter={x:Static services:LocKeyConverter.Instance}}" />
-                    </StackPanel>
-                  </Grid>
-                  <Border Height="1" Background="{DynamicResource LineBrush}" />
-                  <TextBlock Classes="sectionTitle" Text="{Binding [Mods.InstalledTitle], Source={x:Static services:LocalizationService.Instance}}" />
+                    <Border Classes="rowDivider" Margin="0,4" />
+                    <Grid ColumnDefinitions="*,Auto">
+                      <TextBlock Classes="muted" Text="{Binding [Mods.Version], Source={x:Static services:LocalizationService.Instance}}" />
+                      <TextBlock Grid.Column="1" FontWeight="Bold" Text="{Binding SelectedMod.Version}" />
+                    </Grid>
+                    <Expander Classes="disclosure" HorizontalAlignment="Stretch" Header="{Binding [Library.Curious], Source={x:Static services:LocalizationService.Instance}}">
+                      <StackPanel Spacing="10" Margin="0,8,0,0">
+                        <TextBlock FontWeight="SemiBold" Text="{Binding [Mods.InstalledRecipes], Source={x:Static services:LocalizationService.Instance}}" />
+                        <TextBlock Classes="small" IsVisible="{Binding InstalledEmpty}" Text="{Binding [Mods.InstalledEmpty], Source={x:Static services:LocalizationService.Instance}}" TextWrapping="Wrap" />
                   <ItemsControl ItemsSource="{Binding InstalledRecipes}">
                     <ItemsControl.ItemTemplate>
                       <DataTemplate x:DataType="vm:InstalledRecipeViewModel">
@@ -133,11 +175,14 @@
                     <Button IsVisible="{Binding HasLaunchRequirements}" Command="{Binding CopyLaunchRequirementsCommand}"
                             Content="{Binding [Mods.Copy], Source={x:Static services:LocalizationService.Instance}}" />
                   </StackPanel>
+                      </StackPanel>
+                    </Expander>
+                  </StackPanel>
                 </StackPanel>
               </Border>
-              <Border Classes="card detailPane" IsVisible="{Binding SelectedMod, Converter={x:Static ObjectConverters.IsNull}}">
-                  <StackPanel Spacing="7" VerticalAlignment="Center">
-                  <TextBlock Classes="sectionTitle" Text="{Binding [Ui.Mods.DetailTitle], Source={x:Static services:LocalizationService.Instance}}" />
+              <Border Classes="settingsCard" IsVisible="{Binding SelectedMod, Converter={x:Static ObjectConverters.IsNull}}">
+                <StackPanel Spacing="7">
+                  <TextBlock Classes="h4" Text="{Binding [Ui.Mods.DetailTitle], Source={x:Static services:LocalizationService.Instance}}" />
                   <TextBlock Classes="muted" Text="{Binding [Ui.Mods.SelectPrompt], Source={x:Static services:LocalizationService.Instance}}" TextWrapping="Wrap" />
                 </StackPanel>
               </Border>
@@ -147,7 +192,7 @@
       </DockPanel>
     </TabItem>
 
-    <TabItem Header="{Binding [ModCatalog.Tab], Source={x:Static services:LocalizationService.Instance}}">
+    <TabItem Header="{Binding [Mods.Tab.Add], Source={x:Static services:LocalizationService.Instance}}" AutomationProperties.Name="{Binding [ModCatalog.Tab], Source={x:Static services:LocalizationService.Instance}}">
       <DockPanel DataContext="{Binding Catalog}" x:DataType="vm:ModCatalogViewModel" Margin="8">
         <StackPanel DockPanel.Dock="Top" Spacing="6" Margin="0,0,0,12">
           <TextBlock Text="{Binding [Builds.Endpoint], Source={x:Static services:LocalizationService.Instance}}" />

@@ -689,5 +689,13 @@
   "Game.PlayingWith": "Grasz z paczką",
   "Game.SavesProtected": "Zapisy zabezpieczone",
   "Game.InPackageEmpty": "Czysta gra, bez modów. Wybierz paczkę albo dodaj mody.",
+  "Mods.Tab.InPackage": "W paczce · {0}",
+  "Mods.Tab.Add": "Dodaj mody",
+  "Mods.PackageSummary": "Twoja paczka · {0}",
+  "Mods.ListEmpty": "W tej paczce nie ma jeszcze modów. Dodaj je z katalogu.",
+  "Mods.DisabledNote": "Wyłączony mod zostaje w paczce — możesz go włączyć w każdej chwili.",
+  "Mods.Enabled": "Włączony w paczce",
+  "Mods.Version": "Wersja",
+  "Mods.InstalledRecipes": "Zainstalowane pliki i przepisy",
   "Library.Curious": "Dla ciekawskich"
 }
