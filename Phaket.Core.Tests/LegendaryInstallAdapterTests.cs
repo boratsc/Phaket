@@ -148,7 +148,7 @@ public sealed class LegendaryInstallAdapterTests
             string? config = null;
             runner.OnRun = (args, env) =>
             {
-                Assert.Equal(new[] { "install", "my-app", "--base-path", target, "--yes" }, args);
+                Assert.Equal(new[] { "install", "my-app", "--base-path", target, "--game-folder", "my-app", "--yes" }, args);
                 config = env["LEGENDARY_CONFIG_PATH"];
                 var json = JsonDocument.Parse(File.ReadAllText(Path.Combine(config!, "user.json"))).RootElement;
                 Assert.Equal(secrets.AccessToken, json.GetProperty("access_token").GetString());
@@ -280,5 +280,17 @@ public sealed class LegendaryInstallAdapterTests
             output("fake output with secret-access and secret-refresh");
             return Task.FromResult(OnRun?.Invoke(arguments, environment) ?? 0);
         }
+    }
+
+    // Live 2026-11-30: legendary picked its own folder ("AmongUs") while the plan expected the app id,
+    // so the finished install failed verification. The plan now names the folder and passes it on.
+    [Fact]
+    public void The_install_folder_is_the_titled_game_folder_and_legendary_is_told_so()
+    {
+        var root = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
+        var adapter = new LegendaryInstallAdapter(_ => Task.FromResult(new LegendaryTokens("a", "r", DateTimeOffset.UtcNow, "id", "name")), new FakeRunner(), Path.Combine(root, "config"));
+        var plan = adapter.BuildInstallPlan(new("963137e4c29d4c79a81323b8fab03a40", "ns", "cat", "Among Us", true, "assets"), Path.Combine(root, "games"),
+            new GameDefinition("g", [], Title: new Dictionary<string, string> { ["en"] = "Among Us" }, MainExecutable: "Among Us.exe"));
+        Assert.Equal(Path.Combine(root, "games", "AmongUs"), plan.TargetPath);
     }
 }

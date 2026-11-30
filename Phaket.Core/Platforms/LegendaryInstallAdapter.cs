@@ -57,13 +57,23 @@ public sealed class LegendaryInstallAdapter
     {
         if (!game.Installable || string.IsNullOrWhiteSpace(game.AppName)) throw new PhaketException(ErrorCodes.ValidationFailed, ("detail", "Epic game is not installable"));
         string basePath = Path.GetFullPath(targetDir);
-        string targetPath = Path.Combine(basePath, game.AppName);
+        // A readable folder named after the game (legendary's own default is its title without spaces);
+        // it is passed to legendary as --game-folder, so the tree lands exactly where the plan says.
+        string targetPath = Path.Combine(basePath, GameFolder(game, definition));
         string executable = definition.MainExecutable ?? throw new PhaketException(ErrorCodes.ValidationFailed, ("detail", "game executable is not defined"));
         ValidatePaths(basePath, targetPath, game.AppName, executable);
         var conflicts = Directory.Exists(targetPath) && Directory.EnumerateFileSystemEntries(targetPath).Any()
             ? new[] { $"target exists with {Directory.EnumerateFileSystemEntries(targetPath).Count()} entries" }
             : Array.Empty<string>();
         return new(game.AppName, basePath, targetPath, sizeBytes, executable, conflicts);
+    }
+
+    // The install folder: the game's English title without spaces or path characters, else its app name.
+    internal static string GameFolder(OwnedEpicGame game, GameDefinition definition)
+    {
+        var title = definition.Title?.GetValueOrDefault("en");
+        var folder = new string((title ?? "").Where(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_').ToArray());
+        return folder.Length > 0 ? folder : game.AppName;
     }
 
     public async Task<string> ExecuteInstallAsync(LegendaryInstallPlan plan, bool consent, bool planAccepted, IProgress<string>? progress = null, CancellationToken ct = default, bool overwriteConsent = false)
@@ -109,7 +119,8 @@ public sealed class LegendaryInstallAdapter
                 while (tail.Count > 100) tail.Dequeue();
                 progress?.Report(safe);
             }
-            int exit = await runner.RunAsync(exePath, ["install", plan.AppName, "--base-path", plan.BasePath, "--yes"],
+            int exit = await runner.RunAsync(exePath, ["install", plan.AppName, "--base-path", plan.BasePath,
+                    "--game-folder", Path.GetFileName(plan.TargetPath), "--yes"],
                 new Dictionary<string, string?> { ["LEGENDARY_CONFIG_PATH"] = config }, Log, ct);
             if (exit != 0) throw new PhaketException("LEGENDARY_INSTALL_FAILED", ("tail", string.Join(Environment.NewLine, tail)));
             string exe = Path.GetFullPath(Path.Combine(plan.TargetPath, plan.Executable));
@@ -141,8 +152,11 @@ public sealed class LegendaryInstallAdapter
         var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
         string fullBase = Path.GetFullPath(basePath);
         string fullTarget = Path.GetFullPath(targetPath);
-        if (string.IsNullOrWhiteSpace(appName) || appName.IndexOfAny(['/', '\\']) >= 0 || appName is "." or ".." ||
-            !string.Equals(fullTarget, Path.GetFullPath(Path.Combine(fullBase, appName)), comparison))
+        // The target is one plain folder directly under the base (the game folder legendary is told to use).
+        var folder = Path.GetFileName(fullTarget);
+        if (string.IsNullOrWhiteSpace(appName) || appName.IndexOfAny(['/', '\\']) >= 0 || appName is "." or ".."
+            || string.IsNullOrWhiteSpace(folder) || folder is "." or ".."
+            || !string.Equals(fullTarget, Path.GetFullPath(Path.Combine(fullBase, folder)), comparison))
             throw new PhaketException(ErrorCodes.PathOutOfBounds, ("path", targetPath));
         if (Path.IsPathRooted(executable) || executable.Split(['/', '\\']).Any(p => p == "..") ||
             !Path.GetFullPath(Path.Combine(fullTarget, executable)).StartsWith(fullTarget + Path.DirectorySeparatorChar, comparison))
