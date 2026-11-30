@@ -18,5 +18,9 @@
   "Settings.Updates.DevMode": "Development build (version {0}) — updates only work in an installed app.",
   "Settings.Updates.Error.Checksum": "The downloaded package does not match its checksum. Try again, and if the error persists download the installer from the Phaket website.",
   "Settings.Updates.Error.Network": "Could not reach the update server. Check your connection and try again.",
-  "Settings.Updates.Error.Download": "The update could not be downloaded or prepared. Try again later."
+  "Settings.Updates.Error.Download": "The update could not be downloaded or prepared. Try again later.",
+  "Update.Dialog.Title": "A Phaket update is available",
+  "Update.Dialog.Versions": "You have {0}; {1} is available.",
+  "Update.Dialog.Install": "Install and restart",
+  "Update.Dialog.Later": "Later"
 }

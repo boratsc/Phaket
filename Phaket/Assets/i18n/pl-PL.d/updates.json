@@ -18,5 +18,9 @@
   "Settings.Updates.DevMode": "Tryb deweloperski (wersja {0}) — aktualizacje działają tylko w zainstalowanej aplikacji.",
   "Settings.Updates.Error.Checksum": "Pobrany pakiet nie zgadza się z sumą kontrolną. Spróbuj ponownie, a jeśli błąd wraca, pobierz instalator ze strony Phaket.",
   "Settings.Updates.Error.Network": "Nie można połączyć się z serwerem aktualizacji. Sprawdź połączenie i spróbuj ponownie.",
-  "Settings.Updates.Error.Download": "Nie udało się pobrać lub przygotować aktualizacji. Spróbuj ponownie później."
+  "Settings.Updates.Error.Download": "Nie udało się pobrać lub przygotować aktualizacji. Spróbuj ponownie później.",
+  "Update.Dialog.Title": "Dostępna aktualizacja Phaket",
+  "Update.Dialog.Versions": "Masz {0}, dostępna jest {1}.",
+  "Update.Dialog.Install": "Zainstaluj i uruchom ponownie",
+  "Update.Dialog.Later": "Później"
 }

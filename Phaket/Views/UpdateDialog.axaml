@@ -1,0 +1,29 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:Phaket.ViewModels"
+        xmlns:services="using:Phaket.Services"
+        x:Class="Phaket.Views.UpdateDialog"
+        x:DataType="vm:SettingsViewModel"
+        Title="{Binding [Update.Dialog.Title], Source={x:Static services:LocalizationService.Instance}}"
+        Width="460" SizeToContent="Height" CanResize="False"
+        WindowStartupLocation="CenterOwner"
+        Icon="avares://Phaket/Assets/brand/phaket-app-icon.ico"
+        Background="{DynamicResource AppBackgroundBrush}">
+  <!-- PAK-108: update dialog. Opens after the startup check found a version; the download only
+       starts from the button. -->
+  <StackPanel Margin="28" Spacing="14">
+    <TextBlock Text="{Binding [Update.Dialog.Title], Source={x:Static services:LocalizationService.Instance}}"
+               FontSize="20" FontWeight="Bold" TextWrapping="Wrap" />
+    <TextBlock x:Name="Versions" TextWrapping="Wrap" Foreground="{DynamicResource MutedBrush}" />
+    <TextBlock Text="{Binding UpdateStatusText}" IsVisible="{Binding HasUpdateStatus}" TextWrapping="Wrap" />
+    <ProgressBar Minimum="0" Maximum="100" Value="{Binding UpdateProgress}" IsVisible="{Binding HasUpdateProgress}" />
+    <StackPanel Orientation="Horizontal" Spacing="10" HorizontalAlignment="Right">
+      <Button Classes="secondary" Click="OnLater"
+              Content="{Binding [Update.Dialog.Later], Source={x:Static services:LocalizationService.Instance}}"
+              AutomationProperties.Name="{Binding [Update.Dialog.Later], Source={x:Static services:LocalizationService.Instance}}" />
+      <Button Classes="primary" Command="{Binding DownloadAndInstallUpdateCommand}"
+              Content="{Binding [Update.Dialog.Install], Source={x:Static services:LocalizationService.Instance}}"
+              AutomationProperties.Name="{Binding [Update.Dialog.Install], Source={x:Static services:LocalizationService.Instance}}" />
+    </StackPanel>
+  </StackPanel>
+</Window>

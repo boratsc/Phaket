@@ -535,6 +535,22 @@ public partial class SettingsViewModel : ViewModelBase, IDisposable
         finally { if (!disposed) UpdateBusy = false; }
     }
 
+    // PAK-107/108: the one check after the shell opens. Silent unless an update exists (dev run,
+    // offline and "up to date" show nothing); it only reports, the download waits for the user.
+    internal async Task<bool> CheckAtStartupAsync(CancellationToken cancellationToken = default)
+    {
+        if (UpdateBusy) return false;
+        UpdateCheckResult result = await updates.CheckAsync(cancellationToken);
+        if (disposed || result.Outcome != UpdateOutcome.Available) return false;
+        UpdateCurrentVersion = updates.CurrentVersion;
+        UpdateAvailable = true;
+        UpdateNewVersion = result.Version ?? "";
+        UpdateStatusText = string.Format(CultureInfo.CurrentCulture, Loc("Settings.Updates.Available"), UpdateNewVersion);
+        return true;
+    }
+
+    [ObservableProperty] private string updateNewVersion = "";
+
     [RelayCommand(CanExecute = nameof(CanInstallUpdate))]
     private async Task DownloadAndInstallUpdateAsync()
     {

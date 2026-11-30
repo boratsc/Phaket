@@ -24,6 +24,15 @@ public partial class MainWindow : Window
             onboardingWindow.Close();
             (DataContext as IDisposable)?.Dispose();
         };
+        // PAK-107/108: one quiet check once the shell is up; only a found update opens the dialog.
+        Opened += async (_, _) =>
+        {
+            try
+            {
+                if (await viewModel.Settings.CheckAtStartupAsync()) await new Views.UpdateDialog(viewModel.Settings).ShowDialog(this);
+            }
+            catch (Exception ex) when (ex is not OutOfMemoryException) { System.Diagnostics.Trace.TraceWarning("Startup update check failed: {0}", ex.Message); }
+        };
         SizeChanged += (_, args) => ApplyWidth(viewModel, args.NewSize.Width);
         if (OperatingSystem.IsWindows())
         {

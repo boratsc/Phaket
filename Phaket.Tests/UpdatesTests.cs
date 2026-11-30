@@ -302,6 +302,33 @@ public sealed class UpdatesTests
         finally { Directory.Delete(root, true); }
     }
 
+    [AvaloniaFact]
+    public async Task Startup_check_reports_only_a_found_update_and_the_dialog_installs_on_demand()
+    {
+        string root = TempRoot();
+        try
+        {
+            var none = new FakeSource();
+            Assert.False(await CreateSettings(root, none).CheckAtStartupAsync());
+            var offline = new FakeSource { CheckError = new HttpRequestException() };
+            Assert.False(await CreateSettings(root, offline).CheckAtStartupAsync());
+
+            var source = new FakeSource { Available = "0.2.0" };
+            var vm = CreateSettings(root, source);
+            Assert.True(await vm.CheckAtStartupAsync());
+            Assert.Equal("0.2.0", vm.UpdateNewVersion);
+            Assert.False(source.Applied); // the check never downloads
+
+            var dialog = new Phaket.Views.UpdateDialog(vm);
+            dialog.Show();
+            Assert.Contains(dialog.GetVisualDescendants().OfType<Button>(), b => Equals(b.Command, vm.DownloadAndInstallUpdateCommand));
+            await vm.DownloadAndInstallUpdateCommand.ExecuteAsync(null);
+            Assert.True(source.Applied);
+            dialog.Close();
+        }
+        finally { Directory.Delete(root, true); }
+    }
+
     [Fact]
     public void Choosing_the_already_active_channel_still_records_the_preference()
     {
