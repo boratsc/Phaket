@@ -9,7 +9,7 @@
 # windows-latest, AppImage na ubuntu) → SHA256SUMS.txt → draft GitHub Release z paczkami per OS →
 # deploy po SSH/SCP (paczki kanału, potem manifest releases.<channel>.<os>.json) → publikacja release.
 # Promocja beta→prod = to samo uruchomienie z channel=release (bez kopiowania plików między kanałami).
-# Bez podpisów kodu (brak certyfikatu, decyzja 25.11.2026) i bez ogłoszeń Discord.
+# Bez podpisów kodu (brak certyfikatu, decyzja 25.11.2026). Po publikacji ogłoszenie na Discordzie (sekret DISCORD_RELEASE_WEBHOOK).
 #
 # ==== publishTarget (co robi przebieg) =======================================================
 #   none              = tylko build+test i artefakty Actions; bez draftu, bez serwera.
@@ -348,3 +348,24 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh release edit "v${{ inputs.version }}" --repo "$GITHUB_REPOSITORY" --draft=false
+
+      # Ogłoszenie na kanale Phaket po publikacji; awaria Discorda nie oblewa wydania.
+      - name: Announce on Discord
+        continue-on-error: true
+        env:
+          WEBHOOK: ${{ secrets.DISCORD_RELEASE_WEBHOOK }}
+          VERSION: ${{ inputs.version }}
+          CHANNEL: ${{ inputs.channel }}
+        run: |
+          [[ -n "$WEBHOOK" ]] || { echo "brak DISCORD_RELEASE_WEBHOOK — pomijam"; exit 0; }
+          url="https://github.com/$GITHUB_REPOSITORY/releases/tag/v$VERSION"
+          [[ "$CHANNEL" == beta ]] && label="beta" || label="stabilna"
+          jq -n --arg v "$VERSION" --arg l "$label" --arg u "$url" '{
+            username: "Phaket",
+            embeds: [{
+              title: "Phaket \($v) (\($l))",
+              url: $u,
+              color: 5793266,
+              description: "Nowa wersja jest dostępna. Zainstalowana aplikacja zaktualizuje się sama.\n\n**Pobierz:** Windows `Phaket-Setup.exe` · Linux `Phaket.AppImage`\n[Wydanie na GitHubie](\($u))"
+            }]
+          }' | curl -fsS -H "Content-Type: application/json" -d @- "$WEBHOOK"
