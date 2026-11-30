@@ -21,18 +21,18 @@ public partial class ProfilesViewModel : ViewModelBase, IDisposable
     private readonly string appDataRoot;
     private readonly string gameId;
     private readonly IProfileSnapshotClient snapshotClient;
-    private readonly IProfilePublishService? publisher;
+    private readonly IModpackPublisher? publisher;
     private ProfileHistoryEntry? restoreTarget;
     private ProfileModItem? modRemoveTarget;
     private List<ModEntry>? incomingMods;
     private string importName = "";
 
-    public ProfilesViewModel(GameCatalogItem game, Action back, IProfilePublishService? publisher = null)
+    public ProfilesViewModel(GameCatalogItem game, Action back, IModpackPublisher? publisher = null)
         : this(game, back, Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "phaket"),
             new HttpProfileSnapshotClient(), publisher) { }
 
     internal ProfilesViewModel(GameCatalogItem game, Action back, string appDataRoot, IProfileSnapshotClient? snapshotClient = null,
-        IProfilePublishService? publisher = null)
+        IModpackPublisher? publisher = null)
     {
         this.game = game;
         this.back = back;
@@ -432,12 +432,41 @@ public partial class ProfilesViewModel : ViewModelBase, IDisposable
     private async Task PublishProfileAsync()
     {
         if (publisher is null || IsPublishing || SelectedProfile is not { IsClean: false, Model: { } profile }) return;
-        var items = profile.Mods.Where(mod => mod.Enabled)
-            .Select(mod => new { modName = mod.Name, modVersion = mod.Version })
-            .ToArray();
-        if (items.Length == 0)
+        var enabled = profile.Mods.Where(mod => mod.Enabled).ToArray();
+        if (enabled.Length == 0)
         {
             ShareStatus = LocalizationService.Instance["Profiles.PublishEmpty"];
+            return;
+        }
+        // PAK-155: a profile publishes through the one package publisher, as catalog items with
+        // their source and catalog id; a mod the catalog does not know cannot be published.
+        var pack = new ModpackDefinition { Name = profile.Name, GameId = gameId, Description = "", Version = "1" };
+        try
+        {
+            using var catalog = new Phaket.Core.Catalog.ModCatalogStore(Path.Combine(appDataRoot, "catalog.db"));
+            var mods = catalog.GetMods(gameId);
+            foreach (var mod in enabled)
+            {
+                var found = mods.FirstOrDefault(m => string.Equals(m.FullName, mod.Name, StringComparison.OrdinalIgnoreCase));
+                var byName = mods.Where(m => string.Equals(m.Name, mod.Name, StringComparison.OrdinalIgnoreCase)).Take(2).ToArray();
+                found ??= byName.Length == 1 ? byName[0] : null;
+                if (found is null)
+                {
+                    ShareStatus = string.Format(LocalizationService.Instance["Profiles.PublishUnresolved"], mod.Name);
+                    return;
+                }
+                var susModder = string.Equals(found.Source, "susmodder", StringComparison.OrdinalIgnoreCase);
+                pack.Items.Add(new ModpackMod
+                {
+                    Name = found.FullName, Version = mod.Version, Source = susModder ? "susmodder" : "thunderstore",
+                    ModId = susModder ? found.ExternalId : found.Id, Enabled = true,
+                });
+            }
+        }
+        catch (Exception ex) when (ex is Microsoft.Data.Sqlite.SqliteException or IOException or UnauthorizedAccessException)
+        {
+            System.Diagnostics.Trace.TraceWarning("The catalog could not be read for a profile publication: {0}", ex);
+            ShareStatus = LocalizationService.Instance["Profiles.PublishFailed"];
             return;
         }
 
@@ -446,23 +475,22 @@ public partial class ProfilesViewModel : ViewModelBase, IDisposable
         OnPropertyChanged(nameof(PublishLabel));
         try
         {
-            var snapshot = JsonSerializer.SerializeToElement(new { schemaVersion = 1, items });
             // The slug the server handed back stays with the profile: the first publication creates the
             // package, every later one adds a version to it, so republishing never collides with a taken slug.
             bool firstPublication = string.IsNullOrWhiteSpace(profile.Slug);
-            var request = new ProfilePublishRequest(firstPublication ? ToSlug(profile.Name) : profile.Slug!,
-                gameId, profile.Name, "", snapshot, CreateNew: firstPublication);
-            var result = await publisher.PublishAsync(request);
+            var result = await publisher.PublishAsync(pack, firstPublication ? ToSlug(profile.Name) : profile.Slug!, firstPublication);
             profile.Slug = result.Slug;
             try { store.Save(); }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
             { System.Diagnostics.Trace.TraceWarning("The published profile slug could not be saved: {0}", ex); }
             ShareStatus = string.Format(LocalizationService.Instance["Profiles.PublishDone"], result.Slug, result.Version);
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is HttpRequestException or ArgumentException or InvalidOperationException
+            or InvalidDataException or JsonException or TaskCanceledException)
         {
             System.Diagnostics.Trace.TraceWarning("Profile snapshot publication failed: {0}", ex);
-            ShareStatus = LocalizationService.Instance["Profiles.PublishFailed"];
+            var key = ModpackPublishException.MessageKey(ex);
+            ShareStatus = LocalizationService.Instance[key == "Catalog.PublishFailed" ? "Profiles.PublishFailed" : key];
         }
         finally
         {

@@ -344,7 +344,7 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable
         {
             case "profiles" when currentGame is not null:
                 Profiles?.Dispose();
-                Profiles = new ProfilesViewModel(currentGame, () => OpenGame(currentGame), Accounts.ProfilePublisher);
+                Profiles = new ProfilesViewModel(currentGame, () => OpenGame(currentGame), ModpackPublishGateway.For(modpackApi));
                 CurrentPage = Profiles;
                 ActiveNav = "profiles";
                 OnPropertyChanged(nameof(Profiles));

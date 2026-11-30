@@ -1,0 +1,7 @@
+{
+  "_source": "PhaketServer Phaket.Api/Packages.cs (PackageSnapshot, PackageItem, GamePin, DepotPin); the server deserializes with UnmappedMemberHandling.Disallow, so a client field outside these lists is a 400",
+  "snapshot": ["schemaVersion", "items", "game"],
+  "item": ["modName", "modVersion", "source", "modId", "repo", "tag", "assetId", "sha256", "link", "dependencies", "manualPath", "rules"],
+  "game": ["store", "buildId", "depots", "manifests"],
+  "depot": ["id", "manifestId"]
+}

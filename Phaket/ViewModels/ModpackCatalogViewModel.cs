@@ -750,8 +750,7 @@ public partial class ModpackCatalogViewModel : ViewModelBase, IDisposable
         catch (Exception ex)
         {
             System.Diagnostics.Trace.TraceWarning("Modpack publication failed: {0}", ex);
-            PublishMessage = LocalizationService.Instance[ex is ArgumentException or InvalidOperationException
-                ? "Catalog.PublishInvalid" : "Catalog.PublishFailed"];
+            PublishMessage = LocalizationService.Instance[ModpackPublishException.MessageKey(ex)];
         }
         finally { IsPublishing = false; }
     }

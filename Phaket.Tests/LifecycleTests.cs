@@ -100,20 +100,6 @@ public sealed class LifecycleTests
         }
     }
 
-    private sealed class StubProfilePublisher : IProfilePublishService
-    {
-        public ProfilePublishRequest? Last { get; private set; }
-        public Exception? Failure { get; set; }
-
-        public Task<ProfilePublishResult> PublishAsync(ProfilePublishRequest request, CancellationToken cancellationToken = default)
-        {
-            Last = request;
-            return Failure is null
-                ? Task.FromResult(new ProfilePublishResult(request.Slug, 2))
-                : Task.FromException<ProfilePublishResult>(Failure);
-        }
-    }
-
     private sealed class RegistrationHandler(string fingerprint, List<string> paths) : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
@@ -537,32 +523,56 @@ public sealed class LifecycleTests
         string root = TestAccounts.TempPath();
         var language = LocalizationService.Instance.CurrentLanguage;
         LocalizationService.Instance.CurrentLanguage = "pl-PL";
-        var publisher = new StubProfilePublisher();
+        var publisher = new RecordingPublisher();
         try
         {
+            TestCatalog.Seed(root);
             var profile = new ProfileStore(root).AddProfile("among-us", "Mój profil",
-                [new ModEntry { Name = "Mod A", Version = "1.2" }]);
+                [new ModEntry { Name = "Mod A", Version = "1.2" }, new ModEntry { Name = "Off", Version = "1", Enabled = false }]);
             var vm = new ProfilesViewModel(Game(), () => { }, root, publisher: publisher);
             vm.SelectCommand.Execute(vm.Profiles.Single(item => item.Id == profile.Id));
             Assert.True(vm.CanPublish);
 
             await vm.PublishProfileCommand.ExecuteAsync(null);
 
-            var request = publisher.Last!;
-            Assert.Equal("moj-profil", request.Slug);
-            Assert.Equal("among-us", request.GameId);
-            Assert.Equal("Mój profil", request.Name);
-            Assert.Equal(1, request.Snapshot.GetProperty("schemaVersion").GetInt32());
-            var item = request.Snapshot.GetProperty("items")[0];
-            Assert.Equal("Mod A", item.GetProperty("modName").GetString());
-            Assert.Equal("1.2", item.GetProperty("modVersion").GetString());
+            // PAK-155: the same package contract as the catalog: catalog full name, source and id.
+            var (pack, slug, createNew) = publisher.Requests.Single();
+            Assert.Equal("moj-profil", slug);
+            Assert.True(createNew);
+            Assert.Equal("among-us", pack.GameId);
+            Assert.Equal("Mój profil", pack.Name);
+            var item = Assert.Single(pack.Items);
+            Assert.Equal(("Owner-Mod_A", "1.2", "thunderstore", TestCatalog.ModAId), (item.Name, item.Version, item.Source, item.ModId));
             Assert.Contains("moj-profil", vm.ShareStatus);
+
+            publisher.Failure = new ModpackPublishException(409, "COMPATIBILITY_BLOCKED");
+            await vm.PublishProfileCommand.ExecuteAsync(null);
+            Assert.Equal(LocalizationService.Instance["Catalog.PublishError.COMPATIBILITY_BLOCKED"], vm.ShareStatus);
 
             publisher.Failure = new HttpRequestException("offline");
             await vm.PublishProfileCommand.ExecuteAsync(null);
             Assert.Equal(LocalizationService.Instance["Profiles.PublishFailed"], vm.ShareStatus);
         }
         finally { LocalizationService.Instance.CurrentLanguage = language; if (Directory.Exists(root)) Directory.Delete(root, true); }
+    }
+
+    // PAK-155: a profile mod the catalog does not know is named, and nothing is sent.
+    [AvaloniaFact]
+    public async Task A_profile_with_a_mod_outside_the_catalog_is_not_published()
+    {
+        string root = TestAccounts.TempPath();
+        var publisher = new RecordingPublisher();
+        try
+        {
+            TestCatalog.Seed(root);
+            var profile = new ProfileStore(root).AddProfile("among-us", "Profil", [new ModEntry { Name = "Nieznany mod", Version = "1" }]);
+            var vm = new ProfilesViewModel(Game(), () => { }, root, publisher: publisher);
+            vm.SelectCommand.Execute(vm.Profiles.Single(item => item.Id == profile.Id));
+            await vm.PublishProfileCommand.ExecuteAsync(null);
+            Assert.Empty(publisher.Requests);
+            Assert.Equal(string.Format(LocalizationService.Instance["Profiles.PublishUnresolved"], "Nieznany mod"), vm.ShareStatus);
+        }
+        finally { if (Directory.Exists(root)) Directory.Delete(root, true); }
     }
 
     [Fact]

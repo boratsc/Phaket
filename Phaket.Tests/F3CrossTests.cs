@@ -82,27 +82,6 @@ public class F3CrossTests
         }
     }
 
-    // Stands in for the package service: a slug is taken once, so every later publication must be a version.
-    private sealed class ServerLikeProfilePublisher : IProfilePublishService
-    {
-        private readonly Dictionary<string, int> versions = new(StringComparer.Ordinal);
-        public List<ProfilePublishRequest> Requests { get; } = [];
-
-        public Task<ProfilePublishResult> PublishAsync(ProfilePublishRequest request, CancellationToken cancellationToken = default)
-        {
-            Requests.Add(request);
-            if (request.CreateNew)
-            {
-                if (versions.ContainsKey(request.Slug))
-                    return Task.FromException<ProfilePublishResult>(new InvalidOperationException("PACKAGE_SLUG_TAKEN"));
-                versions[request.Slug] = 1;
-            }
-            else if (versions.TryGetValue(request.Slug, out int stored)) versions[request.Slug] = ++stored;
-            else return Task.FromException<ProfilePublishResult>(new InvalidOperationException("PACKAGE_NOT_FOUND"));
-            return Task.FromResult(new ProfilePublishResult(request.Slug, versions[request.Slug]));
-        }
-    }
-
     private sealed class NoCommunities : ICommunitiesApiClient
     {
         public bool IsDemoMode => false;
@@ -247,7 +226,8 @@ public class F3CrossTests
         string root = TestAccounts.TempPath();
         var language = LocalizationService.Instance.CurrentLanguage;
         LocalizationService.Instance.CurrentLanguage = "pl-PL";
-        var publisher = new ServerLikeProfilePublisher();
+        var publisher = new RecordingPublisher();
+        TestCatalog.Seed(root);
         var profile = new ProfileStore(root).AddProfile("among-us", "Mój profil",
             [new ModEntry { Name = "Mod A", Version = "1.2" }]);
         var vm = new ProfilesViewModel(Game(), () => { }, root, publisher: publisher);

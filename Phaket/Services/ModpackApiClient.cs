@@ -9,6 +9,29 @@ public sealed record ModpackSearchPage(IReadOnlyList<ModpackDefinition> Packages
 public sealed record ModpackDetail(ModpackDefinition Package, bool IsOffline = false);
 public sealed record ModpackPublishResult(string Slug, int Version);
 
+// A publication the server refused: its stable error code (null when the body named none).
+public sealed class ModpackPublishException(int status, string? code)
+    : HttpRequestException($"package publication refused: {status} {code}")
+{
+    public int Status { get; } = status;
+    public string? Code { get; } = code;
+
+    // The message key for the user, pl/en (Catalog.PublishError.<CODE>), else the generic failure.
+    public static string MessageKey(Exception ex) => ex switch
+    {
+        ModpackPublishException { Code: { } code } when Known.Contains(code) => "Catalog.PublishError." + code,
+        ModpackPublishException { Code: { } code } when code.StartsWith("DEVICE_", StringComparison.Ordinal) => "Catalog.PublishError.DEVICE",
+        ArgumentException or InvalidOperationException => "Catalog.PublishInvalid",
+        _ => "Catalog.PublishFailed",
+    };
+
+    private static readonly HashSet<string> Known = new(StringComparer.Ordinal)
+    {
+        "PACKAGE_SLUG_TAKEN", "COMPATIBILITY_BLOCKED", "PACKAGE_MOD_NOT_FOUND", "PACKAGE_DEPENDENCY_INVALID",
+        "PACKAGE_INVALID_RULE", "PACKAGE_SCHEMA_UNSUPPORTED", "INVALID_PACKAGE", "RATE_LIMITED",
+    };
+}
+
 public interface IModpackApiClient
 {
     Task<ModpackSearchPage> SearchAsync(string gameId, string? query, string? cursor = null, CancellationToken cancellationToken = default);
@@ -121,8 +144,10 @@ public sealed class ModpackApiClient : IModpackApiClient, IDisposable
                 repo = item.Source == "github" ? item.Repository : null,
                 tag = item.Source == "github" ? item.Tag : null,
                 assetId = item.Source == "github" ? item.AssetId : null,
+                // A GitHub asset's hash travels when the pack knows it (PAK-155); the local archive
+                // path of a Nexus item never leaves the device.
+                sha256 = item.Source == "github" ? item.Sha256 : null,
                 link = item.Source == "nexus" ? item.Link : null,
-                manualPath = item.Source == "nexus" ? item.ManualPath : null,
                 dependencies = item.Dependencies.Where(names.Contains).Distinct(StringComparer.Ordinal).ToArray(),
                 rules = Array.Empty<object>()
             }).ToArray()
@@ -142,7 +167,8 @@ public sealed class ModpackApiClient : IModpackApiClient, IDisposable
         foreach (var (name, value) in headers)
             if (!request.Headers.Contains(name)) request.Headers.TryAddWithoutValidation(name, value);
         using var response = await http.SendAsync(request, cancellationToken);
-        response.EnsureSuccessStatusCode();
+        if (!response.IsSuccessStatusCode)
+            throw new ModpackPublishException((int)response.StatusCode, await ErrorCodeAsync(response, cancellationToken));
         await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
         using var json = await JsonDocument.ParseAsync(stream, cancellationToken: cancellationToken);
         JsonElement root = json.RootElement;
@@ -150,6 +176,20 @@ public sealed class ModpackApiClient : IModpackApiClient, IDisposable
             !root.TryGetProperty("version", out var version) || !version.TryGetInt32(out int number) || number < 1)
             throw new InvalidDataException("The package service returned an invalid publication result.");
         return new ModpackPublishResult(slug, number);
+    }
+
+    // The server answers a refusal as {"error":{"code":"PACKAGE_SLUG_TAKEN",...}}; anything else is no code.
+    private static async Task<string?> ErrorCodeAsync(HttpResponseMessage response, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
+            using var json = await JsonDocument.ParseAsync(stream, cancellationToken: cancellationToken);
+            return json.RootElement.TryGetProperty("error", out var error) && error.ValueKind == JsonValueKind.Object
+                && error.TryGetProperty("code", out var code) && code.GetString() is { Length: > 0 and <= 64 } value
+                && value.All(c => char.IsAsciiLetterUpper(c) || char.IsAsciiDigit(c) || c == '_') ? value : null;
+        }
+        catch (JsonException) { return null; }
     }
 
     public void Dispose() { if (ownsHttp) http.Dispose(); }
@@ -180,7 +220,8 @@ public sealed class ModpackApiClient : IModpackApiClient, IDisposable
                     && item.AssetId is null && item.Sha256 is null && item.ManualPath is null,
                 "github" => item.ModId is null && item.Repository is { Length: <= 200 } repo &&
                     Regex.IsMatch(repo, "^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$", RegexOptions.CultureInvariant) &&
-                    Text(item.Tag, 100) && Text(item.AssetId, 200) && item.Link is null && item.ManualPath is null,
+                    Text(item.Tag, 100) && Text(item.AssetId, 200) && item.ManualPath is null
+                    && (item.Sha256 is null || Regex.IsMatch(item.Sha256, "^[a-fA-F0-9]{64}$", RegexOptions.CultureInvariant)),
                 "nexus" => item.ModId is null && item.Repository is null && item.Tag is null && item.AssetId is null &&
                     Uri.TryCreate(item.Link, UriKind.Absolute, out var uri) && uri.Scheme == Uri.UriSchemeHttps && Text(item.ManualPath, 500),
                 _ => false

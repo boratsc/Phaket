@@ -144,7 +144,7 @@ public sealed class DeviceKeyTests
     }
 
     [Fact]
-    public async Task Profile_publish_uses_signed_create_and_version_routes()
+    public async Task Package_publish_uses_signed_create_and_version_routes()
     {
         var secretStore = new MemorySecretStore();
         await secretStore.SetAsync(DeviceKeyStore.SecretKey, new byte[32], cancellationToken: TestContext.Current.CancellationToken);
@@ -160,14 +160,17 @@ public sealed class DeviceKeyTests
             _ => "{\"slug\":\"test-pack\",\"version\":2}"
         })), requests);
         var identityServices = new DeviceIdentityServices(keys, signer, CreateHandler);
-        var service = identityServices.CreateProfilePublisher(endpoint, CreateHandler());
-        using var snapshot = JsonDocument.Parse("""{"schemaVersion":1,"items":[{"modName":"Mod A","modVersion":"1","source":"github","repo":"owner/repo","tag":"v1","assetId":"mod.zip"}]}""");
+        string root = TestAccounts.TempPath();
+        using var api = new ModpackApiClient(identityServices.CreateHttpClient(endpoint), root, signer);
+        var pack = new ModpackDefinition
+        {
+            Name = "Test pack", GameId = "among-us",
+            Items = [new ModpackMod { Name = "Mod A", Version = "1", Source = "github", Repository = "owner/repo", Tag = "v1", AssetId = "mod.zip" }]
+        };
 
         await identityServices.RegisterDeviceAsync(endpoint, cancellationToken: TestContext.Current.CancellationToken);
-        Assert.Equal(new ProfilePublishResult("test-pack", 1), await service.PublishAsync(
-            new ProfilePublishRequest("test-pack", "among-us", "Test pack", "", snapshot.RootElement), cancellationToken: TestContext.Current.CancellationToken));
-        Assert.Equal(new ProfilePublishResult("test-pack", 2), await service.PublishAsync(
-            new ProfilePublishRequest("test-pack", "among-us", "Test pack", "", snapshot.RootElement, CreateNew: false), cancellationToken: TestContext.Current.CancellationToken));
+        Assert.Equal(new ModpackPublishResult("test-pack", 1), await api.PublishAsync(pack, "test-pack", true, TestContext.Current.CancellationToken));
+        Assert.Equal(new ModpackPublishResult("test-pack", 2), await api.PublishAsync(pack, "test-pack", false, TestContext.Current.CancellationToken));
 
         Assert.Equal(["/devices", "/packages", "/packages/test-pack/versions"], requests.Select(request => request.Path));
         Assert.All(requests, request => Assert.Equal("POST", request.Method));
@@ -301,6 +304,78 @@ public sealed class DeviceKeyTests
 
     // PAK-83: a key store that cannot hand out the device key stops the request before the signer
     // would have sent it — no half-signed publication ever reaches the server.
+    // PAK-155: the server's refusal code reaches the user, and a Nexus item's local archive path
+    // never leaves the device.
+    [Fact]
+    public async Task A_refused_publication_keeps_the_server_code_and_sends_no_local_path()
+    {
+        string root = TestAccounts.TempPath();
+        Directory.CreateDirectory(root);
+        try
+        {
+            var secretStore = new MemorySecretStore();
+            await secretStore.SetAsync(DeviceKeyStore.SecretKey, new byte[32], cancellationToken: TestContext.Current.CancellationToken);
+            var keys = new DeviceKeyStore(secretStore, Path.Combine(root, "settings.json"));
+            var signer = new DeviceKeySigner(keys, registerBeforeSigning: false);
+            var capture = new CaptureHandler((_, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.Conflict)
+            {
+                Content = new StringContent("""{"error":{"code":"PACKAGE_SLUG_TAKEN","message":"taken"}}""", Encoding.UTF8, "application/json")
+            }));
+            using var api = new ModpackApiClient(new HttpClient(capture) { BaseAddress = new Uri("https://api.example.test/") }, root, signer);
+            var pack = new ModpackDefinition
+            {
+                Name = "Pack", GameId = "valheim",
+                Items = [new ModpackMod { Name = "Nexus mod", Version = "1", Source = "nexus",
+                    Link = "https://www.nexusmods.com/valheim/mods/1", ManualPath = "/home/someone/Downloads/mod.zip" }]
+            };
+            var refused = await Assert.ThrowsAsync<ModpackPublishException>(() => api.PublishAsync(pack, "pack", true, TestContext.Current.CancellationToken));
+            Assert.Equal(("PACKAGE_SLUG_TAKEN", 409), (refused.Code, refused.Status));
+            Assert.Equal("Catalog.PublishError.PACKAGE_SLUG_TAKEN", ModpackPublishException.MessageKey(refused));
+            var sent = Encoding.UTF8.GetString(Assert.Single(capture.Requests).Body);
+            Assert.DoesNotContain("manualPath", sent, StringComparison.Ordinal);
+            Assert.DoesNotContain("/home/someone", sent, StringComparison.Ordinal);
+        }
+        finally { if (Directory.Exists(root)) Directory.Delete(root, true); }
+    }
+
+    // PAK-155: every field the client sends is one the server's strict records know (fixture mirrors them).
+    [Fact]
+    public async Task Every_published_field_is_part_of_the_server_contract()
+    {
+        string root = TestAccounts.TempPath();
+        Directory.CreateDirectory(root);
+        try
+        {
+            using var contract = JsonDocument.Parse(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "fixtures", "package-snapshot-contract.json")));
+            HashSet<string> Allowed(string name) => contract.RootElement.GetProperty(name).EnumerateArray().Select(e => e.GetString()!).ToHashSet();
+            var secretStore = new MemorySecretStore();
+            await secretStore.SetAsync(DeviceKeyStore.SecretKey, new byte[32], cancellationToken: TestContext.Current.CancellationToken);
+            var keys = new DeviceKeyStore(secretStore, Path.Combine(root, "settings.json"));
+            var capture = new CaptureHandler((_, _) => Task.FromResult(JsonResponse("""{"slug":"all","version":1}""")));
+            using var api = new ModpackApiClient(new HttpClient(capture) { BaseAddress = new Uri("https://api.example.test/") }, root,
+                new DeviceKeySigner(keys, registerBeforeSigning: false));
+            var pack = new ModpackDefinition
+            {
+                Name = "All sources", GameId = "among-us",
+                Items =
+                [
+                    new ModpackMod { Name = "T", Version = "1", Source = "thunderstore", ModId = "11111111-1111-4111-8111-111111111111" },
+                    new ModpackMod { Name = "S", Version = "1", Source = "susmodder", ModId = "13" },
+                    new ModpackMod { Name = "G", Version = "v1", Source = "github", Repository = "o/r", Tag = "v1", AssetId = "1",
+                        Sha256 = new string('a', 64), Dependencies = ["T"] },
+                    new ModpackMod { Name = "N", Version = "1", Source = "nexus", Link = "https://www.nexusmods.com/amongus/mods/1", ManualPath = "/x/m.zip" },
+                ]
+            };
+            await api.PublishAsync(pack, "all", true, TestContext.Current.CancellationToken);
+            using var body = JsonDocument.Parse(Assert.Single(capture.Requests).Body);
+            var snapshot = body.RootElement.GetProperty("snapshot");
+            Assert.Subset(Allowed("snapshot"), snapshot.EnumerateObject().Select(p => p.Name).ToHashSet());
+            foreach (var item in snapshot.GetProperty("items").EnumerateArray())
+                Assert.Subset(Allowed("item"), item.EnumerateObject().Select(p => p.Name).ToHashSet());
+        }
+        finally { if (Directory.Exists(root)) Directory.Delete(root, true); }
+    }
+
     [Fact]
     public async Task Unavailable_key_store_stops_signed_publish_before_any_http()
     {

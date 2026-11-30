@@ -19,7 +19,6 @@ public partial class AccountsViewModel : ViewModelBase
     public SteamSigninDialogViewModel SteamSignin { get; }
     public DeviceIdentityViewModel DeviceIdentity { get; }
     // The signed profile publication client the profiles page publishes with; created once per window.
-    public IProfilePublishService ProfilePublisher { get; }
 
     public AccountsViewModel() : this(new AccountServices()) { }
 
@@ -33,7 +32,6 @@ public partial class AccountsViewModel : ViewModelBase
         var identityServices = DeviceIdentityServices.Current is { } configured && ReferenceEquals(configured.KeyStore, accounts.DeviceKeys)
             ? configured : new DeviceIdentityServices(accounts.DeviceKeys, new DeviceKeySigner(accounts.DeviceKeys));
         var signer = DeviceIdentityServices.Current is null ? new DeviceKeySigner(accounts.DeviceKeys, registerBeforeSigning: false) : identityServices.Signer;
-        ProfilePublisher = identityServices.CreateProfilePublisher(CatalogSettings.Load());
         DeviceIdentity = new DeviceIdentityViewModel(accounts.DeviceKeys, signer,
             ct => identityServices.RegisterDeviceAsync(CatalogSettings.Load(), ct));
         _ = SteamSignin.RefreshCommand.ExecuteAsync(null);

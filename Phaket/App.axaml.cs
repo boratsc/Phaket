@@ -45,8 +45,7 @@ public partial class App : Application
                 if (open) onboardingWindow.Show();
             };
             onboarding.VisibilityChanged += firstRunWindow;
-            // The shell owns the one and only profile publisher (Accounts.ProfilePublisher);
-            // building another one here would leak a second HttpClient for the same identity.
+            // Profiles and packs publish through the shell's one package API client (PAK-155).
             var shell = new MainWindow(new ViewModels.MainWindowViewModel(accounts, settings, signer: identity.CommunitySigner, onboarding: onboarding));
             // Exit never runs for a shutdown that was cancelled, and a cancelled shutdown can happen
             // while the first-run wizard is open; the shell's view model is disposed by its own Closed.

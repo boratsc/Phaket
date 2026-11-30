@@ -39,15 +39,6 @@ public sealed class DeviceIdentityServices
         return CreateHttpClient(address, CommunitySigner, TimeSpan.FromSeconds(15), httpMessageHandlerFactory());
     }
 
-    public HttpProfilePublishService CreateProfilePublisher(string endpoint) =>
-        CreateProfilePublisher(endpoint, httpMessageHandlerFactory());
-
-    public HttpProfilePublishService CreateProfilePublisher(string endpoint, HttpMessageHandler handler)
-    {
-        Uri address = NormalizeEndpoint(endpoint);
-        return new(CreateHttpClient(address, Signer, TimeSpan.FromSeconds(15), handler), address, Signer);
-    }
-
     public async Task RegisterDeviceAsync(string endpoint, CancellationToken cancellationToken = default)
     {
         Uri normalized = NormalizeEndpoint(endpoint);
