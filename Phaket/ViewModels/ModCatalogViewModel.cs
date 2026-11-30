@@ -417,7 +417,7 @@ public partial class ModCatalogViewModel : ViewModelBase, IDisposable
             InstallStatus = (result.Success ? loc["ModInstall.Success"]
                 : result.ErrorCode is { } code && ErrorMessages.TryGetTemplate(code, loc.CurrentLanguage, out _)
                     ? ErrorMessages.Format(code, loc.CurrentLanguage, result.ErrorParameters)
-                    : loc["ModInstall.Failed"]) + hint;
+                    : loc["ModInstall.Failed"]) + (result.Success ? hint : ""); // a refusal wrote nothing: no save-copy news after it
             ClearInstall(); installedChanged?.Invoke();
         }
         catch (Exception) { ClearInstall(); installedChanged?.Invoke(); InstallStatus = LocalizationService.Instance["ModInstall.Failed"]; }
