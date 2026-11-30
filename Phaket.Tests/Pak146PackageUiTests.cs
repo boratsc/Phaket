@@ -196,10 +196,10 @@ public sealed class Pak146PackageUiTests : IDisposable
         Assert.True(otherSession.SelectedPackage!.IsVanilla);
     }
 
-    // PAK-146 review: materialization is disabled, so "Graj" on a chosen package ends in the one
-    // plain notice, nothing is created at the target, and no launch (and no Steam request) happens.
+    // PAK-146 (re-enabled in 0.1): "Graj" on a chosen package builds its tree beside the game from
+    // the vanilla cache and starts the game from that tree, never through Steam.
     [AvaloniaFact]
-    public async Task SelectedPackage_IsRefusedWithoutCreatingOrLaunchingAnything()
+    public async Task SelectedPackage_MaterializesAndLaunchesFromPreparedRoot()
     {
         var cache = Cache("cache-launch");
         AddPackage("server-a", "Serwer A", cache);
@@ -207,57 +207,42 @@ public sealed class Pak146PackageUiTests : IDisposable
         vm.SelectedPackage = Package(vm, "server-a");
         vm.HelperArguments = OperatingSystem.IsWindows() ? "-n 30 127.0.0.1" : "";
         var steamCalls = SteamLaunchGuard.RequestedUris.Count;
-        var directoriesBefore = TreeListing(appData);
         try
         {
             await Run(vm.PlayCommand);
 
-            Assert.False(Directory.Exists(Target("server-a")));
-            Assert.False(Directory.Exists(Target("server-a") + PackageMaterializer.PartialSuffix));
-            Assert.Null(vm.LastLaunch);
-            // The root is the package's name only, never a launch target for a missing tree.
-            Assert.Null(vm.PackageLaunchRoot);
-            Assert.False(vm.SelectedPackageIsReady);
-            Assert.Equal(CoreRefusal, vm.StatusMessage);
+            var target = Target("server-a");
+            Assert.True(File.Exists(Path.Combine(target, "Among Us.exe")));
+            Assert.False(Directory.Exists(target + PackageMaterializer.PartialSuffix));
+            Assert.True(vm.SelectedPackageIsReady);
+            Assert.Equal(target, vm.PackageLaunchRoot);
+            Assert.True(vm.LastLaunch is { Started: true }, vm.LastLaunch?.Failure);
+            Assert.Equal(LocalizationService.Instance["Game.PackageLaunched"], vm.StatusMessage);
             Assert.Equal(steamCalls, SteamLaunchGuard.RequestedUris.Count);
-            Assert.Equal(directoriesBefore, TreeListing(appData));
             Assert.False(vm.IsPreparingPackage);
         }
         finally { StopFixtures(); }
     }
 
-    // The same notice on "Przygotuj", in both languages, without jargon, and with no hidden second
-    // attempt: the command finishes, nothing is written and the user may click again (same answer).
     [AvaloniaFact]
-    public async Task PrepareCommand_ShowsTheDisabledNoticeInBothLanguagesAndWritesNothing()
+    public async Task PrepareCommand_BuildsTheTreeAndSaysReadyInBothLanguages()
     {
         var language = LocalizationService.Instance.CurrentLanguage;
         try
         {
-            var cache = Cache("cache-disabled-notice");
+            var cache = Cache("cache-ready-notice");
             AddPackage("server-a", "Serwer A", cache);
             var vm = Vm(Item());
             vm.SelectedPackage = Package(vm, "server-a");
-            var directoriesBefore = TreeListing(appData);
-            foreach (var (locale, expected) in new[]
-            {
-                ("pl-PL", "tymczasowo wyłączone"),
-                ("en", "temporarily disabled"),
-            })
-            {
-                LocalizationService.Instance.CurrentLanguage = locale;
-                await Run(vm.PreparePackageCommand);
-                // A disabled feature keeps its own code and message; a cancellation would be said
-                // differently (see Cancellation_ShowsMessageAndLeavesNoPartialTree).
-                Assert.Equal(CoreRefusalIn(locale), vm.StatusMessage);
-                Assert.NotEqual(LocalizationService.Instance["Game.PackagePrepareCancelled"], vm.StatusMessage);
-                Assert.Contains(expected, vm.StatusMessage);
-                foreach (var banned in new[] { "materializ", "reflink", "CoW", "ARTIFACT", "PackageMaterializationDisabled" })
-                    Assert.DoesNotContain(banned, vm.StatusMessage, StringComparison.OrdinalIgnoreCase);
-                Assert.False(Directory.Exists(Target("server-a")));
-                Assert.Equal(directoriesBefore, TreeListing(appData));
-                Assert.True(vm.CanPreparePackage);
-            }
+            LocalizationService.Instance.CurrentLanguage = "pl-PL";
+            await Run(vm.PreparePackageCommand);
+            Assert.Equal(LocalizationService.Instance["Game.PackageReady"], vm.StatusMessage);
+            Assert.True(File.Exists(Path.Combine(Target("server-a"), "Among Us.exe")));
+            Assert.True(vm.SelectedPackageIsReady);
+            Assert.False(vm.CanPreparePackage);
+            LocalizationService.Instance.CurrentLanguage = "en";
+            foreach (var banned in new[] { "materializ", "reflink", "CoW", "ARTIFACT" })
+                Assert.DoesNotContain(banned, LocalizationService.Instance["Game.PackageReady"], StringComparison.OrdinalIgnoreCase);
         }
         finally
         {
@@ -265,8 +250,6 @@ public sealed class Pak146PackageUiTests : IDisposable
         }
     }
 
-    // A cancelled preparation: the command's cancellation is said in the same one line, no tree is
-    // written, the page is usable again, and nothing was started.
     [AvaloniaFact]
     public async Task Cancellation_ShowsMessageAndLeavesNoPartialTree()
     {
@@ -318,7 +301,9 @@ public sealed class Pak146PackageUiTests : IDisposable
         vm.MaterializerOverride = null;
         await Run(vm.PreparePackageCommand);
 
-        Assert.Equal(CoreRefusal, vm.StatusMessage);
+        // The real materializer stops before writing and names a leftover; it never adopts one.
+        Assert.NotEqual(LocalizationService.Instance["Game.PackageReady"], vm.StatusMessage);
+        Assert.Contains(PackageMaterializer.PartialSuffix, vm.StatusMessage);
         Assert.Equal("previous package", File.ReadAllText(Path.Combine(orphan, "old.txt")));
         Assert.Equal("someone else's folder", File.ReadAllText(Path.Combine(partial, "keep.txt")));
         Assert.False(Directory.Exists(Target("server-a")));
@@ -569,15 +554,19 @@ public sealed class Pak146PackageUiTests : IDisposable
         vm.LoadPackages();
         vm.SelectedPackage = Package(vm, "server-a");
         Assert.False(vm.SelectedPackageIsReady);
-        // PAK-146 review: preparing a package is disabled, so the page says the one plain notice
-        // and neither builds a tree nor falls back to Steam. Vanilla above is unaffected.
+        // The package builds beside the game and starts directly; vanilla above is unaffected.
         await Run(vm.PreparePackageCommand);
-        Assert.False(vm.SelectedPackageIsReady);
-        Assert.Equal(CoreRefusal, vm.StatusMessage);
-        Assert.False(Directory.Exists(Target("server-a")));
-        await Run(vm.PlayCommand);
-        Assert.Null(vm.LastLaunch);
-        Assert.Equal(CoreRefusal, vm.StatusMessage);
+        Assert.True(vm.SelectedPackageIsReady);
+        Assert.Equal(LocalizationService.Instance["Game.PackageReady"], vm.StatusMessage);
+        Assert.True(File.Exists(Path.Combine(Target("server-a"), "Among Us.exe")));
+        try
+        {
+            vm.HelperArguments = OperatingSystem.IsWindows() ? "-n 30 127.0.0.1" : "";
+            await Run(vm.PlayCommand);
+            Assert.True(vm.LastLaunch is { Started: true }, vm.LastLaunch?.Failure);
+            Assert.Equal(LocalizationService.Instance["Game.PackageLaunched"], vm.StatusMessage);
+        }
+        finally { StopFixtures(); }
         Assert.Equal(1, vanillaRequests);
         Assert.Equal(steamCalls, SteamLaunchGuard.RequestedUris.Count);
     }

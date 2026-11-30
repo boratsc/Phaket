@@ -536,11 +536,10 @@ public sealed class AmongUsE2ETests
         AssertNoTemps(fixture.Root);
     }
 
-    // PAK-146 review: the disk-full refusal is no longer reached (materialization is disabled),
-    // but "no space" must still never end in a partial package: the earlier refusal is asserted
-    // here, and it is bilingual.
+    // PAK-146 (re-enabled in 0.1): "no space" is refused before anything is created and never
+    // ends in a partial package; the refusal is bilingual.
     [Fact]
-    public async Task Disabled_materialization_leaves_no_partial_package()
+    public async Task Disk_full_leaves_no_partial_package()
     {
         var root = Directory.CreateTempSubdirectory("phaket-among-us-disk-full-").FullName;
         try
@@ -556,7 +555,7 @@ public sealed class AmongUsE2ETests
             var error = await Assert.ThrowsAsync<PhaketException>(() => PackageMaterializer.MaterializeAsync(
                 source, target, null, cloner, Ct, freeBytes: _ => 0));
 
-            Assert.Equal(PackageMaterializer.DisabledCode, error.Error.Code);
+            Assert.Equal(ErrorCodes.DiskFull, error.Error.Code);
             Assert.NotEmpty(error.LocalizedMessage("pl-PL"));
             Assert.NotEmpty(error.LocalizedMessage("en"));
             Assert.Equal(0, cloner.Clones);

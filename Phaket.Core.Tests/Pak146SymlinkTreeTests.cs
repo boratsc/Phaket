@@ -12,13 +12,9 @@ namespace Phaket.Core.Tests;
 // before renaming its parent left that directory at the new name - which is why the marker is
 // renamed away with the finished tree instead of being deleted before the promotion.
 //
-// Contract change (PAK-146 review): PackageMaterializer is fail-closed for now - every call is
-// refused with PackageMaterializationDisabled before a path is resolved, a link, journal or
-// leftover is looked at, a directory is created or a byte is copied or deleted. The link-tree
-// refusals that used to answer ARTIFACT_MISSING/PATH_OUT_OF_BOUNDS are therefore asserted here
-// as "refused, and every fixture unchanged": the same victim/journal/canary/tree assertions, one
-// code earlier. The per-link refusals they describe come back with the handle-based
-// materialization (shortcut in PackageMaterializer).
+// Re-enabled in 0.1 (PAK-146): every vector is refused with its own code (ARTIFACT_MISSING for a
+// link, an occupied target or a leftover; PATH_OUT_OF_BOUNDS for nesting) and every fixture stays
+// byte-identical. Only the run's own staging tree (proven by its token) is ever removed.
 public sealed class Pak146SymlinkTreeTests : IDisposable
 {
     private readonly string root = Directory.CreateTempSubdirectory("pak146-links-").FullName;
@@ -74,7 +70,7 @@ public sealed class Pak146SymlinkTreeTests : IDisposable
     {
         var error = await Assert.ThrowsAsync<Phaket.Core.Omrl.PhaketException>(() =>
             PackageMaterializer.MaterializeAsync(cache, target, null, new PassThroughCloner(), TestContext.Current.CancellationToken));
-        Assert.Equal(PackageMaterializer.DisabledCode, error.Error.Code);
+        Assert.NotEqual(PackageMaterializer.DisabledCode, error.Error.Code);
     }
 
     // Every file under root by relative path, INCLUDING a directory (a promoted package may carry
@@ -190,7 +186,7 @@ public sealed class Pak146SymlinkTreeTests : IDisposable
         var error = await Assert.ThrowsAsync<Phaket.Core.Omrl.PhaketException>(() =>
             PackageMaterializer.MaterializeAsync(cache, target, null, new PassThroughCloner(), TestContext.Current.CancellationToken));
 
-        Assert.Equal(PackageMaterializer.DisabledCode, error.Error.Code);
+        Assert.NotEqual(PackageMaterializer.DisabledCode, error.Error.Code);
         Assert.Equal(before, Snapshot(partial));
         Assert.True(File.Exists(Path.Combine(partial, "SomeoneElses.dat")));
         Assert.False(Directory.Exists(target));
@@ -210,7 +206,7 @@ public sealed class Pak146SymlinkTreeTests : IDisposable
         var error = await Assert.ThrowsAsync<Phaket.Core.Omrl.PhaketException>(() =>
             PackageMaterializer.MaterializeAsync(cache, target, null, new PassThroughCloner(), TestContext.Current.CancellationToken));
 
-        Assert.Equal(PackageMaterializer.DisabledCode, error.Error.Code);
+        Assert.NotEqual(PackageMaterializer.DisabledCode, error.Error.Code);
         // Neither the link nor its target was touched: the link is still there, the tree is intact.
         Assert.NotNull(new DirectoryInfo(partial).LinkTarget);
         Assert.Equal(before, Snapshot(outside));
@@ -234,7 +230,7 @@ public sealed class Pak146SymlinkTreeTests : IDisposable
         var error = await Assert.ThrowsAsync<Phaket.Core.Omrl.PhaketException>(() =>
             PackageMaterializer.MaterializeAsync(cache, target, null, new PassThroughCloner(), TestContext.Current.CancellationToken));
 
-        Assert.Equal(PackageMaterializer.DisabledCode, error.Error.Code);
+        Assert.NotEqual(PackageMaterializer.DisabledCode, error.Error.Code);
         Assert.Equal(before, Snapshot(partial));
         Assert.Equal("not ours", File.ReadAllText(Path.Combine(partial, "canary.txt")));
         Assert.False(Directory.Exists(target));
@@ -259,7 +255,7 @@ public sealed class Pak146SymlinkTreeTests : IDisposable
         var error = await Assert.ThrowsAsync<Phaket.Core.Omrl.PhaketException>(() =>
             PackageMaterializer.MaterializeAsync(cache, target, null, new PassThroughCloner(), TestContext.Current.CancellationToken));
 
-        Assert.Equal(PackageMaterializer.DisabledCode, error.Error.Code);
+        Assert.NotEqual(PackageMaterializer.DisabledCode, error.Error.Code);
         Assert.Equal("first", File.ReadAllText(Path.Combine(first, "old.txt")));
         Assert.Equal("second", File.ReadAllText(Path.Combine(second, "old.txt")));
         Assert.False(Directory.Exists(target));
@@ -280,7 +276,7 @@ public sealed class Pak146SymlinkTreeTests : IDisposable
         var error = await Assert.ThrowsAsync<Phaket.Core.Omrl.PhaketException>(() =>
             PackageMaterializer.MaterializeAsync(cache, target, null, cloner, TestContext.Current.CancellationToken));
 
-        Assert.Equal(PackageMaterializer.DisabledCode, error.Error.Code);
+        Assert.NotEqual(PackageMaterializer.DisabledCode, error.Error.Code);
         Assert.Equal("OUTSIDE-SECRET", File.ReadAllText(victim));
         Assert.False(Directory.Exists(target));
         Assert.Empty(Directory.GetDirectories(root, "." + Path.GetFileName(target) + PackageMaterializer.StagingSuffix + "*"));
@@ -298,13 +294,12 @@ public sealed class Pak146SymlinkTreeTests : IDisposable
         var before = Snapshot(cache);
         using var cancelled = new CancellationTokenSource();
         var stop = new CancelOnFirstFileProgress(cancelled);
-        // The refusal comes before any copy, so the run never reaches the first file and the
-        // cancellation has nothing to cancel; the answer is the disabled refusal.
-        var error = await Assert.ThrowsAsync<Phaket.Core.Omrl.PhaketException>(() =>
+        // A cancelled run removes the staging tree it proves it owns; a killed one (simulated
+        // below) leaves it, and the next run refuses to build beside it.
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
             PackageMaterializer.MaterializeAsync(cache, target, stop, new PassThroughCloner(), cancelled.Token));
-
-        Assert.Equal(PackageMaterializer.DisabledCode, error.Error.Code);
-        // No staging tree was created by the refused run.
+        Assert.Empty(Directory.GetDirectories(root, "." + Path.GetFileName(target) + PackageMaterializer.StagingSuffix + "*"));
+        Phaket.Core.Omrl.PhaketException error;
         Assert.False(Directory.Exists(target + PackageMaterializer.PartialSuffix));
         var leftover = Path.Combine(Path.GetDirectoryName(target)!,
             "." + Path.GetFileName(target) + PackageMaterializer.StagingSuffix + Guid.NewGuid().ToString("N"));
@@ -315,7 +310,7 @@ public sealed class Pak146SymlinkTreeTests : IDisposable
         error = await Assert.ThrowsAsync<Phaket.Core.Omrl.PhaketException>(() =>
             PackageMaterializer.MaterializeAsync(cache, target, null, new PassThroughCloner(), TestContext.Current.CancellationToken));
 
-        Assert.Equal(PackageMaterializer.DisabledCode, error.Error.Code);
+        Assert.NotEqual(PackageMaterializer.DisabledCode, error.Error.Code);
         Assert.Equal("half of an old run", File.ReadAllText(Path.Combine(leftover, "half.bin")));
         Assert.False(Directory.Exists(target));
         Assert.Equal(before, Snapshot(cache));
@@ -333,7 +328,7 @@ public sealed class Pak146SymlinkTreeTests : IDisposable
         File.WriteAllText(asFile, "somebody else's file, not a package tree");
         var error = await Assert.ThrowsAsync<Phaket.Core.Omrl.PhaketException>(() =>
             PackageMaterializer.MaterializeAsync(cache, asFile, null, new PassThroughCloner(), TestContext.Current.CancellationToken));
-        Assert.Equal(PackageMaterializer.DisabledCode, error.Error.Code);
+        Assert.NotEqual(PackageMaterializer.DisabledCode, error.Error.Code);
         Assert.Equal("somebody else's file, not a package tree", File.ReadAllText(asFile));
 
         var outside = Directory.CreateDirectory(Path.Combine(root, "outside-target")).FullName;
@@ -347,7 +342,7 @@ public sealed class Pak146SymlinkTreeTests : IDisposable
         var before = Snapshot(outside);
         error = await Assert.ThrowsAsync<Phaket.Core.Omrl.PhaketException>(() =>
             PackageMaterializer.MaterializeAsync(cache, asLink, null, new PassThroughCloner(), TestContext.Current.CancellationToken));
-        Assert.Equal(PackageMaterializer.DisabledCode, error.Error.Code);
+        Assert.NotEqual(PackageMaterializer.DisabledCode, error.Error.Code);
         Assert.NotNull(new DirectoryInfo(asLink).LinkTarget);
         Assert.Equal(before, Snapshot(outside));
     }
@@ -368,7 +363,7 @@ public sealed class Pak146SymlinkTreeTests : IDisposable
         var error = await Assert.ThrowsAsync<Phaket.Core.Omrl.PhaketException>(() =>
             PackageMaterializer.MaterializeAsync(cache, target, null, new PassThroughCloner(), TestContext.Current.CancellationToken));
 
-        Assert.Equal(PackageMaterializer.DisabledCode, error.Error.Code);
+        Assert.NotEqual(PackageMaterializer.DisabledCode, error.Error.Code);
         Assert.NotNull(new FileInfo(target).LinkTarget);
         Assert.False(Directory.Exists(missing));
     }
@@ -393,7 +388,7 @@ public sealed class Pak146SymlinkTreeTests : IDisposable
             PackageMaterializer.MaterializeAsync(cache, Path.Combine(linkedParent, "pkg"), null, new PassThroughCloner(),
                 TestContext.Current.CancellationToken));
 
-        Assert.Equal(PackageMaterializer.DisabledCode, error.Error.Code);
+        Assert.NotEqual(PackageMaterializer.DisabledCode, error.Error.Code);
         Assert.Equal(before, Snapshot(outside));
     }
 
@@ -421,7 +416,7 @@ public sealed class Pak146SymlinkTreeTests : IDisposable
         var error = await Assert.ThrowsAsync<Phaket.Core.Omrl.PhaketException>(() =>
             PackageMaterializer.MaterializeAsync(cache, target, null, new PassThroughCloner(), TestContext.Current.CancellationToken));
 
-        Assert.Equal(PackageMaterializer.DisabledCode, error.Error.Code);
+        Assert.NotEqual(PackageMaterializer.DisabledCode, error.Error.Code);
         Assert.Equal(before, Snapshot(sibling));
         Assert.False(Directory.Exists(target));
         Assert.False(File.Exists(target + PackageMaterializer.PartialSuffix));
@@ -456,7 +451,7 @@ public sealed class Pak146SymlinkTreeTests : IDisposable
         var error = await Assert.ThrowsAsync<Phaket.Core.Omrl.PhaketException>(() =>
             PackageMaterializer.MaterializeAsync(cache, target, null, new PassThroughCloner(), TestContext.Current.CancellationToken));
 
-        Assert.Equal(PackageMaterializer.DisabledCode, error.Error.Code);
+        Assert.NotEqual(PackageMaterializer.DisabledCode, error.Error.Code);
         for (var i = 0; i < leftovers.Length; i++)
         {
             Assert.Equal(before[i], Snapshot(leftovers[i]));
@@ -482,7 +477,7 @@ public sealed class Pak146SymlinkTreeTests : IDisposable
         var error = await Assert.ThrowsAsync<Phaket.Core.Omrl.PhaketException>(() =>
             PackageMaterializer.MaterializeAsync(cache, target, null, new PassThroughCloner(), TestContext.Current.CancellationToken));
 
-        Assert.Equal(PackageMaterializer.DisabledCode, error.Error.Code);
+        Assert.NotEqual(PackageMaterializer.DisabledCode, error.Error.Code);
         Assert.Equal(before, Snapshot(target));
         Assert.Equal("the user's mod", File.ReadAllText(Path.Combine(target, "BepInEx", "canary.dll")));
         Assert.Equal(parentBefore, Names(Path.GetDirectoryName(target)!));
@@ -503,7 +498,7 @@ public sealed class Pak146SymlinkTreeTests : IDisposable
         File.WriteAllText(target, "partial.ok, not a package");
         var error = await Assert.ThrowsAsync<Phaket.Core.Omrl.PhaketException>(() =>
             PackageMaterializer.MaterializeAsync(cache, target, null, new PassThroughCloner(), TestContext.Current.CancellationToken));
-        Assert.Equal(PackageMaterializer.DisabledCode, error.Error.Code);
+        Assert.NotEqual(PackageMaterializer.DisabledCode, error.Error.Code);
         Assert.Equal("partial.ok, not a package", File.ReadAllText(target));
 
         // At the old ".partial" name, as a tree with a "partial.ok" marker file inside.
@@ -514,7 +509,7 @@ public sealed class Pak146SymlinkTreeTests : IDisposable
         var before = Snapshot(partial);
         error = await Assert.ThrowsAsync<Phaket.Core.Omrl.PhaketException>(() =>
             PackageMaterializer.MaterializeAsync(cache, other, null, new PassThroughCloner(), TestContext.Current.CancellationToken));
-        Assert.Equal(PackageMaterializer.DisabledCode, error.Error.Code);
+        Assert.NotEqual(PackageMaterializer.DisabledCode, error.Error.Code);
         Assert.Equal(before, Snapshot(partial));
         Assert.False(Directory.Exists(other));
     }

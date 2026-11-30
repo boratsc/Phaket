@@ -19,18 +19,18 @@ public interface IFileCloner
 
 public enum CloneSupport { None, BtrfsOrXfs, ReFS, Unknown }
 
-// PAK-146 review: materialization is temporarily disabled. Building beside the target and
-// renaming it into place is a path race - the target and the staging name are looked up, then
-// used, and .NET offers no renameat/no-follow-by-handle primitive - and a GUID or a journal
-// file proves nothing about who owns the name it carries. Until those guarantees exist, every
-// call is refused before it reads the source, creates a directory, copies a byte or deletes
-// anything: no staging tree is ever left to clean up. Everything below is kept for that
-// re-enable; only the entry points are closed.
-// The switch is a compile-time constant, not a settable property: a live host or a test cannot
-// open the tree-building half while these guarantees are missing. Turning it back on is a code
-// change made together with handle-based rename/delete, never a runtime flag.
-// shortcut: materialization off until renameat/open-by-handle lands; re-enable behind it
-// (and behind PackageMaterializerTests / Pak146PackageUiTests, which describe the contract).
+// PAK-146, re-enabled in 0.1 (decision 2026-11-30: mods and packages always install into a
+// package tree beside the game; the vanilla install is never written). The review's objections
+// to the first version and what answers each here:
+// - a path race between "target is absent" and the rename into place: the promotion is
+//   renameat2(RENAME_NOREPLACE) on Linux and MoveFile (never replaces) on Windows, so a name that
+//   appears meanwhile is refused by the kernel, not overwritten;
+// - a GUID or a journal proves nothing about who owns a name: nothing beside the target is ever
+//   restored, adopted or deleted; cleanup removes only the staging tree this very run created,
+//   identified by a random token written into it right after creation;
+// - an existing target (someone else's tree) is never replaced or moved aside: it is refused;
+// - links: the target's and staging's parents must be plain paths, the source is enumerated
+//   without links, and source/target may not nest in each other.
 public static class PackageMaterializer
 {
     // The refusal of a disabled materialization: its own code, so a caller can say "not available
@@ -73,15 +73,143 @@ public static class PackageMaterializer
         MaterializeAsync(sourceDir, targetDir, progress, DefaultCloner(), ct);
 
     // freeBytes: injected so tests can force the disk-full refusal before any copy.
-    // shortcut: the whole build is gone; it returns when handle-based rename/delete lands.
-    public static Task<IReadOnlyList<string>> MaterializeAsync(
+    public static async Task<IReadOnlyList<string>> MaterializeAsync(
         string sourceDir, string targetDir, IProgress<(long copiedBytes, long totalBytes)>? progress,
         IFileCloner cloner, CancellationToken ct = default, Func<string, long>? freeBytes = null)
     {
-        // Fail closed first: no path is resolved, no directory created, no source read. The guard is
-        // unconditional until the handle-based promotion exists; there is no switch to bypass it.
-        return Task.FromException<IReadOnlyList<string>>(Disabled(targetDir));
+        ct.ThrowIfCancellationRequested();
+        await Task.Yield(); // the copy is long: never inside the caller's synchronous part
+        var source = Path.GetFullPath(sourceDir).TrimEnd(Path.DirectorySeparatorChar);
+        var target = Path.GetFullPath(targetDir).TrimEnd(Path.DirectorySeparatorChar);
+        var parent = Path.GetDirectoryName(target) ?? throw Unresolved("no parent", target);
+        if (!Directory.Exists(source) || BareTree.IsLink(source) || !BareTree.IsPlainPath(source))
+            throw new PhaketException(ErrorCodes.ValidationFailed, ("detail", $"vanilla cache missing or not a plain directory: {source}"));
+        // Every component is plain, so these full paths are the real ones: nesting is a prefix test.
+        if (!BareTree.IsPlainPath(target)) throw Unresolved("link in target path", target);
+        if (PathBoundary.IsWithin(source, target) || PathBoundary.IsWithin(target, source))
+            throw new PhaketException(ErrorCodes.PathOutOfBounds, ("path", target));
+        if (Path.Exists(target) || BareTree.IsLink(target)) throw Occupied("target exists", target);
+        // A leftover of a killed run (any scheme: staging, partial, journal) is never adopted,
+        // completed or removed - nor is a fresh tree built beside it: the run stops and names it.
+        if (Directory.Exists(parent) && Leftover(parent, Path.GetFileName(target)) is { } leftover)
+            throw Occupied("leftover beside the target", leftover);
+
+        var files = BareTree.PackageFiles(source);
+        var total = files.Sum(f => new FileInfo(f).Length);
+        var free = freeBytes?.Invoke(target) ?? FreeBytes(parent);
+        if (free < total)
+        {
+            var missingMb = (total - Math.Max(free, 0) + (1 << 20) - 1) >> 20;
+            throw new PhaketException(ErrorCodes.DiskFull,
+                ("requiredMb", missingMb.ToString(System.Globalization.CultureInfo.InvariantCulture)), ("path", target));
+        }
+
+        Directory.CreateDirectory(parent);
+        if (!BareTree.IsPlainPath(parent)) throw Unresolved("link in target path", parent);
+        var staging = NewStaging(parent, Path.GetFileName(target));
+        var token = CreateOwned(staging);
+        var created = new List<string>(files.Count);
+        try
+        {
+            var useClone = cloner.Probe(staging);
+            long copied = 0;
+            foreach (var file in files)
+            {
+                ct.ThrowIfCancellationRequested();
+                var relative = Path.GetRelativePath(source, file);
+                var destination = Path.Combine(staging, relative);
+                Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
+                if (!useClone || !cloner.TryClone(file, destination)) CopyFile(file, destination);
+                created.Add(Path.Combine(target, relative));
+                copied += new FileInfo(file).Length;
+                progress?.Report((copied, total));
+            }
+            // A link inside the run's own tree (none was copied, so something put it there) is
+            // refused while the token still proves the tree is ours to remove.
+            BareTree.Files(staging, ErrorCodes.ArtifactMissing, staging);
+            File.Delete(Path.Combine(staging, OwnerFileName));
+            // The cache's own hash is the trust anchor; a cache without one has nothing to compare.
+            if (VanillaCache.ReadTreeHash(source) is { } expected && VanillaCache.ComputeTreeHash(staging) != expected)
+                throw new PhaketException(ErrorCodes.ArtifactHashMismatch, ("artifact", source));
+            token = null; // the token is consumed; from here the proof is the exact file list written
+            Promote(staging, target);
+            return created;
+        }
+        catch
+        {
+            RemoveOwned(staging, token, files.Select(file => Path.GetRelativePath(source, file)));
+            throw;
+        }
     }
+
+    private static string? Leftover(string parent, string name)
+    {
+        var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+        return Directory.EnumerateFileSystemEntries(parent).FirstOrDefault(entry =>
+        {
+            var other = Path.GetFileName(entry);
+            return other.StartsWith(name + PartialSuffix, comparison) || other.StartsWith("." + name + StagingSuffix, comparison);
+        });
+    }
+
+    // The proof a cleanup asks for: a random token this run wrote into the staging tree it created.
+    internal const string OwnerFileName = ".phaket-staging-owner";
+
+    private static string CreateOwned(string staging)
+    {
+        Directory.CreateDirectory(staging);
+        if (BareTree.IsLink(staging)) throw Unresolved("staging is a link", staging);
+        var token = Convert.ToHexString(System.Security.Cryptography.RandomNumberGenerator.GetBytes(16));
+        using (var stream = new FileStream(Path.Combine(staging, OwnerFileName), FileMode.CreateNew, FileAccess.Write))
+            stream.Write(System.Text.Encoding.ASCII.GetBytes(token));
+        return token;
+    }
+
+    // Deletes the staging tree only while it provably still is this run's: a plain directory
+    // holding this run's token, or (once the token is consumed) holding exactly the files this run
+    // wrote and nothing else. A tree swapped in at that name is left exactly as it is.
+    private static void RemoveOwned(string staging, string? token, IEnumerable<string> written)
+    {
+        try
+        {
+            if (BareTree.IsLink(staging) || !Directory.Exists(staging)) return;
+            var owner = Path.Combine(staging, OwnerFileName);
+            var ours = token is not null
+                ? !BareTree.IsLink(owner) && File.Exists(owner) && File.ReadAllText(owner) == token
+                : SameFiles(staging, written);
+            if (ours) Directory.Delete(staging, recursive: true); // removes links, never their targets
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or PhaketException) { }
+    }
+
+    private static bool SameFiles(string staging, IEnumerable<string> written)
+    {
+        var comparer = OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
+        var present = BareTree.Files(staging, ErrorCodes.ArtifactMissing, staging).Select(f => Path.GetRelativePath(staging, f));
+        return new HashSet<string>(present, comparer).SetEquals(written);
+    }
+
+    // Atomic, never replacing: the kernel refuses a destination that exists by now.
+    private static void Promote(string staging, string target)
+    {
+        if (OperatingSystem.IsLinux())
+        {
+            if (Renameat2(AtFdCwd, staging, AtFdCwd, target, RenameNoReplace) == 0) return;
+            var errno = Marshal.GetLastPInvokeError();
+            // EEXIST 17 / ENOTEMPTY 39: the name was taken meanwhile. ENOSYS/EINVAL: no renameat2 here.
+            if (errno is 17 or 39) throw Occupied("target appeared during materialization", target);
+            if (errno is not (38 or 22)) throw Unresolved("rename failed (errno " + errno + ")", target);
+        }
+        // Windows MoveFile and the fallback never replace an existing destination either.
+        if (Path.Exists(target)) throw Occupied("target appeared during materialization", target);
+        Directory.Move(staging, target);
+    }
+
+    private const int AtFdCwd = -100;
+    private const uint RenameNoReplace = 1;
+
+    [DllImport("libc", EntryPoint = "renameat2", SetLastError = true)]
+    private static extern int Renameat2(int oldDirFd, string oldPath, int newDirFd, string newPath, uint flags);
 
     // PAK-146 D: is this directory exactly the cached build? The cache's own hash is the trust
     // anchor (an entry without one proves nothing). Vanilla files may be missing from the
@@ -193,15 +321,13 @@ public static class PackageMaterializer
     // base state): clone, then full copy. The caller-visible behaviour is File.Copy's.
     public static void CopyOne(string source, string destination)
     {
-        // PAK-146 review: same path race as MaterializeAsync, and this one writes into a tree that
-        // already exists. Refused at the I/O boundary all its callers go through
-        // (PlanExecutor.CopyVanilla refuses the provision before it, so nothing is fetched for it).
-        throw Disabled(destination);
-#pragma warning disable CS0162 // the previous implementation, kept for the re-enable
-        Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(destination))!);
-        if (TryCloneFile(source, destination) == CloneResult.Success) return;
-        CopyFile(source, destination);
-#pragma warning restore CS0162
+        // The destination tree is one this code created (a package or sandbox tree): its path must
+        // be plain and the destination itself not a link, so a copy never lands outside it.
+        var full = Path.GetFullPath(destination);
+        if (!BareTree.IsPlainPath(full) || BareTree.IsLink(full)) throw Unresolved("link in destination path", full);
+        Directory.CreateDirectory(Path.GetDirectoryName(full)!);
+        if (TryCloneFile(source, full) == CloneResult.Success) return;
+        CopyFile(source, full);
     }
 
     // Every file attempts a clone and the platform decides; the probe would only repeat the
