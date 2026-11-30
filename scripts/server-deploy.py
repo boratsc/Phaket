@@ -20,6 +20,7 @@
 #   dlatego `docker cp` do api jest jedyną drogą (zapis przez ro jest dozwolony dla roota,
 #   `docker cp` w tej wersji Dockera działa mimo :ro).
 import argparse
+import atexit
 import json
 import posixpath
 import subprocess
@@ -59,15 +60,32 @@ def container_id(service: str) -> str:
     return _container[service]
 
 
-def copy(source: str, service: str, destination: str) -> None:
-    run("docker", "cp", source, f"{container_id(service)}:{destination}")
+def writer() -> str:
+    # www i api montują wolumeny tylko do odczytu, więc zapis idzie przez krótkotrwały kontener
+    # z obrazu www (jako root, bo obraz działa jako nginx), z tymi samymi wolumenami do zapisu.
+    if "writer" not in _container:
+        mounts: list[str] = []
+        for service, destination in ((PACKAGES_SERVICE, PACKAGES), (MANIFESTS_SERVICE, MANIFESTS)):
+            template = '{{range .Mounts}}{{if eq .Destination "%s"}}{{.Name}}{{end}}{{end}}' % destination
+            volume = run("docker", "inspect", "-f", template, container_id(service)).strip()
+            if not volume:
+                raise RuntimeError(f"usługa {service} nie montuje wolumenu w {destination}")
+            mounts += ["-v", f"{volume}:{destination}"]
+        image = run("docker", "inspect", "-f", "{{.Config.Image}}", container_id(PACKAGES_SERVICE)).strip()
+        _container["writer"] = run("docker", "run", "-d", "--rm", "--user", "0", *mounts, "--entrypoint", "sleep", image, "900").strip()
+        atexit.register(lambda: subprocess.run(["docker", "rm", "-f", _container["writer"]], capture_output=True))
+    return _container["writer"]
 
 
-def publish_setup(source: Path, service: str, folder: str) -> None:
+def copy(source: str, destination: str) -> None:
+    run("docker", "cp", source, f"{writer()}:{destination}")
+
+
+def publish_setup(source: Path, folder: str) -> None:
     # temp w tym samym katalogu (ten sam system plików) + mv: czytelnik widzi starą albo nową wersję.
     temp = posixpath.join(folder, f".{SETUP}.tmp")
-    copy(str(source), service, temp)
-    run("docker", "exec", container_id(service), "mv", temp, posixpath.join(folder, SETUP))
+    copy(str(source), temp)
+    run("docker", "exec", writer(), "mv", temp, posixpath.join(folder, SETUP))
 
 
 def main() -> int:
@@ -89,7 +107,7 @@ def main() -> int:
         (root / "manifests").mkdir(parents=True, exist_ok=True)
         try:
             for system in SYSTEMS:
-                run("docker", "exec", container_id(PACKAGES_SERVICE), "mkdir", "-p", f"{PACKAGES}/{args.channel}/{system}")
+                run("docker", "exec", writer(), "mkdir", "-p", f"{PACKAGES}/{args.channel}/{system}")
         except (RuntimeError, subprocess.CalledProcessError) as error:
             print(f"BŁĄD: {error}", file=sys.stderr)
             return 1
@@ -141,17 +159,17 @@ def main() -> int:
             folder = f"{PACKAGES}/{args.channel}/{system}"
             for path in sources[system]:
                 if path.name != SETUP:
-                    copy(str(path), PACKAGES_SERVICE, f"{folder}/{path.name}")
+                    copy(str(path), f"{folder}/{path.name}")
 
         # FAZA 3 — stały Setup.exe per kanał, temp + mv wewnątrz wolumenu.
         for system in SYSTEMS:
             source = root / system / SETUP
             if source.is_file():
-                publish_setup(source, PACKAGES_SERVICE, f"{PACKAGES}/{args.channel}/{system}")
+                publish_setup(source, f"{PACKAGES}/{args.channel}/{system}")
 
         # FAZA 4 — manifesty (www ich nie montuje; czyta je api z własnego wolumenu).
         for path in expected.values():
-            copy(str(path), MANIFESTS_SERVICE, f"{MANIFESTS}/{path.name}")
+            copy(str(path), f"{MANIFESTS}/{path.name}")
     except (RuntimeError, subprocess.CalledProcessError) as error:
         print(f"BŁĄD: publikacja nie powiodła się: {error}", file=sys.stderr)
         return 1
