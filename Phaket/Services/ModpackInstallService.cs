@@ -492,6 +492,7 @@ public sealed class ModpackInstallService : IModpackInstallService
                 Directory.CreateDirectory(staging);
                 var prepared = await source.TryPrepareAsync(store, version, pin.ManifestId, staging, cancellationToken, pin.DepotId);
                 if (!prepared.Success) return prepared.ErrorCode ?? "Catalog.InstallBaseFetchFailed";
+                game.Definition.MarkNativeExecutable(staging, OperatingSystem.IsWindows() ? "windows" : "linux");
                 VanillaCache.WriteMarker(staging, new VanillaCacheMarker(store, version, pin.ManifestId, "host-runner", DateTimeOffset.UtcNow));
                 // Only a fetch that is exactly this installation's build is published: an incomplete
                 // or different tree would otherwise be trusted as "the cached base" from now on.
@@ -1039,22 +1040,26 @@ public sealed class ModpackInstallService : IModpackInstallService
     // operation is refused before the lock, the staging directory and the provider — whatever the
     // plan object says, because this reads the operations again. With auto-provisioning disabled
     // (ProvisionBaseAsync) it is also the last net inside a run.
-    private bool ProvisionIsCached(string cacheDirectory, string gameId, IEnumerable<Phaket.Core.Domain.OperationPlan> plans)
+    internal bool ProvisionIsCached(string cacheDirectory, string gameId, IEnumerable<Phaket.Core.Domain.OperationPlan> plans)
     {
-        var keys = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var operation in plans.SelectMany(plan => plan.Operations))
+        foreach (var plan in plans)
         {
-            var key = operation.OpId + "\0" + operation.TargetPath;
-            if (!keys.Add(key)) return false;
-            if (operation.Kind != "game.provision") continue;
-            var parameters = operation.Parameters ?? new Dictionary<string, string>();
-            var store = parameters.GetValueOrDefault("store");
-            var version = parameters.GetValueOrDefault("version");
-            var manifest = parameters.GetValueOrDefault("manifestId");
-            if (string.IsNullOrEmpty(store) || string.IsNullOrEmpty(version) || string.IsNullOrEmpty(manifest)) return false;
-            var directory = VanillaCache.DirectoryFor(CacheRoot, gameId, store, version);
-            if (!SamePath(directory, cacheDirectory)) return false;
-            if (!HasCachedVanilla(directory, store, version, manifest)) return false;
+            // Op ids are unique within one recipe's plan; two mods of a pack each have their own
+            // "extract" into the same game root, so duplicates are only checked per plan.
+            var keys = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var operation in plan.Operations)
+            {
+                if (!keys.Add(operation.OpId + "\0" + operation.TargetPath)) return false;
+                if (operation.Kind != "game.provision") continue;
+                var parameters = operation.Parameters ?? new Dictionary<string, string>();
+                var store = parameters.GetValueOrDefault("store");
+                var version = parameters.GetValueOrDefault("version");
+                var manifest = parameters.GetValueOrDefault("manifestId");
+                if (string.IsNullOrEmpty(store) || string.IsNullOrEmpty(version) || string.IsNullOrEmpty(manifest)) return false;
+                var directory = VanillaCache.DirectoryFor(CacheRoot, gameId, store, version);
+                if (!SamePath(directory, cacheDirectory)) return false;
+                if (!HasCachedVanilla(directory, store, version, manifest)) return false;
+            }
         }
         return true;
     }

@@ -422,7 +422,7 @@ public partial class LibraryViewModel : ViewModelBase
         var folder = folders[0].Path.LocalPath;
         // Match the chosen folder to a supported game by executable name.
         var match = catalog.FirstOrDefault(g =>
-            File.Exists(Path.Combine(folder, g.Definition.MainExecutable ?? "")));
+            g.Definition.HasExecutable(folder, OperatingSystem.IsWindows() ? "windows" : "linux"));
         if (match is not null)
         {
             var adapter = new SteamAdapter(definitions);

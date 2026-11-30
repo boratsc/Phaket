@@ -192,11 +192,10 @@ public partial class GameViewModel
             : Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(value)))[..24];
 
     // A package counts as ready only where its tree is, plus the file that proves it complete:
-    // a plain tree (not a link to someone else's) holding the main executable.
+    // a plain tree (not a link to someone else's) holding the game's binary for this OS.
     private bool PackageReady(GamePackageChoice package) =>
         Directory.Exists(package.Root) && new DirectoryInfo(package.Root).LinkTarget is null
-        && !string.IsNullOrWhiteSpace(Game.Definition.MainExecutable)
-        && File.Exists(Path.Combine(package.Root, Game.Definition.MainExecutable));
+        && Game.Definition.HasExecutable(package.Root, HostOs);
 
     private static bool SamePath(string left, string right)
     {

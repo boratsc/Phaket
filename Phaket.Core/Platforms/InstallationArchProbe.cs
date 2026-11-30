@@ -9,6 +9,19 @@ public static class InstallationArchProbe
 {
     public static string? Probe(string gameRoot, GameDefinition definition)
     {
+        // A native build (Valheim on Linux) is an ELF binary: its header names the machine.
+        foreach (var native in definition.NativeExecutables?.Values ?? [])
+        {
+            try
+            {
+                var path = PathBoundary.Resolve(gameRoot, native);
+                if (File.Exists(path) && ElfArch(path) is { } elf) return elf;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or PhaketException or ArgumentException)
+            {
+                Trace.TraceWarning("Cannot probe ELF architecture for {0}: {1}", native, ex.Message);
+            }
+        }
         var candidates = new[] { definition.MainExecutable, "GameAssembly.dll", "UnityPlayer.dll" };
         foreach (var candidate in candidates.Where(c => !string.IsNullOrWhiteSpace(c)).Distinct(StringComparer.OrdinalIgnoreCase))
         {
@@ -35,5 +48,16 @@ public static class InstallationArchProbe
             }
         }
         return null;
+    }
+
+    // ELF: magic, class (1 = 32-bit, 2 = 64-bit) at byte 4, little-endian e_machine at byte 18.
+    internal static string? ElfArch(string path)
+    {
+        Span<byte> header = stackalloc byte[20];
+        using var stream = File.OpenRead(path);
+        if (stream.Read(header) < 20 || header[0] != 0x7F || header[1] != (byte)'E' || header[2] != (byte)'L' || header[3] != (byte)'F'
+            || header[5] != 1) return null;
+        var machine = header[18] | header[19] << 8;
+        return (header[4], machine) switch { (2, 0x3E) => "x64", (1, 0x03) => "x86", _ => null };
     }
 }

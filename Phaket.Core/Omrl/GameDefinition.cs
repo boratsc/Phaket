@@ -60,8 +60,34 @@ public sealed record GameDefinition(
     // SavePaths, which is Phaket's own copy under the profile. Null = the game is Windows-only.
     SaveLocationsByOs? SaveLocations = null,
     // PAK-146 C: optional future live-verified override. Omission stays conservative.
-    ParallelLaunch? ParallelLaunch = null)
+    ParallelLaunch? ParallelLaunch = null,
+    // Per OS, the game's own binary when the store ships a native build for it (Valheim on
+    // Linux: valheim.x86_64; DepotDownloader fetches the depot of the host system).
+    IReadOnlyDictionary<string, string>? NativeExecutables = null,
+    // Per OS, the loader's start script inside a modded tree (BepInEx on Linux preloads its
+    // doorstop through start_game_bepinex.sh; starting the binary directly loads no mods).
+    IReadOnlyDictionary<string, string>? LoaderLaunchers = null)
 {
+    // The binary to look for and start on this OS: the native one when declared, else the main one.
+    public string? ExecutableFor(string os) => NativeExecutables?.GetValueOrDefault(os) ?? MainExecutable;
+
+    // DepotDownloader writes files without the executable bit Steam gives them; the native binary
+    // of a tree Phaket owns (cache staging, a package) gets u+x/g+x/o+x so it can be started.
+    public void MarkNativeExecutable(string root, string os)
+    {
+        if (OperatingSystem.IsWindows() || NativeExecutables?.GetValueOrDefault(os) is not { } name) return;
+        var path = Path.Combine(root, name);
+        var info = new FileInfo(path);
+        if (!info.Exists || info.LinkTarget is not null) return;
+        File.SetUnixFileMode(path, File.GetUnixFileMode(path)
+            | UnixFileMode.UserExecute | UnixFileMode.GroupExecute | UnixFileMode.OtherExecute);
+    }
+
+    // The game file a tree must hold on this OS: the native binary or the main one.
+    public bool HasExecutable(string root, string os) =>
+        new[] { NativeExecutables?.GetValueOrDefault(os), MainExecutable }
+            .Any(name => !string.IsNullOrEmpty(name) && File.Exists(Path.Combine(root, name)));
+
     public bool AllowsWrite(string relativePath) =>
         WritableAreas.Any(pattern => Glob.IsMatch(pattern, relativePath));
 
@@ -166,6 +192,8 @@ public static class GameDefinitionLoader
         public SavesIsolation? SavesIsolation { get; init; }
         public SaveLocationsByOs? SaveLocations { get; init; }
         public ParallelLaunch? ParallelLaunch { get; init; }
+        public IReadOnlyDictionary<string, string>? NativeExecutables { get; init; }
+        public IReadOnlyDictionary<string, string>? LoaderLaunchers { get; init; }
     }
 
     private sealed record DetectionDto
@@ -186,7 +214,17 @@ public static class GameDefinitionLoader
         return new GameDefinition(dto.Slug, dto.WritableAreas, dto.StoreIds, dto.LoaderLayouts,
             dto.Detection?.Strategy, dto.Title, dto.MainExecutable, dto.LaunchRequirements,
             dto.Platforms, dto.DefaultArch, dto.Sources, dto.SavePaths, ValidatedIsolation(dto.SavesIsolation),
-            ValidatedLocations(dto.SaveLocations), ValidatedParallelLaunch(dto.ParallelLaunch));
+            ValidatedLocations(dto.SaveLocations), ValidatedParallelLaunch(dto.ParallelLaunch),
+            PlainNames(dto.NativeExecutables), PlainNames(dto.LoaderLaunchers));
+    }
+
+    // A file name in the game's root, never a path that could leave it.
+    private static IReadOnlyDictionary<string, string>? PlainNames(IReadOnlyDictionary<string, string>? names)
+    {
+        foreach (var (_, name) in names ?? new Dictionary<string, string>())
+            if (name != Path.GetFileName(name) || name is "." or "..")
+                throw new PhaketException(ErrorCodes.ValidationFailed, ("detail", $"not a plain file name: {name}"));
+        return names;
     }
 
     // Only the two systems the rest of the definition names; anything else is a typo, not data.

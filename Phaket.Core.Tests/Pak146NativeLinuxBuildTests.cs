@@ -1,0 +1,77 @@
+using Phaket.Core.Omrl;
+using Phaket.Core.Platforms;
+
+namespace Phaket.Core.Tests;
+
+// Live run 2026-11-30: Valheim fetched on Linux is the native build (valheim.x86_64, ELF, no
+// executable bit from DepotDownloader); the definition, the arch probe and the launch must know it.
+public sealed class Pak146NativeLinuxBuildTests : IDisposable
+{
+    private readonly string root = Directory.CreateTempSubdirectory("phaket-native-").FullName;
+
+    public void Dispose() => Directory.Delete(root, recursive: true);
+
+    private static GameDefinition Valheim() => GameDefinitionLoader.LoadYaml(
+        File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "definitions/games/valheim.yaml")));
+
+    private static byte[] Elf(byte cls, ushort machine)
+    {
+        var bytes = new byte[64];
+        bytes[0] = 0x7F; bytes[1] = (byte)'E'; bytes[2] = (byte)'L'; bytes[3] = (byte)'F';
+        bytes[4] = cls; bytes[5] = 1;
+        bytes[18] = (byte)machine; bytes[19] = (byte)(machine >> 8);
+        return bytes;
+    }
+
+    [Fact]
+    public void Valheim_definition_names_the_linux_binary_and_the_bepinex_start_script()
+    {
+        var valheim = Valheim();
+        Assert.Equal("valheim.x86_64", valheim.ExecutableFor("linux"));
+        Assert.Equal("valheim.exe", valheim.ExecutableFor("windows"));
+        Assert.Equal("start_game_bepinex.sh", valheim.LoaderLaunchers!["linux"]);
+        // HOME stays the user's so the Steam API finds ~/.steam; saves follow XDG_CONFIG_HOME.
+        Assert.DoesNotContain("HOME", valheim.SavesIsolationFor("linux")!.Env!);
+    }
+
+    [Fact]
+    public void A_native_binary_counts_as_the_game_file_and_probes_as_x64()
+    {
+        var valheim = Valheim();
+        Assert.False(valheim.HasExecutable(root, "linux"));
+        File.WriteAllBytes(Path.Combine(root, "valheim.x86_64"), Elf(2, 0x3E));
+        Assert.True(valheim.HasExecutable(root, "linux"));
+        Assert.Equal("x64", InstallationArchProbe.Probe(root, valheim));
+        File.WriteAllBytes(Path.Combine(root, "x86"), Elf(1, 0x03));
+        Assert.Equal("x86", InstallationArchProbe.ElfArch(Path.Combine(root, "x86")));
+        File.WriteAllText(Path.Combine(root, "text"), "not an elf binary at all");
+        Assert.Null(InstallationArchProbe.ElfArch(Path.Combine(root, "text")));
+    }
+
+    [Fact]
+    public void The_native_binary_of_an_owned_tree_gets_the_executable_bit()
+    {
+        if (OperatingSystem.IsWindows()) return;
+        var valheim = Valheim();
+        var binary = Path.Combine(root, "valheim.x86_64");
+        File.WriteAllBytes(binary, Elf(2, 0x3E));
+        File.SetUnixFileMode(binary, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+        valheim.MarkNativeExecutable(root, "linux");
+        Assert.True(File.GetUnixFileMode(binary).HasFlag(UnixFileMode.UserExecute));
+    }
+
+    [Theory]
+    [InlineData("../escape")]
+    [InlineData("bin/game")]
+    public void A_native_executable_must_be_a_plain_file_name(string name)
+    {
+        var yaml = $$"""
+            schemaVersion: game-definition/v0alpha1
+            slug: fixture
+            writableAreas: []
+            nativeExecutables:
+              linux: "{{name}}"
+            """;
+        Assert.Throws<PhaketException>(() => GameDefinitionLoader.LoadYaml(yaml));
+    }
+}

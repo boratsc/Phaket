@@ -41,6 +41,18 @@ public partial class GameViewModel
 
     private string LaunchExe => Path.Combine(LaunchRoot, Game.Definition.MainExecutable ?? "");
 
+    // How a package tree starts on this OS: through the loader's own start script when the tree
+    // has it (BepInEx on Linux preloads its doorstop there), else the game's binary for this OS.
+    internal (string Executable, string? Arguments) PackageStart(string root)
+    {
+        if (Game.Definition.LoaderLaunchers?.GetValueOrDefault(HostOs) is { } script
+            && File.Exists(Path.Combine(root, script)) && HelperArguments is null && HostOs != "windows")
+            return ("/bin/sh", "\"" + Path.Combine(root, script).Replace("\"", "\\\"", StringComparison.Ordinal) + "\"");
+        var exe = Game.Definition.ExecutableFor(HostOs) is { } native && File.Exists(Path.Combine(root, native))
+            ? native : Game.Definition.MainExecutable ?? "";
+        return (Path.Combine(root, exe), null);
+    }
+
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(SteamToggleLabel))]
     private bool hasSteamShortcut;
@@ -252,8 +264,14 @@ public partial class GameViewModel
 
             LaunchOutcome started;
             if (package is not null)
-                started = Launch.LaunchExecutable(LaunchExe, root, Game.SteamAppId, Game.ProfileName,
-                    HelperArguments ?? null, plan.Isolation.Environment, plan.Isolation.SavesShared, parallelLaunch);
+            {
+                // A tree built from a DepotDownloader cache may lack the executable bit (PAK-146).
+                try { Game.Definition.MarkNativeExecutable(root, HostOs); }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+                var (exe, args) = PackageStart(root);
+                started = Launch.LaunchExecutable(exe, root, Game.SteamAppId, Game.ProfileName,
+                    HelperArguments ?? args, plan.Isolation.Environment, plan.Isolation.SavesShared, parallelLaunch);
+            }
             else
             {
                 // Vanilla may use the user's Phaket shortcut, but its id always comes from the

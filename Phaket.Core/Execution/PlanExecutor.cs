@@ -648,6 +648,7 @@ public sealed class PlanExecutor : IPlanExecutorHost, IPlanLifecycle
             if (!prepared.Success)
                 throw new PhaketException(prepared.ErrorCode ?? ErrorCodes.ArtifactMissing,
                     (prepared.Parameters ?? new Dictionary<string, string>()).Select(p => (p.Key, p.Value)).ToArray());
+            context.Game.MarkNativeExecutable(staging, OperatingSystem.IsWindows() ? "windows" : "linux");
             VanillaCache.WriteMarker(staging, new VanillaCacheMarker(store, version, manifestId,
                 "host-runner", DateTimeOffset.UtcNow));
             // Last check before publication: the fetch may have waited on the user. The cache must

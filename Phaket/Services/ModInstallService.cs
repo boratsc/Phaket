@@ -102,7 +102,7 @@ public sealed class ModInstallService
         if (target.Arch is not (null or "x86" or "x64")) throw new ArgumentException("Unsupported target architecture.", nameof(target));
         var definition = GameDefinitions.LoadAll().First(g => g.Slug == gameId);
         if (!target.Sandbox && (string.IsNullOrWhiteSpace(target.GameRoot) || !Path.IsPathFullyQualified(target.GameRoot)
-            || string.IsNullOrEmpty(definition.MainExecutable) || !File.Exists(Path.Combine(target.GameRoot, definition.MainExecutable))))
+            || !definition.HasExecutable(target.GameRoot, OperatingSystem.IsWindows() ? "windows" : "linux")))
             throw new PhaketException(ErrorCodes.ValidationFailed, ("detail", "Game executable not found in selected directory."));
         using var db = new ModCatalogStore(Path.Combine(appDataRoot, "catalog.db"));
         await catalog.SyncAsync(gameId, ct);
