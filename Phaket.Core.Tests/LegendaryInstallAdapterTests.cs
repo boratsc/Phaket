@@ -88,7 +88,7 @@ public sealed class LegendaryInstallAdapterTests
         try
         {
             var runner = new FakeRunner();
-            var adapter = new LegendaryInstallAdapter(_ => Task.FromResult(new LegendaryTokens("a", "r", DateTimeOffset.UtcNow, "id", "name")), runner, Path.Combine(root, "config"), binaryPath: Path.Combine(root, "legendary"));
+            var adapter = new LegendaryInstallAdapter(_ => Task.FromResult(new LegendaryTokens("a", "r", DateTimeOffset.UtcNow, "id", "name")), runner, Path.Combine(root, "config"), binaryPath: Path.Combine(root, OperatingSystem.IsWindows() ? "legendary.exe" : "legendary"));
             var plan = adapter.BuildInstallPlan(new("app", "ns", "cat", "title", true, "assets"), Path.Combine(root, "games"), new GameDefinition("g", [], MainExecutable: "game.exe"));
             string outside = Path.Combine(root, "outside"); Directory.CreateDirectory(outside);
             if (targetLink) Directory.CreateDirectory(plan.BasePath);
@@ -111,7 +111,7 @@ public sealed class LegendaryInstallAdapterTests
         try
         {
             var runner = new FakeRunner();
-            var adapter = new LegendaryInstallAdapter(_ => Task.FromResult(new LegendaryTokens("a", "r", DateTimeOffset.UtcNow, "id", "name")), runner, Path.Combine(root, "config"), binaryPath: Path.Combine(root, "legendary"));
+            var adapter = new LegendaryInstallAdapter(_ => Task.FromResult(new LegendaryTokens("a", "r", DateTimeOffset.UtcNow, "id", "name")), runner, Path.Combine(root, "config"), binaryPath: Path.Combine(root, OperatingSystem.IsWindows() ? "legendary.exe" : "legendary"));
             var plan = adapter.BuildInstallPlan(new("app", "ns", "cat", "title", true, "assets"), Path.Combine(root, "games"), new GameDefinition("g", [], MainExecutable: directoryLink ? "bin/game.exe" : "game.exe"));
             runner.OnRun = (_, _) =>
             {
@@ -176,7 +176,7 @@ public sealed class LegendaryInstallAdapterTests
         try
         {
             var runner = new FakeRunner();
-            var adapter = new LegendaryInstallAdapter(_ => Task.FromResult(new LegendaryTokens("a", "r", DateTimeOffset.UtcNow, "id", "name")), runner, Path.Combine(root, "config"), binaryPath: Path.Combine(root, "legendary"));
+            var adapter = new LegendaryInstallAdapter(_ => Task.FromResult(new LegendaryTokens("a", "r", DateTimeOffset.UtcNow, "id", "name")), runner, Path.Combine(root, "config"), binaryPath: Path.Combine(root, OperatingSystem.IsWindows() ? "legendary.exe" : "legendary"));
             var plan = adapter.BuildInstallPlan(new("app", "ns", "cat", "title", true, "assets"), Path.Combine(root, "games"), new GameDefinition("g", [], MainExecutable: "game.exe"));
             Assert.Empty(plan.Conflicts);
             Directory.CreateDirectory(plan.TargetPath);
@@ -198,7 +198,7 @@ public sealed class LegendaryInstallAdapterTests
         File.WriteAllText(Path.Combine(root, OperatingSystem.IsWindows() ? "legendary.exe" : "legendary"), "fake");
         try
         {
-            var adapter = new LegendaryInstallAdapter(_ => Task.FromResult(new LegendaryTokens("a", "r", DateTimeOffset.UtcNow, "id", "name")), new FakeRunner(), Path.Combine(root, "config"), binaryPath: Path.Combine(root, "legendary"));
+            var adapter = new LegendaryInstallAdapter(_ => Task.FromResult(new LegendaryTokens("a", "r", DateTimeOffset.UtcNow, "id", "name")), new FakeRunner(), Path.Combine(root, "config"), binaryPath: Path.Combine(root, OperatingSystem.IsWindows() ? "legendary.exe" : "legendary"));
             var plan = adapter.BuildInstallPlan(new("app", "ns", "cat", "title", true, "assets"), Path.Combine(root, "games"), new GameDefinition("g", [], MainExecutable: "game.exe"));
             foreach (var changed in new[] { plan with { Executable = "../outside.exe" }, plan with { TargetPath = Path.Combine(root, "outside") } })
             {
@@ -221,7 +221,7 @@ public sealed class LegendaryInstallAdapterTests
             string targetDir = Path.Combine(root, "games");
             string target = Path.Combine(targetDir, "app"); Directory.CreateDirectory(target); File.WriteAllText(Path.Combine(target, "user-data"), "keep");
             var runner = new FakeRunner { OnRun = (_, _) => { File.WriteAllText(Path.Combine(target, "game.exe"), "exe"); return 0; } };
-            var adapter = new LegendaryInstallAdapter(_ => Task.FromResult(new LegendaryTokens("a", "r", DateTimeOffset.UtcNow, "id", "name")), runner, Path.Combine(root, "config"), binaryPath: Path.Combine(root, "legendary"));
+            var adapter = new LegendaryInstallAdapter(_ => Task.FromResult(new LegendaryTokens("a", "r", DateTimeOffset.UtcNow, "id", "name")), runner, Path.Combine(root, "config"), binaryPath: Path.Combine(root, OperatingSystem.IsWindows() ? "legendary.exe" : "legendary"));
             var plan = adapter.BuildInstallPlan(new("app", "ns", "cat", "title", true, "assets"), targetDir, new GameDefinition("g", [], MainExecutable: "game.exe"));
             Assert.Contains("target exists", Assert.Single(plan.Conflicts));
             var ex = await Assert.ThrowsAsync<PhaketException>(() => adapter.ExecuteInstallAsync(plan, true, true, ct: TestContext.Current.CancellationToken));
@@ -241,7 +241,7 @@ public sealed class LegendaryInstallAdapterTests
         {
             var runner = new FakeRunner { OnRun = (_, _) => { throw new InvalidOperationException("must supply exit code"); } };
             runner.OnRun = (_, _) => 7;
-            var adapter = new LegendaryInstallAdapter(_ => Task.FromResult(new LegendaryTokens("a", "r", DateTimeOffset.UtcNow, "id", "name")), runner, Path.Combine(root, "config"), binaryPath: Path.Combine(root, "legendary"));
+            var adapter = new LegendaryInstallAdapter(_ => Task.FromResult(new LegendaryTokens("a", "r", DateTimeOffset.UtcNow, "id", "name")), runner, Path.Combine(root, "config"), binaryPath: Path.Combine(root, OperatingSystem.IsWindows() ? "legendary.exe" : "legendary"));
             var plan = adapter.BuildInstallPlan(new("app", "ns", "cat", "title", true, "assets"), Path.Combine(root, "games"), new GameDefinition("g", [], MainExecutable: "game.exe"));
             runner.Output?.Invoke("not configured");
             var ex = await Assert.ThrowsAsync<PhaketException>(() => adapter.ExecuteInstallAsync(plan, true, true, ct: TestContext.Current.CancellationToken));
@@ -258,7 +258,7 @@ public sealed class LegendaryInstallAdapterTests
         var bin = Path.Combine(root, "legendary"); File.WriteAllText(bin, "fake");
         try
         {
-            var adapter = new LegendaryInstallAdapter(_ => Task.FromResult(new LegendaryTokens("a", "r", DateTimeOffset.UtcNow, "id", "name")), new FakeRunner(), Path.Combine(root, "config"), binaryPath: Path.Combine(root, "legendary"));
+            var adapter = new LegendaryInstallAdapter(_ => Task.FromResult(new LegendaryTokens("a", "r", DateTimeOffset.UtcNow, "id", "name")), new FakeRunner(), Path.Combine(root, "config"), binaryPath: Path.Combine(root, OperatingSystem.IsWindows() ? "legendary.exe" : "legendary"));
             var plan = adapter.BuildInstallPlan(new("app", "ns", "cat", "title", true, "assets"), Path.Combine(root, "games"), new GameDefinition("g", [], MainExecutable: "game.exe"));
             var consent = await Assert.ThrowsAsync<PhaketException>(() => adapter.ExecuteInstallAsync(plan, false, true, ct: TestContext.Current.CancellationToken));
             Assert.Equal("CONSENT_REQUIRED", consent.Error.Code);
