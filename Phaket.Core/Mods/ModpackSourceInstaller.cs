@@ -75,7 +75,7 @@ public sealed class ModpackSourceInstaller
             string archivePath;
             if (item.Source == "github")
             {
-                (name, version) = await DownloadGitHubAsync(item, itemPackageRoot, cancellationToken);
+                (name, version) = await DownloadGitHubAsync(item, itemPackageRoot, context.Game.Slug, cancellationToken);
                 sourceRef = item.DownloadUrl!;
                 sha256 = item.Sha256;
                 size = item.Size;
@@ -151,7 +151,7 @@ public sealed class ModpackSourceInstaller
     }
 
     private async Task<(string Name, string Version)> DownloadGitHubAsync(ModpackSourceItem item,
-        string packageRoot, CancellationToken cancellationToken)
+        string packageRoot, string gameSlug, CancellationToken cancellationToken)
     {
         var repo = item.Repo?.Trim();
         var tag = item.Tag?.Trim();
@@ -172,7 +172,7 @@ public sealed class ModpackSourceInstaller
         var downloadRecipe = new Recipe
         {
             SchemaVersion = "omrl/v0alpha1", Id = RecipeId(item, name, tag!), Version = RecipeVersion(tag!),
-            Target = new RecipeTarget { Game = "among-us", Systems = ["windows", "linux"] },
+            Target = new RecipeTarget { Game = gameSlug, Systems = ["windows", "linux"] },
             Artifacts = [new RecipeArtifact { Id = ArtifactId, Source = item.DownloadUrl!, Sha256 = item.Sha256, SizeBytes = item.Size }],
             Steps = []
         };

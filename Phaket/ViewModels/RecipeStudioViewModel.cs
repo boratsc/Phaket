@@ -369,7 +369,8 @@ public partial class RecipeStudioViewModel : ViewModelBase, IDisposable
             },
             Key = use == "loader.ensure" ? "bepinex" : use == "config.set" ? "Setting" : "",
             Value = use == "config.set" ? "1" : "",
-            Version = use == "loader.ensure" ? (SelectedGame?.Slug == "valheim" ? "5.4.2333" : "6.0.0") : use == "game.provision" ? "1.0.0" : "",
+            // PAK-157: the loader version the game's definition installs (was 5.4.2333/6.0.0 by hand).
+            Version = use == "loader.ensure" ? SelectedGame?.LoaderFor(null)?.Version ?? "" : use == "game.provision" ? "1.0.0" : "",
             Store = use == "game.provision" ? "steam" : "",
             Format = use == "config.set" ? "keyvalue" : "",
         };

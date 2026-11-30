@@ -120,7 +120,8 @@ public sealed class ModInstallService
         string endpoint, InstallTarget target, IReadOnlyDictionary<string, string>? versionOverrides = null,
         CancellationToken ct = default, string? profileRootOverride = null, string? modId = null)
     {
-        if (gameId is not ("among-us" or "valheim")) throw new ArgumentException("Unsupported game id.", nameof(gameId));
+        if (GameDefinitions.LoadAll().FirstOrDefault(g => g.Slug == gameId) is not { SupportsMods: true })
+            throw new ArgumentException("Unsupported game id.", nameof(gameId));
         if (target.Arch is not (null or "x86" or "x64")) throw new ArgumentException("Unsupported target architecture.", nameof(target));
         var definition = GameDefinitions.LoadAll().First(g => g.Slug == gameId);
         if (!target.Sandbox && (string.IsNullOrWhiteSpace(target.GameRoot) || !Path.IsPathFullyQualified(target.GameRoot)
@@ -535,7 +536,7 @@ public sealed class ModInstallService
                     baseGameSource ?? new ToolBaseGameSource(steamCredentials: steamCredentials,
                         steamPrompt: steamPrompt, epicTokens: epicTokens,
                         mobileConfirmation: steamMobileConfirmation,
-                        steamAppId: definition.StoreIds?.GetValueOrDefault("steam"), steamDepotId: definition.StoreDepots?.GetValueOrDefault("steam")),
+                        steamAppId: definition.StoreIds?.GetValueOrDefault("steam"), steamDepotId: definition.StoreDepots?.GetValueOrDefault("steam"), epicAppId: definition.StoreIds?.GetValueOrDefault("epic")),
                     VanillaCacheRoot: vanillaCacheRoot,
                     InstallationId: plan.InstallationRef);
                 activeAttempt = (ctx, new ExecutionJournal(ExecutionJournal.CurrentSchemaVersion, "", "", JournalState.Approved, []));

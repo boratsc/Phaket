@@ -6,6 +6,10 @@ title:
 storeIds:
   steam: "945360"
   epic: 963137e4c29d4c79a81323b8fab03a40
+# Other ids the store lists this game under (Epic: the catalog item id beside the app name).
+storeAliases:
+  epic:
+    - 729a86a5146640a2ace9e8c595414c56
 # The store's content depot of the game's own files; a manifest id pins a version of it.
 storeDepots:
   steam: "945361"
@@ -33,6 +37,31 @@ writableAreas:
   - doorstop_config.ini
   - .doorstop_version
   - changelog.txt
+# PAK-157: the IL2CPP BepInEx builds. The x86 Thunderstore pack wraps its files in one folder,
+# the x64 bepinex.dev build does not.
+loaders:
+  - arch: x64
+    version: "6.0.0-be.793"
+    requirementVersion: "6.0.0"
+    url: https://builds.bepinex.dev/projects/bepinex_be/793/BepInEx-Unity.IL2CPP-win-x64-6.0.0-be.793%2Bdbc82f0.zip
+    sha256: 5b63d7d0e92a2448ccd13b738ff95ff1cc1026c6d718555d4df8e6c824953ac4
+  - arch: x86
+    version: "6.0.700"
+    url: https://thunderstore.io/package/download/BepInEx/BepInExPack_AmongUs/6.0.700/
+    sha256: 88bbefc79b4f30fe42e10dadb9f536dbe669532b8d4b9e3b08239d88146e1564
+    stripComponents: 1
+# A modded launch under Proton loads the winhttp proxy only with this override.
+loaderRequirements:
+  linux:
+    - kind: dll-override
+      name: winhttp.dll
+      value: n,b
+  windows:
+    - kind: dll-override
+      name: winhttp.dll
+      value: n,b
+# The SusModder catalog ships full game packages for this game, not only plugin DLLs.
+fullGamePackages: true
 loaderLayouts:
   - id: bepinex
     variant: il2cpp

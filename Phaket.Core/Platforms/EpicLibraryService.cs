@@ -110,8 +110,9 @@ public sealed class EpicLibraryService
         foreach (var (key, game) in games.ToArray())
         {
             if (!found.TryGetValue(game.CatalogItemId, out var item)) continue;
-            bool known = definitions.Any(d => d.StoreIds?.TryGetValue("epic", out var id) == true && (id == game.AppName || id == game.CatalogItemId || id == game.Namespace))
-                || game.CatalogItemId.Equals("729a86a5146640a2ace9e8c595414c56", StringComparison.OrdinalIgnoreCase);
+            bool Is(string id) => id == game.AppName || id == game.CatalogItemId || id == game.Namespace;
+            bool known = definitions.Any(d => d.StoreIds?.TryGetValue("epic", out var id) == true && Is(id)
+                || d.StoreAliases?.GetValueOrDefault("epic")?.Any(alias => alias.Equals(game.CatalogItemId, StringComparison.OrdinalIgnoreCase) || Is(alias)) == true);
             var categories = item.TryGetProperty("categories", out var c) && c.ValueKind == JsonValueKind.Array
                 ? c.EnumerateArray().Select(x => x.TryGetProperty("path", out var p) ? p.GetString() : null).ToArray() : [];
             // Add-ons (LEGO Fortnite / Save the World content) are "hidden" and point at a main game.
@@ -157,9 +158,11 @@ public sealed class EpicLibraryService
         if (app.Length == 0 && catalog.Length == 0) return null;
         string title = Read("title");
         if (title.Length == 0 && item.TryGetProperty("metadata", out var metadata) && metadata.TryGetProperty("title", out var metaTitle)) title = metaTitle.GetString() ?? "";
-        var definition = definitions.FirstOrDefault(d => d.StoreIds?.TryGetValue("epic", out var id) == true && (id == app || id == catalog || id == ns));
-        if (definition is null && (app.Equals("963137e4c29d4c79a81323b8fab03a40", StringComparison.OrdinalIgnoreCase) || catalog.Equals("729a86a5146640a2ace9e8c595414c56", StringComparison.OrdinalIgnoreCase)))
-            definition = definitions.FirstOrDefault(d => d.Slug.Equals("among-us", StringComparison.OrdinalIgnoreCase));
+        // PAK-157: the game's Epic ids (app name and any alias such as the catalog item) live in its definition.
+        bool Matches(string id) => id.Length > 0 && (id.Equals(app, StringComparison.OrdinalIgnoreCase)
+            || id.Equals(catalog, StringComparison.OrdinalIgnoreCase) || id.Equals(ns, StringComparison.OrdinalIgnoreCase));
+        var definition = definitions.FirstOrDefault(d => d.StoreIds?.TryGetValue("epic", out var id) == true && Matches(id)
+            || d.StoreAliases?.GetValueOrDefault("epic")?.Any(Matches) == true);
         title = title.Length > 0 ? title : definition?.Title?.GetValueOrDefault("en") ?? app;
         return new OwnedEpicGame(app, ns, catalog, title, installable, source);
     }

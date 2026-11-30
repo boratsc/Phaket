@@ -11,6 +11,30 @@
     "title": { "type": "object", "additionalProperties": { "type": "string" } },
     "storeIds": { "type": "object", "additionalProperties": { "type": "string" } },
     "storeDepots": { "type": "object", "additionalProperties": { "type": "string", "pattern": "^[0-9]+$" } },
+    "fullGamePackages": { "type": "boolean" },
+    "storeAliases": { "type": "object", "additionalProperties": { "type": "array", "items": { "type": "string", "minLength": 1 } } },
+    "loaders": {
+      "type": "array",
+      "items": {
+        "type": "object", "additionalProperties": false,
+        "required": ["arch", "version", "url", "sha256"],
+        "properties": {
+          "arch": { "enum": ["x86", "x64"] },
+          "version": { "type": "string", "minLength": 1 },
+          "requirementVersion": { "type": "string", "minLength": 1 },
+          "url": { "type": "string", "pattern": "^https://" },
+          "sha256": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+          "stripComponents": { "type": "integer", "minimum": 0, "maximum": 4 }
+        }
+      }
+    },
+    "loaderRequirements": {
+      "type": "object", "additionalProperties": false,
+      "properties": {
+        "windows": { "type": "array", "items": { "type": "object", "additionalProperties": false, "required": ["kind", "name", "value"], "properties": { "kind": { "enum": ["env", "dll-override"] }, "name": { "type": "string", "minLength": 1 }, "value": { "type": "string" } } } },
+        "linux": { "type": "array", "items": { "type": "object", "additionalProperties": false, "required": ["kind", "name", "value"], "properties": { "kind": { "enum": ["env", "dll-override"] }, "name": { "type": "string", "minLength": 1 }, "value": { "type": "string" } } } }
+      }
+    },
     "sources": {
       "type": "object",
       "additionalProperties": false,

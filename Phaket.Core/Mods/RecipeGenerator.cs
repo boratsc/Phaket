@@ -25,7 +25,6 @@ public static class RecipeGenerator
         if (string.IsNullOrWhiteSpace(fullName) || !Regex.IsMatch(fullName, @"^[A-Za-z0-9_]+-[A-Za-z0-9_]+$"))
             throw new ArgumentException("Expected Thunderstore owner-Name.", nameof(fullName));
         if (string.IsNullOrWhiteSpace(version)) throw new ArgumentException("Version is required.", nameof(version));
-        if (game.Slug is not ("among-us" or "valheim")) throw new ArgumentException("Unsupported game.", nameof(game));
         if (!Uri.TryCreate(downloadUrl, UriKind.Absolute, out var uri) || uri.Scheme != "https")
             throw new ArgumentException("An HTTPS download URL is required.", nameof(downloadUrl));
         if (sha256 is not null && !Regex.IsMatch(sha256, "^[a-fA-F0-9]{64}$"))
@@ -44,7 +43,7 @@ public static class RecipeGenerator
     {
         if (source is not ("github" or "nexus") || string.IsNullOrWhiteSpace(name) || name.Length > 160
             || string.IsNullOrWhiteSpace(version) || version.Length > 100 || string.IsNullOrWhiteSpace(recipeId)
-            || game.Slug is not ("among-us" or "valheim") || sizeBytes is <= 0
+            || sizeBytes is <= 0
             || sha256 is not null && !Regex.IsMatch(sha256, "^[a-fA-F0-9]{64}$"))
             throw new PhaketException(ErrorCodes.ModSourceInvalid, ("source", source), ("detail", "invalid package metadata"));
         if (source == "github" && (!SourcePolicy.IsAllowedHttpsSource(artifactSource, sha256)
@@ -91,10 +90,8 @@ public static class RecipeGenerator
             throw new PhaketException(ErrorCodes.ModSourceInvalid, ("source", "susmodder"), ("detail", "invalid mod name"));
         if (packaging is not ("full" or "dll"))
             throw new PhaketException(ErrorCodes.ModSourceInvalid, ("source", "susmodder"), ("detail", $"unknown packaging '{packaging}'"));
-        if (packaging == "full" && game.Slug != "among-us")
+        if (packaging == "full" && !game.FullGamePackages)
             throw new PhaketException(ErrorCodes.ModSourceInvalid, ("source", "susmodder"), ("detail", "full packages are Among Us only"));
-        if (game.Slug is not ("among-us" or "valheim"))
-            throw new ArgumentException("Unsupported game.", nameof(game));
         if (!Uri.TryCreate(artifactSource, UriKind.Absolute, out var uri) || uri.Scheme != "https")
             throw new ArgumentException("An HTTPS download URL is required.", nameof(artifactSource));
         if (sha256 is null) throw new ArgumentException("Remote package requires SHA-256.", nameof(sha256));
@@ -338,30 +335,12 @@ public static class RecipeGenerator
 
     private static LoaderSelection LoaderPackage(GameDefinition game, string? arch, RecipeArtifact? artifactOverride = null)
     {
-        // Among Us ships an IL2CPP BepInEx build; the x86 Thunderstore pack wraps
-        // its files in one folder, the x64 bepinex.dev build does not.
-        LoaderSelection selected = game.Slug switch
-        {
-            "valheim" when arch == "x86" => throw new PhaketException("LOADER_ARCH_UNAVAILABLE", ("arch", arch)),
-            "valheim" => new(new RecipeArtifact
-            {
-                Id = "loader", Arch = "x64",
-                Source = "https://thunderstore.io/package/download/denikson/BepInExPack_Valheim/5.4.2360/",
-                Sha256 = "6bca77b1016acfe0ffaebb6534c84b12ae8d12e5a96abbf59ec6e4526204fc6f",
-            }, "5.4.2360", "5.4.2360", 1),
-            _ when arch == "x64" => new(new RecipeArtifact
-            {
-                Id = "loader", Arch = "x64",
-                Source = "https://builds.bepinex.dev/projects/bepinex_be/793/BepInEx-Unity.IL2CPP-win-x64-6.0.0-be.793%2Bdbc82f0.zip",
-                Sha256 = "5b63d7d0e92a2448ccd13b738ff95ff1cc1026c6d718555d4df8e6c824953ac4",
-            }, "6.0.0-be.793", "6.0.0", 0),
-            _ => new(new RecipeArtifact
-            {
-                Id = "loader", Arch = "x86",
-                Source = "https://thunderstore.io/package/download/BepInEx/BepInExPack_AmongUs/6.0.700/",
-                Sha256 = "88bbefc79b4f30fe42e10dadb9f536dbe669532b8d4b9e3b08239d88146e1564",
-            }, "6.0.700", "6.0.700", 1),
-        };
+        // PAK-157: the loader build per architecture comes from the game definition (URL, SHA-256,
+        // version, wrapping folders); an architecture with no build has no loader.
+        if (game.LoaderFor(arch) is not { } loader)
+            throw new PhaketException("LOADER_ARCH_UNAVAILABLE", ("arch", arch ?? game.DefaultArch ?? "unknown"));
+        var selected = new LoaderSelection(new RecipeArtifact { Id = "loader", Arch = loader.Arch, Source = loader.Url, Sha256 = loader.Sha256 },
+            loader.Version, loader.RequirementVersion ?? loader.Version, loader.StripComponents);
         return artifactOverride is null ? selected : selected with { Artifact = artifactOverride };
     }
 

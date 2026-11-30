@@ -92,9 +92,12 @@ public sealed class ModCatalogStore : IDisposable
     }
     public long Revision => long.TryParse(Meta("revision"), out var n) ? n : 0;
     internal long GameRevision(string gameId) => long.TryParse(Meta($"rev:{gameId}"), out var n) ? n : 0;
-    internal long DeltaCursor => Math.Min(GameRevision("among-us"), GameRevision("valheim"));
+    // PAK-157: the games with a mod catalog come from the definitions, not from literals.
+    internal static IReadOnlyList<string> CatalogGames => GameDefinitionLoader.LoadShipped()
+        .Where(g => g.Sources?.Thunderstore is not null).Select(g => g.Slug).ToArray();
+    internal long DeltaCursor => CatalogGames.Select(GameRevision).DefaultIfEmpty(0).Min();
     // The newest revision this cache has seen; a server cannot honestly answer below it.
-    internal long NewestRevision => Math.Max(GameRevision("among-us"), GameRevision("valheim"));
+    internal long NewestRevision => CatalogGames.Select(GameRevision).DefaultIfEmpty(0).Max();
     public DateTimeOffset? LastSync => DateTimeOffset.TryParse(Meta("lastSync"), out var d) ? d : null;
     public string? ETag => Meta("etag");
     internal bool HasSnapshot(string gameId) => Meta($"snapshotted:{gameId}") == "true";
@@ -111,7 +114,7 @@ public sealed class ModCatalogStore : IDisposable
         using(var c=db.CreateCommand()){c.Transaction=tx;c.CommandText="DELETE FROM mod_compat WHERE game_id=$game";c.Parameters.AddWithValue("$game",gameId);c.ExecuteNonQuery();}
         foreach(var pair in compatibility ?? []) using(var c=db.CreateCommand()){c.Transaction=tx;c.CommandText="INSERT OR REPLACE INTO mod_compat VALUES($game,$full,$dll,$status)";c.Parameters.AddWithValue("$game",gameId);c.Parameters.AddWithValue("$full",pair.FullId);c.Parameters.AddWithValue("$dll",pair.DllId);c.Parameters.AddWithValue("$status",pair.Status);c.ExecuteNonQuery();}
         foreach(var m in mods) Upsert(m,tx); Set(db,tx,"revision",revision.ToString()); Set(db,tx,$"rev:{gameId}",revision.ToString()); if(etag is not null) { Set(db,tx,"etag",etag); Set(db,tx,$"etag:{gameId}",etag); } Set(db,tx,$"snapshotted:{gameId}","true"); Set(db,tx,"lastSync",DateTimeOffset.UtcNow.ToString("O")); tx.Commit(); }
-    internal void Apply(IEnumerable<ThunderstoreMod> mods,IEnumerable<string> tombstones,long revision) { using var tx=db.BeginTransaction(); foreach(var id in tombstones){using var c=db.CreateCommand();c.Transaction=tx;c.CommandText="DELETE FROM mods WHERE id=$id";c.Parameters.AddWithValue("$id",id);c.ExecuteNonQuery();} foreach(var m in mods) Upsert(m,tx); Set(db,tx,"revision",revision.ToString()); Set(db,tx,"rev:among-us",revision.ToString()); Set(db,tx,"rev:valheim",revision.ToString()); Set(db,tx,"lastSync",DateTimeOffset.UtcNow.ToString("O")); tx.Commit(); }
+    internal void Apply(IEnumerable<ThunderstoreMod> mods,IEnumerable<string> tombstones,long revision) { using var tx=db.BeginTransaction(); foreach(var id in tombstones){using var c=db.CreateCommand();c.Transaction=tx;c.CommandText="DELETE FROM mods WHERE id=$id";c.Parameters.AddWithValue("$id",id);c.ExecuteNonQuery();} foreach(var m in mods) Upsert(m,tx); Set(db,tx,"revision",revision.ToString()); foreach(var game in CatalogGames) Set(db,tx,"rev:"+game,revision.ToString()); Set(db,tx,"lastSync",DateTimeOffset.UtcNow.ToString("O")); tx.Commit(); }
     private void Upsert(ThunderstoreMod m,SqliteTransaction tx) { using var c=db.CreateCommand(); c.Transaction=tx;c.CommandText="INSERT INTO mods VALUES($id,$game,$name,$data) ON CONFLICT(id) DO UPDATE SET game_id=excluded.game_id,full_name=excluded.full_name,data=excluded.data"; c.Parameters.AddWithValue("$id",m.Id);c.Parameters.AddWithValue("$game",m.GameId);c.Parameters.AddWithValue("$name",m.FullName);c.Parameters.AddWithValue("$data",JsonSerializer.Serialize(m, JsonOptions));c.ExecuteNonQuery(); }
     internal ThunderstoreModDetails? GetDetails(string id) { using var c=db.CreateCommand(); c.CommandText="SELECT data,fetched_at FROM mod_details WHERE id=$id"; c.Parameters.AddWithValue("$id",id); using var r=c.ExecuteReader(); return r.Read()? JsonSerializer.Deserialize<ThunderstoreModDetails>(r.GetString(0), JsonOptions)! with { FetchedAt=DateTimeOffset.Parse(r.GetString(1)) }:null; }
     internal void SaveDetails(string id,ThunderstoreModDetails value) { using var c=db.CreateCommand(); c.CommandText="INSERT INTO mod_details VALUES($id,$data,$at) ON CONFLICT(id) DO UPDATE SET data=excluded.data,fetched_at=excluded.fetched_at"; c.Parameters.AddWithValue("$id",id); c.Parameters.AddWithValue("$data",JsonSerializer.Serialize(value, JsonOptions)); c.Parameters.AddWithValue("$at",value.FetchedAt.ToString("O")); c.ExecuteNonQuery(); }
@@ -268,7 +271,7 @@ public sealed class ModCatalogClient(ICatalogTransport transport, ModCatalogStor
 
     private async Task<CatalogSyncResult> SyncCore(string gameId,CancellationToken cancellationToken)
     {
-        if(gameId is not ("among-us" or "valheim")) throw new ArgumentException("Unsupported game id",nameof(gameId));
+        if(!ModCatalogStore.CatalogGames.Contains(gameId, StringComparer.Ordinal)) throw new ArgumentException("Unsupported game id",nameof(gameId));
         if(!store.HasSnapshot(gameId)) return await Snapshot(gameId,cancellationToken);
         var rev=store.DeltaCursor;
         var delta=await transport.GetAsync($"/mods/changes?since={rev}",null,cancellationToken);

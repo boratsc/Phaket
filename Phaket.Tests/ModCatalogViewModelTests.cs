@@ -45,6 +45,7 @@ public class ModCatalogViewModelTests
         try
         {
             var game = new GameCatalogItem(Phaket.Services.GameDefinitions.LoadAll().First(g => g.Slug == "among-us"), "", "");
+            new Phaket.Services.ProfileStore(root).AddProfile("among-us", "Profil", [new Phaket.Services.ModEntry { Name = "Mod", Version = "1" }]);
             var vm = new ModsViewModel(game, () => { }, root);
             if (vm.Catalog.RefreshCommand.ExecutionTask is { } initial) await initial;
             var profilesPath = Path.Combine(root, "profiles.json");

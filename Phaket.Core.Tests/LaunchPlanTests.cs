@@ -10,6 +10,10 @@ public class LaunchPlanTests
     private static readonly LaunchProvenance ProtonDbProvenance = new(
         "protondb", "https://www.protondb.com/app/945360", DateTimeOffset.UtcNow, "dump-2026-11", "external-hint");
 
+    // PAK-157: the strategy comes from the shipped definition, never from a game id in code.
+    private static GameDefinition Definition(string slug) => GameDefinitionLoader.LoadYaml(
+        File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "definitions", "games", slug + ".yaml")));
+
     private static GameLaunchStrategy BepInExStrategy(LauncherKind launcher) => new(
         "bepinex-steam-proton", 1,
         new LaunchScope("among-us-steam", "12345678", "linux", launcher,
@@ -30,7 +34,7 @@ public class LaunchPlanTests
     public void BepInExLaunchStrategiesTranslateForGameAndPlatform(string game, string os,
         LauncherKind launcher, string expectedName, string expected)
     {
-        var strategy = BepInExLaunchStrategy.Create(game, os, launcher, "/profile", ProtonDbProvenance);
+        var strategy = BepInExLaunchStrategy.Create(Definition(game), os, launcher, "/profile", ProtonDbProvenance);
         Assert.All(strategy.Requirements, r => Assert.Equal(RequirementStatus.Required, r.Status));
         var translated = LaunchTranslator.Plan(strategy, launcher, Empty, null).Translations.Single();
         if (expectedName == "WINEDLLOVERRIDES")
@@ -45,7 +49,7 @@ public class LaunchPlanTests
     [Fact]
     public void ValheimLinuxLaunchRequirementsUseDoorstopNativePaths()
     {
-        var requirements = BepInExLaunchStrategy.Create("valheim", "linux", LauncherKind.Steam,
+        var requirements = BepInExLaunchStrategy.Create(Definition("valheim"), "linux", LauncherKind.Steam,
             "/profile", ProtonDbProvenance).Requirements;
         Assert.Contains(requirements, r => r.Name == "LD_LIBRARY_PATH" && r.Value == "/profile/doorstop_libs:$LD_LIBRARY_PATH");
         Assert.Contains(requirements, r => r.Name == "LD_PRELOAD" && r.Value == "libdoorstop_x64.so");

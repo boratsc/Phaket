@@ -9,6 +9,16 @@ namespace Phaket.Core.Omrl;
 // Declarative loader layout: differences between games are data, never Core code.
 public sealed record LoaderLayout(string Id, string Variant, IReadOnlyList<string> EntryFiles);
 
+// PAK-157: the mod loader build a game installs per architecture: pinned URL and SHA-256, the
+// version the recipe names, the numeric version `requires.loaders` ranges match, and how many
+// archive folders wrap the files.
+public sealed record LoaderArtifact(string Arch, string Version, string Url, string Sha256, int StripComponents = 0,
+    string? RequirementVersion = null);
+
+// PAK-157: what a modded launch needs on one OS (BepInEx doorstop env, a Wine DLL override), with
+// "{profile}" standing for the modded tree. Separate from launchRequirements, which shape vanilla.
+public sealed record LoaderLaunchRequirement(string Kind, string Name, string Value);
+
 // Mod-source identity per game (spec: sources in the definition, never Core code).
 // Thunderstore is the community slug; Nexus keeps the domain name and numeric game id
 // so no consumer has to translate one into the other.
@@ -68,8 +78,20 @@ public sealed record GameDefinition(
     // doorstop through start_game_bepinex.sh; starting the binary directly loads no mods).
     IReadOnlyDictionary<string, string>? LoaderLaunchers = null,
     // Per store, the depot holding the game's own files (Steam: Among Us 945361, Valheim 892971).
-    IReadOnlyDictionary<string, string>? StoreDepots = null)
+    IReadOnlyDictionary<string, string>? StoreDepots = null,
+    IReadOnlyList<LoaderArtifact>? Loaders = null,
+    IReadOnlyDictionary<string, IReadOnlyList<LoaderLaunchRequirement>>? LoaderRequirements = null,
+    // Whether the game's catalog may ship full game packages (SusModder for Among Us), not only DLLs.
+    bool FullGamePackages = false,
+    // Per store, other ids the same game is listed under (an Epic catalog item id beside its app name).
+    IReadOnlyDictionary<string, IReadOnlyList<string>>? StoreAliases = null)
 {
+    // The loader build for an architecture (the definition's default when none was probed).
+    public LoaderArtifact? LoaderFor(string? arch) => Loaders?.FirstOrDefault(l => l.Arch == (arch ?? DefaultArch));
+
+    // Mods are supported for a game that declares a loader to install them with.
+    public bool SupportsMods => Loaders is { Count: > 0 };
+
     // The binary to look for and start on this OS: the native one when declared, else the main one.
     public string? ExecutableFor(string os) => NativeExecutables?.GetValueOrDefault(os) ?? MainExecutable;
 
@@ -197,11 +219,24 @@ public static class GameDefinitionLoader
         public IReadOnlyDictionary<string, string>? NativeExecutables { get; init; }
         public IReadOnlyDictionary<string, string>? LoaderLaunchers { get; init; }
         public IReadOnlyDictionary<string, string>? StoreDepots { get; init; }
+        public IReadOnlyList<LoaderArtifact>? Loaders { get; init; }
+        public IReadOnlyDictionary<string, IReadOnlyList<LoaderLaunchRequirement>>? LoaderRequirements { get; init; }
+        public bool FullGamePackages { get; init; }
+        public IReadOnlyDictionary<string, IReadOnlyList<string>>? StoreAliases { get; init; }
     }
 
     private sealed record DetectionDto
     {
         public required string Strategy { get; init; }
+    }
+
+    // The definitions shipped next to the binaries: the one list of games Phaket supports (PAK-157).
+    public static IReadOnlyList<GameDefinition> LoadShipped()
+    {
+        var dir = Path.Combine(AppContext.BaseDirectory, "definitions", "games");
+        if (!Directory.Exists(dir)) return [];
+        return Directory.GetFiles(dir, "*.yaml").Order(StringComparer.Ordinal)
+            .Select(path => LoadYaml(File.ReadAllText(path))).ToArray();
     }
 
     public static GameDefinition LoadYaml(string yaml)
@@ -218,7 +253,8 @@ public static class GameDefinitionLoader
             dto.Detection?.Strategy, dto.Title, dto.MainExecutable, dto.LaunchRequirements,
             dto.Platforms, dto.DefaultArch, dto.Sources, dto.SavePaths, ValidatedIsolation(dto.SavesIsolation),
             ValidatedLocations(dto.SaveLocations), ValidatedParallelLaunch(dto.ParallelLaunch),
-            PlainNames(dto.NativeExecutables), PlainNames(dto.LoaderLaunchers), dto.StoreDepots);
+            PlainNames(dto.NativeExecutables), PlainNames(dto.LoaderLaunchers), dto.StoreDepots,
+            dto.Loaders, dto.LoaderRequirements, dto.FullGamePackages, dto.StoreAliases);
     }
 
     // A file name in the game's root, never a path that could leave it.

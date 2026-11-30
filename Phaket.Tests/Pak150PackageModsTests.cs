@@ -19,6 +19,8 @@ public class Pak150PackageModsTests
         try
         {
             var game = new GameCatalogItem(GameDefinitions.LoadAll().Single(d => d.Slug == "among-us"), "", "");
+            new ProfileStore(root).AddProfile("among-us", "Profil",
+                [new ModEntry { Name = "Mod A", Version = "1" }, new ModEntry { Name = "Mod B", Version = "2" }]);
             var vm = new ModsViewModel(game, () => { }, root);
             models.Add(vm);
             Assert.NotEmpty(vm.Mods);

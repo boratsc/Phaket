@@ -94,13 +94,16 @@ public sealed class HelpViewModel : ViewModelBase, IDisposable
         OnPropertyChanged(nameof(EmptyList));
     }
 
+    // A game's guides are named after its slug: "among-us" -> "Guides.AmongUs." (PAK-157: no game list here).
+    internal static string GuidePrefix(string slug) =>
+        "Guides." + string.Concat(slug.Split('-', StringSplitOptions.RemoveEmptyEntries).Select(part => char.ToUpperInvariant(part[0]) + part[1..])) + ".";
+
     private void ApplyFilter(string? preferredId = null)
     {
         var previousId = preferredId ?? SelectedGuide?.Id;
         var guides = Game is null ? [] : allGuides.Where(guide =>
             guide.Id.StartsWith("Guides.General.", StringComparison.Ordinal)
-            || Game.Definition.Slug == "valheim" && guide.Id.StartsWith("Guides.Valheim.", StringComparison.Ordinal)
-            || Game.Definition.Slug == "among-us" && guide.Id.StartsWith("Guides.AmongUs.", StringComparison.Ordinal));
+            || guide.Id.StartsWith(GuidePrefix(Game.Definition.Slug), StringComparison.Ordinal));
         if (!string.IsNullOrWhiteSpace(SearchText))
             guides = guides.Where(guide => (guide.Title + " " + guide.Summary).Contains(SearchText.Trim(), StringComparison.CurrentCultureIgnoreCase));
 

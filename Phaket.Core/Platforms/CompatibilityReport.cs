@@ -1,3 +1,4 @@
+using Phaket.Core.Omrl;
 namespace Phaket.Core.Platforms;
 
 // Aggregated compatibility view model (mockup 06): game runtime compatibility
@@ -23,7 +24,7 @@ public static class CompatibilityAnalyzer
         GameRuntimeCompatibility? runtime = null;
         if (cache is not null)
         {
-            var appId = gameId == "among-us" ? "945360" : gameId == "valheim" ? "892970" : null;
+            var appId = GameDefinitionLoader.LoadShipped().FirstOrDefault(g => g.Slug == gameId)?.StoreIds?.GetValueOrDefault("steam");
             if (appId is not null)
             {
                 var summary = cache.GetSummary(appId);

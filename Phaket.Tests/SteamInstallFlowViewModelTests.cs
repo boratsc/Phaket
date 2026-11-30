@@ -20,7 +20,9 @@ public sealed class SteamInstallFlowViewModelTests : IDisposable
         Directory.CreateDirectory(root);
         binary = Path.Combine(root, "depot"); File.WriteAllText(binary, "fake");
         var adapter = new DepotDownloaderInstallAdapter(runner, Path.Combine(root, "config"), binary);
-        vm = new(new OwnedSteamGame("945360", "Among Us", null, null, "test", false), new GameDefinition("among-us", [], MainExecutable: "game.exe"), adapter, () => Task.FromResult<string?>(Path.Combine(root, "picked")), loc: loc);
+        // PAK-157: the x86/x64 warning follows the definition's loader builds, not an app id.
+        vm = new(new OwnedSteamGame("945360", "Among Us", null, null, "test", false), new GameDefinition("among-us", [], MainExecutable: "game.exe",
+            Loaders: [new("x64", "1", "https://example.test/x64.zip", new string('a', 64)), new("x86", "1", "https://example.test/x86.zip", new string('b', 64))]), adapter, () => Task.FromResult<string?>(Path.Combine(root, "picked")), loc: loc);
         vm.TargetDir = Path.Combine(root, "games");
         vm.OsArch = "64";
     }

@@ -27,6 +27,7 @@ public sealed class ToolBaseGameSource : IBaseGameSource
     private readonly SteamCredentialStore? steamCredentials;
     private readonly string? steamAppId;
     private readonly string? steamDepotId;
+    private readonly string? epicAppId;
     private readonly IProgress<double>? progress;
     private readonly Func<DepotPrompt, CancellationToken, Task<string>>? steamPrompt;
     private readonly Func<CancellationToken, Task<LegendaryTokens>>? epicTokens;
@@ -41,8 +42,9 @@ public sealed class ToolBaseGameSource : IBaseGameSource
         Func<CancellationToken, Task<LegendaryTokens>>? epicTokens = null,
         IDepotProcessRunner? runner = null, string? legendaryConfigRoot = null, string? settingsPath = null,
         IProgress<string?>? mobileConfirmation = null, string? steamAppId = null, IProgress<double>? progress = null,
-        string? steamDepotId = null)
+        string? steamDepotId = null, string? epicAppId = null)
     {
+        this.epicAppId = epicAppId;
         this.steamAppId = steamAppId;
         this.steamDepotId = steamDepotId;
         this.progress = progress;
@@ -247,7 +249,10 @@ public sealed class ToolBaseGameSource : IBaseGameSource
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException && !ct.IsCancellationRequested)
         { return BaseGamePrepareResult.Fail(ErrorCodes.BaseGameToolFailed, ("detail", $"epic manifest download failed: {ex.Message}")); }
-        var epicAppId = Environment.GetEnvironmentVariable("PHAKET_EPIC_APP_ID") ?? "963137e4c29d4c79a81323b8fab03a40";
+        // PAK-156/157: the Epic app comes from the game definition; there is no default game.
+        var epicAppId = Environment.GetEnvironmentVariable("PHAKET_EPIC_APP_ID") ?? this.epicAppId;
+        if (string.IsNullOrWhiteSpace(epicAppId))
+            return BaseGamePrepareResult.Fail(ErrorCodes.ValidationFailed, ("detail", "the game definition names no Epic app"));
         // legendary signs in through the token file PAK-58 already writes for library
         // installs; the isolated folder is private and removed after the run.
         string? config = null;

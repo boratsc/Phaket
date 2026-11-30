@@ -88,7 +88,8 @@ public partial class GraphViewModel : ViewModelBase, IDisposable
 
     private void BuildSampleGraph()
     {
-        var isValheim = Game.Definition.Slug.Equals("valheim", StringComparison.Ordinal);
+        // A sample only: a Mono BepInEx game (Valheim-like) or an IL2CPP one, as the definition declares.
+        var isValheim = Game.Definition.LoaderLayouts?.Any(layout => layout.Variant == "mono") == true;
         var loader = isValheim ? "BepInEx" : "BepInEx IL2CPP";
         var gameVersion = isValheim ? "0.221.10" : "17.0.0";
         (string Name, string Version)[] mods;

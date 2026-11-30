@@ -14,7 +14,8 @@ public class GeneratedLoaderArchTests
             Path.Combine(AppContext.BaseDirectory, "definitions/games", game + ".yaml"))), arch);
 
     [Theory]
-    [InlineData("among-us", null, "x86", "88bbefc79b4f30fe42e10dadb9f536dbe669532b8d4b9e3b08239d88146e1564")]
+    // PAK-157: no probed arch follows the definition's default (the current x64 retail build).
+    [InlineData("among-us", null, "x64", "5b63d7d0e92a2448ccd13b738ff95ff1cc1026c6d718555d4df8e6c824953ac4")]
     [InlineData("among-us", "x86", "x86", "88bbefc79b4f30fe42e10dadb9f536dbe669532b8d4b9e3b08239d88146e1564")]
     [InlineData("among-us", "x64", "x64", "5b63d7d0e92a2448ccd13b738ff95ff1cc1026c6d718555d4df8e6c824953ac4")]
     [InlineData("valheim", "x64", "x64", "6bca77b1016acfe0ffaebb6534c84b12ae8d12e5a96abbf59ec6e4526204fc6f")]

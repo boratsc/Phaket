@@ -58,7 +58,8 @@ public partial class SteamInstallFlowViewModel : ObservableObject
 
     public SteamSigninDialogViewModel? SigninDialog => signin;
     public Action? OnInstalled { get; set; }
-    public string ArchitectureWarning => game.AppId == "945360" ? loc["SteamInstall.ArchitectureWarning"] : "";
+    // A game whose loader exists for more than one architecture (x86/x64 builds) can end up on the wrong one.
+    public string ArchitectureWarning => definition.Loaders is { Count: > 1 } ? loc["SteamInstall.ArchitectureWarning"] : "";
     public bool ArchitectureUnknown => OsArch is not ("32" or "64");
     public bool HasPreview => Preview is not null;
     public bool HasConflicts => Preview?.Plan.Conflicts.Count > 0;

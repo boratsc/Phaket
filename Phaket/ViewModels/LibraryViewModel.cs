@@ -243,11 +243,12 @@ public partial class LibraryViewModel : ViewModelBase
         foreach (var item in catalog) { item.EpicOwned = false; item.EpicInstallPath = null; }
         foreach (var game in owned)
         {
-            var item = catalog.FirstOrDefault(g => g.Definition.StoreIds?.TryGetValue("epic", out var id) == true &&
-                (string.Equals(id, game.AppName, StringComparison.OrdinalIgnoreCase) || string.Equals(id, game.CatalogItemId, StringComparison.OrdinalIgnoreCase) || string.Equals(id, game.Namespace, StringComparison.OrdinalIgnoreCase)));
-            // Epic's library can return the catalog ID without the launcher app ID.
-            if (item is null && game.CatalogItemId.Equals("729a86a5146640a2ace9e8c595414c56", StringComparison.OrdinalIgnoreCase))
-                item = catalog.FirstOrDefault(g => g.Definition.Slug == "among-us");
+            // Epic's library can return the catalog id without the launcher app id: both, and any alias,
+            // come from the game's definition (PAK-157).
+            bool Matches(string id) => string.Equals(id, game.AppName, StringComparison.OrdinalIgnoreCase)
+                || string.Equals(id, game.CatalogItemId, StringComparison.OrdinalIgnoreCase) || string.Equals(id, game.Namespace, StringComparison.OrdinalIgnoreCase);
+            var item = catalog.FirstOrDefault(g => g.Definition.StoreIds?.TryGetValue("epic", out var id) == true && Matches(id)
+                || g.Definition.StoreAliases?.GetValueOrDefault("epic")?.Any(Matches) == true);
             if (item is null)
             {
                 var key = game.CatalogItemId.Length > 0 ? game.CatalogItemId : game.AppName;

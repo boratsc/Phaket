@@ -26,6 +26,36 @@ loaderLaunchers:
   linux: start_game_bepinex.sh
 # Valheim ships native Windows and Linux builds, and BepInExPack_Valheim is x64 only.
 defaultArch: x64
+# PAK-157: BepInExPack_Valheim is x64 only (an x86 install has no loader).
+loaders:
+  - arch: x64
+    version: "5.4.2360"
+    url: https://thunderstore.io/package/download/denikson/BepInExPack_Valheim/5.4.2360/
+    sha256: 6bca77b1016acfe0ffaebb6534c84b12ae8d12e5a96abbf59ec6e4526204fc6f
+    stripComponents: 1
+# What a modded launch needs when it does not go through start_game_bepinex.sh (copied launch
+# options): the doorstop preload of the native Linux build.
+loaderRequirements:
+  linux:
+    - kind: env
+      name: DOORSTOP_ENABLED
+      value: "1"
+    - kind: env
+      name: DOORSTOP_TARGET_ASSEMBLY
+      value: "{profile}/BepInEx/core/BepInEx.Preloader.dll"
+    - kind: env
+      name: LD_LIBRARY_PATH
+      value: "{profile}/doorstop_libs:$LD_LIBRARY_PATH"
+    - kind: env
+      name: LD_PRELOAD
+      value: libdoorstop_x64.so
+  windows:
+    - kind: dll-override
+      name: winhttp.dll
+      value: n,b
+    - kind: env
+      name: DOORSTOP_TARGET_ASSEMBLY
+      value: "{profile}/BepInEx/core/BepInEx.Preloader.dll"
 writableAreas:
   # Real BepInExPack_Valheim 5.4.2360 installs these root files/directories.
   - BepInEx/**

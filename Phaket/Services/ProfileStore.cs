@@ -83,27 +83,20 @@ public sealed class ProfileStore
                 return;
             }
         }
-        Seed("among-us", "Szyfrowy Mod – Stable",
-            ("Szyfrowy Mod", "2.6.0"), ("BepInEx IL2CPP", "6.0.4"), ("Reactor", "2.5.1"),
-            ("Custom Roles", "1.8.3"), ("LobbyControl", "1.4.0"));
-        Seed("valheim", "Valheim – QoL Pack",
-            ("BepInEx", "5.4.23"), ("PlantEverything", "1.18.0"), ("CraftFromContainers", "1.5.0"));
-    }
-
-    private void Seed(string gameId, string profileName, params (string Name, string Version)[] mods)
-    {
-        if (data.ContainsKey(gameId)) return;
-        var profile = new GameProfile { Name = profileName };
-        foreach (var (name, version) in mods)
-            profile.Mods.Add(new ModEntry { Name = name, Version = version });
-        data[gameId] = new GameProfileData { Profiles = [profile], ActiveProfileId = profile.Id };
-        Save();
+        // PAK-157: no sample profiles. They showed made-up mods as the user's own ("3 aktywne mody")
+        // for games nothing was installed in; existing profiles on disk are kept as they are.
     }
 
     internal bool IsLoadFailed => loadFailed;
 
-    public GameProfileData For(string gameId) =>
-        data.TryGetValue(gameId, out var d) ? d : new GameProfileData();
+    // A game with no profiles yet gets its (empty) entry attached, so a profile a caller adds to it is
+    // saved; a detached object lost it silently (hidden while sample profiles were always seeded).
+    public GameProfileData For(string gameId)
+    {
+        if (data.TryGetValue(gameId, out var d)) return d;
+        if (loadFailed) return new GameProfileData();
+        return data[gameId] = new GameProfileData();
+    }
 
     public GameProfile? Active(string gameId)
     {

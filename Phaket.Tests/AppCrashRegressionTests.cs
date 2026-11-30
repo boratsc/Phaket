@@ -24,13 +24,14 @@ public class AppCrashRegressionTests
     }
 
     [Fact]
-    public void ProfileStore_FreshRoot_StillSeedsSamples()
+    public void ProfileStore_FreshRoot_SeedsNoSampleProfiles()
     {
         var root = Directory.CreateTempSubdirectory("phaket-profiles-").FullName;
         try
         {
+            // PAK-157: sample profiles showed made-up mods as the user's own; a fresh root has none.
             var store = new ProfileStore(root);
-            Assert.NotEmpty(store.For("among-us").Profiles);
+            Assert.Empty(store.For("among-us").Profiles);
         }
         finally { Directory.Delete(root, recursive: true); }
     }
