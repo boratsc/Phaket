@@ -337,10 +337,10 @@ public partial class LibraryViewModel : ViewModelBase
         }
         foreach (var game in owned)
         {
-            var item = catalog.FirstOrDefault(g => g.SteamAppId == game.AppId && g.IsSupported);
+            var slug = "steam-owned-" + Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(game.AppId)));
+            var item = catalog.FirstOrDefault(g => g.SteamAppId == game.AppId && g.IsSupported) ?? catalog.FirstOrDefault(g => g.Definition.Slug == slug);
             if (item is null)
             {
-                var slug = "steam-owned-" + Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(game.AppId)));
                 var definition = new GameDefinition(slug, [], Title: new Dictionary<string, string> { ["en"] = game.Name, ["pl-PL"] = game.Name });
                 item = new GameCatalogItem(definition, "", "");
                 catalog.Add(item);

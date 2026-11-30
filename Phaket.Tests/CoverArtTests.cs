@@ -79,4 +79,22 @@ public class CoverArtTests
         }
         finally { (CoverCache.Directory, CoverCache.Download) = (oldDir, oldDownload); Directory.Delete(dir, true); }
     }
+
+    [AvaloniaFact]
+    public async Task One_steam_game_reported_twice_is_one_tile_and_a_rescan_adds_none()
+    {
+        var fetch = LibraryViewModel.FetchArt;
+        try
+        {
+            LibraryViewModel.FetchArt = (_, _) => Task.FromResult<string?>(null);
+            var balatro = new OwnedSteamGame("2379780", "Balatro", null, null, "local", false);
+            var vm = new LibraryViewModel(_ => { }, new Account(), null, _ => Task.FromResult<IReadOnlyList<OwnedEpicGame>>([]), () => [],
+                new Account(), _ => Task.FromResult<IReadOnlyList<OwnedSteamGame>>([balatro, balatro]), () => []);
+            await vm.ScanCommand.ExecuteAsync(null);
+            await vm.ScanCommand.ExecuteAsync(null);
+            Assert.Single(vm.Games, g => g.Title == "Balatro");
+            Assert.Single(vm.AllGames, g => g.Title == "Balatro");
+        }
+        finally { LibraryViewModel.FetchArt = fetch; }
+    }
 }

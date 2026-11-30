@@ -12,7 +12,7 @@ public sealed class EpicLibraryService
 {
     private const string Library = "https://library-service.live.use1a.on.epicgames.com/library/api/public/items?includeMetadata=true";
     private const string Assets = "https://launcher-public-service-prod06.ol.epicgames.com/launcher/api/public/assets/Windows?label=Live";
-    private const string CatalogItems = "https://catalog-public-service-prod06.ol.epicgames.com/catalog/api/shared/namespace/{0}/bulk/items?id={1}&includeDLCDetails=true&includeMainGameDetails=true&country=US&locale=en-US";
+    private const string CatalogItems = "https://catalog-public-service-prod06.ol.epicgames.com/catalog/api/shared/namespace/{0}/bulk/items?{1}&includeDLCDetails=true&includeMainGameDetails=true&country=US&locale=en-US";
     private const string Entitlements = "https://entitlement-public-service-prod08.ol.epicgames.com/entitlement/api/account/{0}/entitlements?start=0&count=1000";
     private readonly Func<Task<string>> tokenProvider;
     private readonly HttpClient http;
@@ -86,6 +86,7 @@ public sealed class EpicLibraryService
     // code name (Stellula, Thrush) or a hex id was shown. The catalog also says what is
     // not a game (hidden add-ons, engines) and has the box art, as legendary/Heroic use it.
     // shortcut: one catalog call per namespace on every refresh, no disk cache; cache it if refreshes get slow.
+    // One id= per item: a comma list makes the catalog answer {} for the whole namespace.
     private async Task DescribeAsync(Dictionary<string, OwnedEpicGame> games, string token, CancellationToken ct)
     {
         var groups = games.Values.Where(g => g.Namespace.Length > 0 && g.CatalogItemId.Length > 0).GroupBy(g => g.Namespace).ToArray();
@@ -94,7 +95,7 @@ public sealed class EpicLibraryService
         {
             try
             {
-                var url = string.Format(CatalogItems, Uri.EscapeDataString(group.Key), string.Join(",", group.Select(g => Uri.EscapeDataString(g.CatalogItemId))));
+                var url = string.Format(CatalogItems, Uri.EscapeDataString(group.Key), string.Join("&", group.Select(g => "id=" + Uri.EscapeDataString(g.CatalogItemId))));
                 using var request = new HttpRequestMessage(HttpMethod.Get, url);
                 request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
                 using var response = await http.SendAsync(request, token2);
@@ -113,7 +114,8 @@ public sealed class EpicLibraryService
                 || game.CatalogItemId.Equals("729a86a5146640a2ace9e8c595414c56", StringComparison.OrdinalIgnoreCase);
             var categories = item.TryGetProperty("categories", out var c) && c.ValueKind == JsonValueKind.Array
                 ? c.EnumerateArray().Select(x => x.TryGetProperty("path", out var p) ? p.GetString() : null).ToArray() : [];
-            if (!known && categories.Length > 0 && !categories.Contains("games")) { games.Remove(key); continue; }
+            // Add-ons (LEGO Fortnite / Save the World content) are "hidden" and point at a main game.
+            if (!known && ((categories.Length > 0 && !categories.Contains("games")) || item.TryGetProperty("mainGameItem", out _))) { games.Remove(key); continue; }
             string title = item.TryGetProperty("title", out var t) ? t.GetString() ?? "" : "";
             games[key] = game with
             {

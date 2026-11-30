@@ -66,11 +66,12 @@ public sealed class EpicLibraryServiceTests
         {
             var uri = request.RequestUri!;
             if (uri.Host.StartsWith("library-", StringComparison.Ordinal))
-                return Ok("{\"records\":[{\"appName\":\"Stellula\",\"namespace\":\"ns1\",\"catalogItemId\":\"c1\"},{\"appName\":\"aa31f9e9\",\"namespace\":\"fn\",\"catalogItemId\":\"c2\"}],\"responseMetadata\":{}}");
+                return Ok("{\"records\":[{\"appName\":\"Stellula\",\"namespace\":\"ns1\",\"catalogItemId\":\"c1\"},{\"appName\":\"aa31f9e9\",\"namespace\":\"fn\",\"catalogItemId\":\"c2\"},{\"appName\":\"dlc\",\"namespace\":\"fn\",\"catalogItemId\":\"c3\"}],\"responseMetadata\":{}}");
             if (uri.Host.StartsWith("catalog-", StringComparison.Ordinal))
                 return uri.AbsolutePath.Contains("/ns1/")
                     ? Ok("{\"c1\":{\"title\":\"Farming Simulator 19\",\"categories\":[{\"path\":\"games\"}],\"keyImages\":[{\"type\":\"DieselGameBox\",\"url\":\"https://cdn1.epicgames.com/wide.jpg\"},{\"type\":\"DieselGameBoxTall\",\"url\":\"https://cdn1.epicgames.com/tall.jpg\"}]}}")
-                    : Ok("{\"c2\":{\"title\":\"Fortnite add-on\",\"categories\":[{\"path\":\"hidden\"}]}}");
+                    : uri.Query.Contains("id=c2&id=c3") ? Ok("{\"c2\":{\"title\":\"Fortnite add-on\",\"categories\":[{\"path\":\"hidden\"}]},\"c3\":{\"title\":\"DLC\",\"categories\":[{\"path\":\"games\"}],\"mainGameItem\":{\"id\":\"c4\"}}}")
+                    : Ok("{}"); // the real catalog answers {} to a comma list
             return Ok("[]");
         }));
         var game = Assert.Single(await service.GetOwnedGamesAsync(TestContext.Current.CancellationToken));

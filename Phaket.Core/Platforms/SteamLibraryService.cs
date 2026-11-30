@@ -13,8 +13,9 @@ public sealed class SteamLibraryService(string steamId, IReadOnlyList<GameDefini
         ct.ThrowIfCancellationRequested();
         var adapter = new SteamAdapter(definitions);
         var local = adapter.DetectInstallations(OperatingSystem.IsWindows() ? "windows" : "linux", userProfile ?? Environment.GetFolderPath(Environment.SpecialFolder.UserProfile));
-        var games = local.Select(i => new OwnedSteamGame(i.Manifest.AppId, i.Manifest.Name, null,
-            definitions.FirstOrDefault(d => d.StoreIds?.GetValueOrDefault("steam") == i.Manifest.AppId), "local", false)).ToArray();
+        var games = local.Where(i => !SteamAdapter.IsSteamTool(i)).Select(i => new OwnedSteamGame(i.Manifest.AppId, i.Manifest.Name, null,
+            definitions.FirstOrDefault(d => d.StoreIds?.GetValueOrDefault("steam") == i.Manifest.AppId), "local", false))
+            .DistinctBy(g => g.AppId).ToArray();
         var registered = Path.Combine(dataRoot ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "phaket"), "steam-installs.json");
         if (!File.Exists(registered)) return games;
         try

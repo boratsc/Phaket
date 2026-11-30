@@ -107,6 +107,9 @@ public sealed class SteamAdapter
     public IReadOnlyList<SteamInstallation> DetectInstallations(string os, string home)
     {
         var results = new List<SteamInstallation>();
+        // ~/.steam/steam, ~/.steam/root and ~/.local/share/Steam are usually one folder behind
+        // symlinks: each library is read once, by its real path, or every game shows up 5 times.
+        var seen = new HashSet<string>(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
         foreach (var root in DefaultSteamRoots(os, home))
         {
             if (!Directory.Exists(root)) continue;
@@ -114,7 +117,7 @@ public sealed class SteamAdapter
             foreach (var library in ParseLibraries(root, isFlatpak))
             {
                 var steamapps = Path.Combine(library.Path, "steamapps");
-                if (!Directory.Exists(steamapps)) continue;
+                if (!Directory.Exists(steamapps) || !seen.Add(RealPath(steamapps))) continue;
                 foreach (var acf in Directory.GetFiles(steamapps, "appmanifest_*.acf").Order(StringComparer.Ordinal))
                 {
                     SteamAppManifest? manifest;
@@ -137,6 +140,32 @@ public sealed class SteamAdapter
             }
         }
         return results;
+    }
+
+    // Proton and the Steam Linux Runtimes carry Steam's toolmanifest.vdf; 228980 is Steam's
+    // own redistributables. They are installed like games but are not games.
+    public static bool IsSteamTool(SteamInstallation installation) =>
+        installation.Manifest.AppId == "228980" || File.Exists(Path.Combine(installation.Installation.RootPath, "toolmanifest.vdf"));
+
+    // Path.GetFullPath keeps symlinks; this follows each one so two names of a folder compare equal.
+    internal static string RealPath(string path, int depth = 0)
+    {
+        var full = Path.GetFullPath(path);
+        if (depth > 32) return full;
+        var root = Path.GetPathRoot(full) ?? "";
+        var current = root;
+        foreach (var part in full[root.Length..].Split(Path.DirectorySeparatorChar, StringSplitOptions.RemoveEmptyEntries))
+        {
+            current = Path.Combine(current, part);
+            try
+            {
+                if (new DirectoryInfo(current).ResolveLinkTarget(returnFinalTarget: true) is { } target)
+                    current = RealPath(target.FullName, depth + 1);
+            }
+            catch (IOException) { /* broken link: keep the name */ }
+            catch (UnauthorizedAccessException) { }
+        }
+        return current;
     }
 
     // Manual folder fallback (spec §7.1): no store account, unknown version.
