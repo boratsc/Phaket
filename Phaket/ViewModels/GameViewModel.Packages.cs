@@ -20,7 +20,7 @@ public sealed class PackageSessionState
 
 // One entry in "Grasz". Vanilla is always first; packages are grouped by their explicit id,
 // sandbox root, or (for older in-place installs) the game root they modify.
-public sealed class GamePackageChoice
+public sealed partial class GamePackageChoice : CommunityToolkit.Mvvm.ComponentModel.ObservableObject
 {
     public GamePackageChoice(bool isVanilla, string key, string name, string root,
         string? cacheDirectory, IReadOnlyList<InstalledRecipe> entries)
@@ -39,6 +39,11 @@ public sealed class GamePackageChoice
     public string Root { get; }
     public string? CacheDirectory { get; }
     public IReadOnlyList<InstalledRecipe> Entries { get; }
+    // PAK-150 (mockup 02): one row per package in "Your packages".
+    [CommunityToolkit.Mvvm.ComponentModel.ObservableProperty] private bool isSelected;
+    public string DisplayName => IsVanilla ? LocalizationService.Instance["Game.Package.Vanilla"] : Name;
+    public string Summary => IsVanilla ? LocalizationService.Instance["Game.Package.VanillaHint"] : GameCatalogItem.ModsText(Mods.Count);
+    public IReadOnlyList<string> Mods => Entries.Select(e => e.ModFullName.Length > 0 ? e.ModFullName : e.RecipeId).Distinct().ToArray();
     public string Label => IsVanilla
         ? LocalizationService.Instance["Game.Vanilla"]
         : LocalizationService.Instance["Game.PackageLabel"].Replace("{name}", Name, StringComparison.Ordinal);
@@ -68,6 +73,7 @@ public partial class GameViewModel
         {
             if (value is not null && !PackageChoices.Contains(value)) return;
             if (!SetProperty(ref selectedPackage, value)) return;
+            foreach (var choice in PackageChoices) choice.IsSelected = ReferenceEquals(choice, value);
             OnPropertyChanged(nameof(HasSelectedPackage));
             OnPropertyChanged(nameof(SelectedPackageIsReady));
             OnPropertyChanged(nameof(PackageStateText));
@@ -83,6 +89,13 @@ public partial class GameViewModel
             NotifyPackageCommands();
             NotifyLaunchAvailability();
         }
+    }
+
+    // The "Choose" button of a package row.
+    [RelayCommand]
+    private void SelectPackage(GamePackageChoice? choice)
+    {
+        if (choice is not null && !IsPreparingPackage) SelectedPackage = choice;
     }
 
     [ObservableProperty] private bool isPreparingPackage;

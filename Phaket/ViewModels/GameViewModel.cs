@@ -129,7 +129,13 @@ public partial class GameCatalogItem : ViewModelBase
     // The cover badge: "N modów" with the Polish plural forms, or "Bez modów".
     public string ModsBadgeKey => ModCount == 0 ? "Library.Status.NoMods" : ModCount == 1 ? "Library.ModsBadge.One"
         : ModCount % 10 is >= 2 and <= 4 && ModCount % 100 is < 12 or > 14 ? "Library.ModsBadge.Few" : "Library.ModsBadge.Many";
-    public string ModsBadge => string.Format(LocalizationService.Instance[ModsBadgeKey], ModCount);
+    public string ModsBadge => ModsText(ModCount);
+    internal static string ModsText(int count)
+    {
+        var key = count == 0 ? "Library.Status.NoMods" : count == 1 ? "Library.ModsBadge.One"
+            : count % 10 is >= 2 and <= 4 && count % 100 is < 12 or > 14 ? "Library.ModsBadge.Few" : "Library.ModsBadge.Many";
+        return string.Format(LocalizationService.Instance[key], count);
+    }
     // PAK-144: true when the modded installation has a version pin recorded.
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(PinLabel))]
@@ -266,8 +272,10 @@ public partial class GameViewModel : ViewModelBase
     public string GameSource => Game.LauncherLabel;
 
     [ObservableProperty] private string statusMessage = "";
-    [ObservableProperty] private LaunchOptionsPlan? pendingPlan;
-    [ObservableProperty] private bool canRollback;
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(ShowLaunchOptions))] private LaunchOptionsPlan? pendingPlan;
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(ShowLaunchOptions))] private bool canRollback;
+    // PAK-150: the launch-options card shows only around a plan or an undo, not as an empty header.
+    public bool ShowLaunchOptions => Game.IsSelectedSteam && (PendingPlan is not null || CanRollback);
 
     public string StatusKey => Game.IsInstalled ? "Game.Ready" : "Game.NotDetected";
     public string StatusHint => Game.IsInstalled ? "Game.ReadyHint" : "Game.NotDetectedHint";

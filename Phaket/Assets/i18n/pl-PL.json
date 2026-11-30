@@ -677,5 +677,17 @@
   "Onboarding.Basics.Moddable": "Mody dostępne",
   "Onboarding.Basics.NoMods": "Jeszcze bez modów",
   "Onboarding.Basics.Safe": "Niczego nie zmieniam w grach, dopóki sam nie klikniesz „Graj”.",
+  "Game.Package.Vanilla": "Czysta gra",
+  "Game.Package.VanillaHint": "Bez modów — oryginalna gra",
+  "Game.Packages.Title": "Twoje paczki",
+  "Game.Packages.Hint": "Paczka to zestaw modów, z którym uruchamiasz grę. Możesz mieć kilka i przełączać się jednym kliknięciem.",
+  "Game.Package.Selected": "Wybrana",
+  "Game.Package.Choose": "Wybierz",
+  "Game.Package.New": "Nowa paczka",
+  "Game.InPackage": "W tej paczce",
+  "Game.ChangeMods": "Zmień mody",
+  "Game.PlayingWith": "Grasz z paczką",
+  "Game.SavesProtected": "Zapisy zabezpieczone",
+  "Game.InPackageEmpty": "Czysta gra, bez modów. Wybierz paczkę albo dodaj mody.",
   "Library.Curious": "Dla ciekawskich"
 }

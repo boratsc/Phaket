@@ -677,5 +677,17 @@
   "Onboarding.Basics.Moddable": "Mods available",
   "Onboarding.Basics.NoMods": "No mods yet",
   "Onboarding.Basics.Safe": "I change nothing in your games until you click “Play”.",
+  "Game.Package.Vanilla": "Plain game",
+  "Game.Package.VanillaHint": "No mods — the original game",
+  "Game.Packages.Title": "Your packages",
+  "Game.Packages.Hint": "A package is the set of mods you start the game with. Keep several and switch with one click.",
+  "Game.Package.Selected": "Selected",
+  "Game.Package.Choose": "Choose",
+  "Game.Package.New": "New package",
+  "Game.InPackage": "In this package",
+  "Game.ChangeMods": "Change mods",
+  "Game.PlayingWith": "Playing with",
+  "Game.SavesProtected": "Saves backed up",
+  "Game.InPackageEmpty": "Plain game, no mods. Pick a package or add mods.",
   "Library.Curious": "For the curious"
 }

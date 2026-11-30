@@ -82,7 +82,7 @@ public class GameViewMenuTests
     }
 
     [AvaloniaFact]
-    public void Only_back_play_and_mods_are_actionable_buttons_on_the_screen()
+    public void Only_play_mods_and_new_package_are_actionable_buttons_on_the_screen()
     {
         var vm = Create(_ => { });
         var window = new Window { Width = 1280, Height = 800, Content = new Phaket.Views.GameView { DataContext = vm } };
@@ -98,7 +98,9 @@ public class GameViewMenuTests
                 .Where(b => b.IsEffectivelyVisible && b.Command is not null)
                 .Select(b => b.Command)
                 .ToHashSet();
-            Assert.Equal([vm.PlayCommand, vm.OpenModsCommand, vm.BackCommand], actionable);
+            // PAK-150 (mockup 02): the breadcrumb goes back; the page adds "New package", and the
+            // selected package's row has no "Choose" button.
+            Assert.Equal([vm.PlayCommand, vm.OpenModsCommand, vm.OpenProfilesCommand], actionable);
         }
         finally { window.Close(); }
     }
