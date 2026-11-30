@@ -287,6 +287,22 @@ public sealed class UpdatesTests
     }
 
     [Fact]
+    public void A_beta_install_without_a_saved_choice_checks_the_beta_feed()
+    {
+        string root = TempRoot();
+        try
+        {
+            string path = Path.Combine(root, "settings.json");
+            Assert.Equal(UpdateChannel.Beta, new UpdateService(path, _ => new FakeSource(), () => "0.1.0-beta.2").Channel);
+            Assert.Equal(UpdateChannel.Stable, new UpdateService(path, _ => new FakeSource(), () => "0.1.0").Channel);
+            // A saved choice wins over the installed build.
+            File.WriteAllText(path, """{"updateChannel":"release"}""");
+            Assert.Equal(UpdateChannel.Stable, new UpdateService(path, _ => new FakeSource(), () => "0.1.0-beta.2").Channel);
+        }
+        finally { Directory.Delete(root, true); }
+    }
+
+    [Fact]
     public void Choosing_the_already_active_channel_still_records_the_preference()
     {
         string root = TempRoot();

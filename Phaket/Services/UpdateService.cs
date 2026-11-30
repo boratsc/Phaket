@@ -60,15 +60,28 @@ public sealed class UpdateService
     private IUpdateSource? source;
     private string? availableVersion;
 
-    public UpdateService(string settingsPath, Func<UpdateChannel, IUpdateSource>? sourceFactory = null)
+    public UpdateService(string settingsPath, Func<UpdateChannel, IUpdateSource>? sourceFactory = null,
+        Func<string?>? installedVersion = null)
     {
         this.settingsPath = settingsPath;
         (Channel, ChannelExplicit) = ReadChannel(settingsPath);
+        // PAK-107: without a saved choice the feed follows the installed build, so a beta
+        // install keeps getting betas (the manifest URL is what selects the channel).
+        if (!ChannelExplicit && (installedVersion ?? InstalledVersion)() is { } installed
+            && installed.Contains("-beta", StringComparison.OrdinalIgnoreCase))
+            Channel = UpdateChannel.Beta;
         // PAK-124: until the user picks a channel on purpose, no ExplicitChannel is set, so
         // Velopack keeps the channel the installation came from (a beta build is not cut
         // back to stable). An explicit choice also enables deliberate downgrades.
         this.sourceFactory = sourceFactory
             ?? (channel => CreateVelopackSource(FeedUrl(channel, OperatingSystem.IsWindows()), channel, ChannelExplicit));
+    }
+
+    // Velopack's own record of the running install; null in dev runs and tests.
+    private static string? InstalledVersion()
+    {
+        try { return Velopack.Locators.VelopackLocator.Current?.CurrentlyInstalledVersion?.ToString(); }
+        catch (InvalidOperationException) { return null; } // Run() never set a locator (tests, dev)
     }
 
     public UpdateChannel Channel { get; private set; }
