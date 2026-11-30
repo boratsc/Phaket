@@ -231,6 +231,17 @@
                                AutomationProperties.AutomationId="settings.updates.beta" />
                 </StackPanel>
                 <TextBlock Classes="muted" TextWrapping="Wrap" Text="{Binding [Settings.Updates.ChannelHint], Source={x:Static services:LocalizationService.Instance}}" />
+                <StackPanel Spacing="8" IsVisible="{Binding ChannelSwitchPending}">
+                  <TextBlock TextWrapping="Wrap" Text="{Binding [Settings.Updates.SwitchConfirm], Source={x:Static services:LocalizationService.Instance}}" />
+                  <StackPanel Orientation="Horizontal" Spacing="8">
+                    <Button Classes="primary" Command="{Binding ConfirmChannelSwitchCommand}"
+                            Content="{Binding [Settings.Updates.SwitchYes], Source={x:Static services:LocalizationService.Instance}}"
+                            AutomationProperties.Name="{Binding [Settings.Updates.SwitchYes], Source={x:Static services:LocalizationService.Instance}}" />
+                    <Button Classes="secondary" Command="{Binding CancelChannelSwitchCommand}"
+                            Content="{Binding [Settings.Updates.SwitchNo], Source={x:Static services:LocalizationService.Instance}}"
+                            AutomationProperties.Name="{Binding [Settings.Updates.SwitchNo], Source={x:Static services:LocalizationService.Instance}}" />
+                  </StackPanel>
+                </StackPanel>
               </StackPanel>
 
               <StackPanel Orientation="Horizontal" Spacing="8">

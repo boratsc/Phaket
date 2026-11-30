@@ -563,7 +563,7 @@
   "Onboarding.Basics.Title": "Twoje gry",
   "Onboarding.Basics.Description": "Tyle znalazłem na tym komputerze. Wszystkie zobaczysz w bibliotece, a te z modami są gotowe do paczek.",
   "Onboarding.Basics.Channel.Title": "Kanał aktualizacji",
-  "Onboarding.Basics.Channel.Hint": "Kanał stabilny otrzymuje tylko wydania finalne; beta może zawierać wcześniejsze poprawki. Przełączenie kanału może zainstalować wersję starszą niż obecna.",
+  "Onboarding.Basics.Channel.Hint": "Kanał stabilny otrzymuje tylko wydania finalne; beta może zawierać wcześniejsze poprawki. Przełączenie kanału oznacza pełne pobranie przy najbliższej aktualizacji i może zainstalować wersję starszą niż obecna.",
   "Onboarding.Basics.Games.Title": "Wykryte gry",
   "Onboarding.Basics.Games.Scanning": "Wykrywanie zainstalowanych gier…",
   "Onboarding.Basics.Games.Empty": "Nie wykryto żadnych zainstalowanych gier. Możesz dodać folder gry później z biblioteki.",

@@ -476,12 +476,38 @@ public partial class SettingsViewModel : ViewModelBase, IDisposable
     }
 
     // A radio click always runs this command, even when the chosen channel is already active:
-    // unlike an IsChecked write, it records the explicit preference (PAK-129).
+    // unlike an IsChecked write, it records the explicit preference (PAK-129). Moving to the other
+    // channel waits for a confirmation, because the next update is a full download (PAK-108).
     [RelayCommand]
     private void SelectChannel(string? channel)
     {
         if (channel is not ("stable" or "beta")) return;
         bool beta = channel == "beta";
+        if (beta != (updates.Channel == UpdateChannel.Beta))
+        {
+            PendingChannel = channel;
+            return;
+        }
+        PendingChannel = null;
+        ApplyChannel(beta);
+    }
+
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(ChannelSwitchPending))] private string? pendingChannel;
+    public bool ChannelSwitchPending => PendingChannel is not null;
+
+    [RelayCommand]
+    private void ConfirmChannelSwitch()
+    {
+        if (PendingChannel is not { } channel) return;
+        PendingChannel = null;
+        ApplyChannel(channel == "beta");
+    }
+
+    [RelayCommand]
+    private void CancelChannelSwitch() => PendingChannel = null;
+
+    private void ApplyChannel(bool beta)
+    {
         updates.SetChannel(beta ? UpdateChannel.Beta : UpdateChannel.Stable);
         UpdateBetaChannel = beta;
         UpdateAvailable = false;
@@ -490,7 +516,8 @@ public partial class SettingsViewModel : ViewModelBase, IDisposable
 
     partial void OnUpdateBetaChannelChanged(bool value)
     {
-        updates.SetChannel(value ? UpdateChannel.Beta : UpdateChannel.Stable);
+        var wanted = value ? UpdateChannel.Beta : UpdateChannel.Stable;
+        if (updates.Channel != wanted || !updates.ChannelExplicit) updates.SetChannel(wanted);
         UpdateAvailable = false;
         UpdateStatusText = "";
         OnPropertyChanged(nameof(IsStableChannel));

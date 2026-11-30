@@ -22,5 +22,8 @@
   "Update.Dialog.Title": "A Phaket update is available",
   "Update.Dialog.Versions": "You have {0}; {1} is available.",
   "Update.Dialog.Install": "Install and restart",
-  "Update.Dialog.Later": "Later"
+  "Update.Dialog.Later": "Later",
+  "Settings.Updates.SwitchConfirm": "Switching channel means a full download at the next update (there are no delta updates between channels) and may install a version older than the current one.",
+  "Settings.Updates.SwitchYes": "Switch channel",
+  "Settings.Updates.SwitchNo": "Cancel"
 }

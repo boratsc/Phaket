@@ -70,7 +70,6 @@ public sealed partial class BasicsStepViewModel : ObservableObject, IOnboardingS
     private void SelectChannel(string? channel)
     {
         if (channel is not ("stable" or "beta")) return;
-        System.Diagnostics.Trace.WriteLine("DBG select " + channel);
         betaSelected = channel == "beta";
         OnPropertyChanged(nameof(IsStableChannel));
         OnPropertyChanged(nameof(IsBetaChannel));

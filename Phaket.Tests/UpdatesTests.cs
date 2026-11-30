@@ -435,7 +435,15 @@ public sealed class UpdatesTests
             Assert.True(vm.Updates.ChannelExplicit);
             Assert.Equal(UpdateChannel.Stable, UpdateService.LoadChannel(Path.Combine(root, "settings.json")));
 
+            // The other channel waits for a confirmation (full download warning), nothing is saved yet.
             vm.SelectChannelCommand.Execute("beta");
+            Assert.True(vm.ChannelSwitchPending);
+            Assert.True(vm.IsStableChannel);
+            Assert.Equal(UpdateChannel.Stable, UpdateService.LoadChannel(Path.Combine(root, "settings.json")));
+            vm.CancelChannelSwitchCommand.Execute(null);
+            Assert.False(vm.ChannelSwitchPending);
+            vm.SelectChannelCommand.Execute("beta");
+            vm.ConfirmChannelSwitchCommand.Execute(null);
             vm.SelectChannelCommand.Execute("beta");
 
             Assert.True(vm.IsBetaChannel);

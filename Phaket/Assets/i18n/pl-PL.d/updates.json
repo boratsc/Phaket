@@ -22,5 +22,8 @@
   "Update.Dialog.Title": "Dostępna aktualizacja Phaket",
   "Update.Dialog.Versions": "Masz {0}, dostępna jest {1}.",
   "Update.Dialog.Install": "Zainstaluj i uruchom ponownie",
-  "Update.Dialog.Later": "Później"
+  "Update.Dialog.Later": "Później",
+  "Settings.Updates.SwitchConfirm": "Zmiana kanału oznacza pełne pobranie przy najbliższej aktualizacji (między kanałami nie ma aktualizacji różnicowych) i może zainstalować wersję starszą niż obecna.",
+  "Settings.Updates.SwitchYes": "Zmień kanał",
+  "Settings.Updates.SwitchNo": "Anuluj"
 }

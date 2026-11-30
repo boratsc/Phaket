@@ -563,7 +563,7 @@
   "Onboarding.Basics.Title": "Your games",
   "Onboarding.Basics.Description": "This is what I found on this computer. You will see them all in the library; the ones with mods are ready for packages.",
   "Onboarding.Basics.Channel.Title": "Update channel",
-  "Onboarding.Basics.Channel.Hint": "The stable channel receives final releases only; beta may carry earlier fixes. Switching channels may install a version older than the current one.",
+  "Onboarding.Basics.Channel.Hint": "The stable channel receives final releases only; beta may carry earlier fixes. Switching channels means a full download at the next update and may install a version older than the current one.",
   "Onboarding.Basics.Games.Title": "Detected games",
   "Onboarding.Basics.Games.Scanning": "Detecting installed games…",
   "Onboarding.Basics.Games.Empty": "No installed games found. You can add a game folder later from the library.",
