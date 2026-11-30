@@ -328,7 +328,7 @@ public partial class ModpackCatalogViewModel : ViewModelBase, IDisposable
     public bool CanLoadMore => ShowPublic && HasMore && !IsLoading;
     public bool IsProfileReady => SelectedPack is not null && HasInstalledProfile(SelectedPack);
     public bool CanInstall => SelectedPack is not null && !IsProfileReady;
-    public bool CanPlay => IsProfileReady && Game?.SelectedInstallation?.Store == "steam";
+    public bool CanPlay => IsProfileReady && Game?.SelectedInstallation?.Store is "steam" or "epic";
     public bool ShowPlayUnavailable => IsProfileReady && !CanPlay;
     // The install button is not offered for the pack just refused as impossible to prepare in
     // this build: the page already told the user that this action cannot run. The refusal is
@@ -862,7 +862,7 @@ public partial class ModpackCatalogViewModel : ViewModelBase, IDisposable
         {
             // The profile is that pack's, in the game it was read for: a page that no longer shows
             // them launches nothing.
-            if (CanPlay && preparedFor.SteamAppId.Length > 0 && FindInstalledProfile(pack) is { } profile)
+            if (CanPlay && Game?.SelectedInstallation?.Store == "steam" && preparedFor.SteamAppId.Length > 0 && FindInstalledProfile(pack) is { } profile)
             {
                 var profiles = new ProfileStore(appDataRoot);
                 var previous = profiles.For(pack.GameId).ActiveProfileId;

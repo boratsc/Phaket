@@ -8,6 +8,8 @@ namespace Phaket.Core.Platforms;
 
 public sealed record LegendaryInstallPlan(string AppName, string BasePath, string TargetPath, long? SizeBytes, string Executable, IReadOnlyList<string> Conflicts);
 public sealed record LegendaryRecordedInstallation(string AppName, string TargetPath, string Executable, DateTimeOffset InstalledAt);
+// PAK-163: the game file, its folder and the launcher's arguments (with a one-time exchange code).
+public sealed record LegendaryLaunch(string Executable, string WorkingDirectory, IReadOnlyList<string> Arguments);
 public sealed record LegendaryTokens(string AccessToken, string RefreshToken, DateTimeOffset ExpiresAt, string AccountId, string DisplayName);
 
 public static class LegendaryTokenProvider
@@ -93,24 +95,10 @@ public sealed class LegendaryInstallAdapter
         var pin = ToolSettings.GetPinnedVersion("legendary", settingsPath);
         string exePath = pin is null && binary is not null && File.Exists(binary) ? binary : await toolProvider.EnsureAsync("legendary", pin, ct: ct);
         Directory.CreateDirectory(plan.BasePath);
-        string config = Path.Combine(configRoot, Guid.NewGuid().ToString("N"));
-        SessionSecurity.EnsurePrivateRoot(configRoot);
-        Directory.CreateDirectory(config);
-        // Private (0700 / user-only ACL) before the token file is written into it.
-        SessionSecurity.MakeDirectoryPrivate(config);
+        string config = NewConfig();
         try
         {
-            var account = await tokens(ct);
-            var user = new Dictionary<string, object?>
-            {
-                ["access_token"] = account.AccessToken, ["refresh_token"] = account.RefreshToken,
-                ["expires_at"] = account.ExpiresAt.ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ss.fffZ"),
-                ["account_id"] = account.AccountId, ["displayName"] = account.DisplayName, ["token_type"] = "bearer"
-            };
-            var userPath = Path.Combine(config, "user.json");
-            // Created empty with 0600 (Windows: user-only ACL) BEFORE the token bytes are written.
-            await using (var stream = SessionSecurity.CreatePrivateFile(userPath))
-                await JsonSerializer.SerializeAsync(stream, user, cancellationToken: ct);
+            var account = await WriteAccountAsync(config, ct);
             var tail = new Queue<string>();
             void Log(string line)
             {
@@ -139,6 +127,88 @@ public sealed class LegendaryInstallAdapter
             return exe;
         }
         finally { CleanupConfig(config); }
+    }
+
+    private string NewConfig()
+    {
+        string config = Path.Combine(configRoot, Guid.NewGuid().ToString("N"));
+        SessionSecurity.EnsurePrivateRoot(configRoot);
+        Directory.CreateDirectory(config);
+        // Private (0700 / user-only ACL) before the token file is written into it.
+        SessionSecurity.MakeDirectoryPrivate(config);
+        return config;
+    }
+
+    private async Task<LegendaryTokens> WriteAccountAsync(string config, CancellationToken ct)
+    {
+        var account = await tokens(ct);
+        var user = new Dictionary<string, object?>
+        {
+            ["access_token"] = account.AccessToken, ["refresh_token"] = account.RefreshToken,
+            ["expires_at"] = account.ExpiresAt.ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ss.fffZ"),
+            ["account_id"] = account.AccountId, ["displayName"] = account.DisplayName, ["token_type"] = "bearer"
+        };
+        // Created empty with 0600 (Windows: user-only ACL) BEFORE the token bytes are written.
+        await using (var stream = SessionSecurity.CreatePrivateFile(Path.Combine(config, "user.json")))
+            await JsonSerializer.SerializeAsync(stream, user, cancellationToken: ct);
+        return account;
+    }
+
+    // PAK-163: what the Epic launcher would pass to the game (as Heroic and SUSModder do). The tree
+    // (an installation or a package) is imported into a throwaway config that holds the account,
+    // and legendary prints the launch with a fresh one-time exchange code; the config is deleted
+    // whatever happens, so no token outlives the call. The game itself is started by the caller.
+    public async Task<LegendaryLaunch> PrepareLaunchAsync(string appName, string gameRoot, CancellationToken ct = default)
+    {
+        if (string.IsNullOrWhiteSpace(appName) || appName.IndexOfAny(['/', '\\', ' ']) >= 0 || appName is "." or "..")
+            throw new PhaketException(ErrorCodes.ValidationFailed, ("detail", "invalid Epic app name"));
+        string root = Path.GetFullPath(gameRoot);
+        var pin = ToolSettings.GetPinnedVersion("legendary", settingsPath);
+        string exePath = pin is null && binary is not null && File.Exists(binary) ? binary : await toolProvider.EnsureAsync("legendary", pin, ct: ct);
+        string config = NewConfig();
+        try
+        {
+            var account = await WriteAccountAsync(config, ct);
+            var tail = new Queue<string>();
+            var output = new System.Text.StringBuilder();
+            void Log(string line)
+            {
+                tail.Enqueue(line.Replace(account.AccessToken, "[REDACTED]", StringComparison.Ordinal).Replace(account.RefreshToken, "[REDACTED]", StringComparison.Ordinal));
+                while (tail.Count > 30) tail.Dequeue();
+            }
+            var environment = new Dictionary<string, string?> { ["LEGENDARY_CONFIG_PATH"] = config };
+            if (await runner.RunAsync(exePath, ["import", appName, root, "--skip-dlcs"], environment, Log, ct) != 0)
+                throw new PhaketException("LEGENDARY_LAUNCH_FAILED", ("tail", string.Join(Environment.NewLine, tail)));
+            int exit = await runner.RunAsync(exePath, ["launch", appName, "--json", "--skip-version-check"], environment,
+                line => { output.AppendLine(line); Log(line.Contains("AUTH_PASSWORD", StringComparison.Ordinal) ? "[launch json]" : line); }, ct);
+            if (exit != 0) throw new PhaketException("LEGENDARY_LAUNCH_FAILED", ("tail", string.Join(Environment.NewLine, tail)));
+            return ParseLaunch(output.ToString(), root);
+        }
+        finally { CleanupConfig(config); }
+    }
+
+    // legendary's `launch --json`: the game file must be the imported tree's own, and every
+    // argument is a plain string (the exchange code is among them, so none of this is logged).
+    internal static LegendaryLaunch ParseLaunch(string output, string root)
+    {
+        var start = output.IndexOf('{');
+        try
+        {
+            if (start < 0) throw new JsonException("no JSON");
+            using var json = JsonDocument.Parse(output[start..]);
+            var r = json.RootElement;
+            static List<string> Strings(JsonElement e, string name) => e.TryGetProperty(name, out var a) && a.ValueKind == JsonValueKind.Array
+                ? a.EnumerateArray().Select(x => x.GetString() ?? throw new JsonException(name)).ToList() : [];
+            var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+            var exe = Path.GetFullPath(Path.Combine(root, r.GetProperty("game_executable").GetString() ?? ""));
+            if (!exe.StartsWith(root.TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar, comparison))
+                throw new PhaketException(ErrorCodes.PathOutOfBounds, ("path", exe));
+            return new LegendaryLaunch(exe, root, [.. Strings(r, "game_parameters"), .. Strings(r, "egl_parameters"), .. Strings(r, "user_parameters")]);
+        }
+        catch (Exception e) when (e is JsonException or KeyNotFoundException or InvalidOperationException)
+        {
+            throw new PhaketException("LEGENDARY_LAUNCH_FAILED", ("tail", "unreadable launch information"));
+        }
     }
 
     private static void RejectLinks(string path) => LinkGuard.RejectLinks(path);

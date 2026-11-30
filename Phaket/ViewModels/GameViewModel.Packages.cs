@@ -352,7 +352,7 @@ public partial class GameViewModel
     // is never said here — it runs through Steam, also when the game is Windows-only (Steam has Proton).
     public string PackageStateText => SelectedPackage switch
         {
-            { IsVanilla: false } when NeedsProton => Loc["Game.WindowsOnly"],
+            { IsVanilla: false } when NeedsProton && !IsEpicInstallation => Loc["Game.WindowsOnly"],
             { IsVanilla: false } package when !PackageReady(package) =>
                 package.CacheDirectory is null ? Loc["Game.PackageFilesMissing"] : Loc["Game.PackageFilesMissingRepair"],
             _ => "",

@@ -301,11 +301,6 @@ public partial class GameViewModel : ViewModelBase
             StatusMessage = loc["Game.NotDetectedHint"];
             return;
         }
-        if (Game.SelectedInstallation?.Store != "steam")
-        {
-            StatusMessage = loc["Game.EpicLaunchManual"];
-            return;
-        }
         // Direct launch of the game's own executable (PAK-146 B): the package's saves, or a
         // clear note that this game shares them. Steam is only the store here.
         await PlayDirectAsync();

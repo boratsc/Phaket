@@ -107,6 +107,7 @@
   "Game.NotDetected": "Installation not detected",
   "Game.NotDetectedHint": "Point to the game folder to mod and launch it.",
   "Game.Launched": "Game launched via Steam.",
+  "Game.LaunchedEpic": "Game launched through Epic (Proton on Linux, directly on Windows).",
   "Game.LaunchFailed": "Failed to launch the game.",
   "Game.Stop": "Stop game",
   "Game.StopConfirm": "Stop the game? Unsaved progress may be lost.",

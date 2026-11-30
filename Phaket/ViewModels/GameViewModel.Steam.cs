@@ -1,7 +1,9 @@
 using CommunityToolkit.Mvvm.ComponentModel;
 using Phaket.Core.Execution;
 using CommunityToolkit.Mvvm.Input;
+using Phaket.Core.Accounts;
 using Phaket.Core.Launch;
+using Phaket.Core.Platforms;
 using Phaket.Core.Omrl;
 using Phaket.Core.Platforms.SteamShortcuts;
 using Phaket.Services;
@@ -216,6 +218,40 @@ public partial class GameViewModel
         }
     }
 
+    // PAK-163: a game of an Epic installation is started the way the Epic launcher does it: legendary
+    // supplies the game's launch arguments with a one-time exchange code (without them the game stops
+    // with "Unable to get Epic Account ID"), and a Windows game on Linux runs in Proton via umu-run.
+    // Vanilla and a package use the same path; only a package carries the loader's requirements.
+    internal bool IsEpicInstallation => Game.SelectedInstallation?.Store == "epic";
+    internal Func<string, string, CancellationToken, Task<LegendaryLaunch>>? EpicLaunchOverride { get; set; }
+    internal string? UmuRunPath { get; set; }
+    internal string? ProtonPath { get; set; }
+
+    private async Task<LaunchOutcome> LaunchEpicAsync(string root, bool modded, IReadOnlyDictionary<string, string>? environment,
+        bool savesShared, ParallelLaunchContext parallelLaunch)
+    {
+        var appName = Game.Definition.StoreIds?.GetValueOrDefault("epic");
+        if (string.IsNullOrEmpty(appName)) return LaunchOutcome.Failed with { Failure = "no Epic app id in the game definition" };
+        // Under Proton the game's saves live in its own Wine prefix (one per package, one for vanilla), so
+        // the HOME/XDG redirect of the native model is neither needed nor safe: umu would fetch its
+        // whole runtime into it. On Windows the redirect applies as for any package.
+        if (HostOs != "windows") { environment = null; savesShared = false; }
+        var launch = EpicLaunchOverride is { } over
+            ? await over(appName, root, CancellationToken.None)
+            : await new LegendaryInstallAdapter(LegendaryTokenProvider.From(new EpicAccountService())).PrepareLaunchAsync(appName, root);
+        IReadOnlyDictionary<string, string> env = environment ?? new Dictionary<string, string>();
+        IReadOnlyList<string> extra = [];
+        if (modded) (env, extra) = Merge(env, EpicGameStart.LoaderRequirements(Game.Definition, HostOs, root));
+        var home = SteamHome ?? Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        var start = EpicGameStart.For(launch, HostOs, Path.Combine(Phaket.Core.AppPaths.Data, "wine-prefixes", Game.Definition.Slug + (modded ? "-" + Path.GetFileName(root) : "")),
+            UmuRunPath ?? EpicGameStart.FindOnPath("umu-run"), ProtonPath ?? EpicGameStart.FindProton(home), env, extra);
+        return Launch.LaunchExecutable(start.Executable, root, appName, Game.ProfileName, start.Arguments, start.Environment, savesShared, parallelLaunch);
+    }
+
+    private static (IReadOnlyDictionary<string, string>, IReadOnlyList<string>) Merge(IReadOnlyDictionary<string, string> env,
+        (IReadOnlyDictionary<string, string> Environment, IReadOnlyList<string> Arguments) loader) =>
+        (env.Concat(loader.Environment).GroupBy(p => p.Key).ToDictionary(g => g.Key, g => g.Last().Value), loader.Arguments);
+
     // A package of a game whose binary only ships for other systems (windows on linux) needs
     // Proton. Vanilla is not affected: Steam is the verified runner for it.
     private bool NeedsProton =>
@@ -236,9 +272,10 @@ public partial class GameViewModel
     // is started: the exe belongs to Proton, which no path here confirms, and the page says so.
     private async Task PlayDirectAsync()
     {
-        if (IsPreparingPackage || (NeedsProton && SelectedPackage is { IsVanilla: false })) return;
+        var epic = IsEpicInstallation;
+        if (IsPreparingPackage || (NeedsProton && !epic && SelectedPackage is { IsVanilla: false })) return;
         var package = SelectedPackage is { IsVanilla: false } choice ? choice : null;
-        var parallelLaunch = new ParallelLaunchContext(Game.Definition, "steam", HostOs);
+        var parallelLaunch = new ParallelLaunchContext(Game.Definition, epic ? "epic" : "steam", HostOs);
         try
         {
             IsBusy = true;
@@ -268,10 +305,17 @@ public partial class GameViewModel
                 // A tree built from a DepotDownloader cache may lack the executable bit (PAK-146).
                 try { Game.Definition.MarkNativeExecutable(root, HostOs); }
                 catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
-                var (exe, args) = PackageStart(root);
-                started = Launch.LaunchExecutable(exe, root, Game.SteamAppId, Game.ProfileName,
-                    HelperArguments ?? args, plan.Isolation.Environment, plan.Isolation.SavesShared, parallelLaunch);
+                if (epic)
+                    started = await LaunchEpicAsync(root, true, plan.Isolation.Environment, plan.Isolation.SavesShared, parallelLaunch);
+                else
+                {
+                    var (exe, args) = PackageStart(root);
+                    started = Launch.LaunchExecutable(exe, root, Game.SteamAppId, Game.ProfileName,
+                        HelperArguments ?? args, plan.Isolation.Environment, plan.Isolation.SavesShared, parallelLaunch);
+                }
             }
+            else if (epic)
+                started = await LaunchEpicAsync(LaunchRoot, false, null, true, parallelLaunch);
             else
             {
                 // Vanilla may use the user's Phaket shortcut, but its id always comes from the
@@ -292,7 +336,7 @@ public partial class GameViewModel
             }
             // Saves that cannot be kept beside the game are said once and the game still starts.
             IsSavesSharedNoticeVisible = started.SavesShared;
-            StatusMessage = package is null ? Loc["Game.Launched"] : Loc["Game.PackageLaunched"];
+            StatusMessage = package is null ? Loc[epic ? "Game.LaunchedEpic" : "Game.Launched"] : Loc["Game.PackageLaunched"];
             OnPropertyChanged(nameof(CanStopGame));
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or PhaketException)

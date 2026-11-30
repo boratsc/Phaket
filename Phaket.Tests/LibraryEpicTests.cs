@@ -77,8 +77,18 @@ public class LibraryEpicTests
             Assert.All(catalog.Targets, t => Assert.True(t.Target.Sandbox));
             Assert.DoesNotContain(catalog.Targets, t => t.Target.GameRoot == root);
             var detail = new GameViewModel(item, () => { });
-            detail.PlayCommand.Execute(null);
-            Assert.Equal(LocalizationService.Instance["Game.EpicLaunchManual"], detail.StatusMessage);
+            // PAK-163: "Graj" for an Epic copy asks legendary for the launch (no more "open Epic yourself").
+            (string App, string Root)? asked = null;
+            detail.EpicLaunchOverride = (app, tree, _) =>
+            {
+                asked = (app, tree);
+                return Task.FromResult(new LegendaryLaunch(Path.Combine(tree, "game.exe"), tree, ["-AUTH_TYPE=exchangecode"]));
+            };
+            detail.UmuRunPath = Path.Combine(root, "game.exe");
+            detail.ProtonPath = null;
+            await detail.PlayCommand.ExecuteAsync(null);
+            Assert.Equal((AmongUs.AppName, root), asked);
+            Assert.NotEqual(LocalizationService.Instance["Game.EpicLaunchManual"], detail.StatusMessage);
             var window = new Window { Width = 1280, Height = 800, Content = new GameView { DataContext = detail } };
             window.Show(); Dispatcher.UIThread.RunJobs();
             Directory.CreateDirectory(RenderArtifacts.Directory);
