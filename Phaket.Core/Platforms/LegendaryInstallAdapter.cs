@@ -151,18 +151,24 @@ public sealed class LegendaryInstallAdapter
 
     public IReadOnlyList<LegendaryRecordedInstallation> GetRecordedInstallations()
     {
-        try
+        string path = Path.GetFullPath(Path.Combine(configRoot, "..", "epic-installs.json"));
+        if (!File.Exists(path)) return [];
+        try { return JsonSerializer.Deserialize<List<LegendaryRecordedInstallation>>(File.ReadAllText(path)) ?? []; }
+        catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException)
         {
-            string path = Path.Combine(configRoot, "..", "epic-installs.json");
-            return JsonSerializer.Deserialize<List<LegendaryRecordedInstallation>>(File.ReadAllText(Path.GetFullPath(path))) ?? [];
+            // PAK-161: said in the log; RecordInstallation refuses to overwrite a file it could not read.
+            System.Diagnostics.Trace.TraceError("phaket: recorded Epic installations {0} are unreadable: {1}", path, ex.Message);
+            return [];
         }
-        catch { return []; }
     }
 
     private void RecordInstallation(LegendaryRecordedInstallation installation)
     {
         string path = Path.GetFullPath(Path.Combine(configRoot, "..", "epic-installs.json"));
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        if (File.Exists(path))
+            try { JsonSerializer.Deserialize<List<LegendaryRecordedInstallation>>(File.ReadAllText(path)); }
+            catch (JsonException) { throw new PhaketException(ErrorCodes.ValidationFailed, ("detail", $"{path} is unreadable; it was not overwritten")); }
         var installations = GetRecordedInstallations().Where(x => x.AppName != installation.AppName).Append(installation).ToList();
         File.WriteAllText(path, JsonSerializer.Serialize(installations));
     }

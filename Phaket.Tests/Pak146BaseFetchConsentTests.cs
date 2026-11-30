@@ -699,7 +699,7 @@ public sealed class Pak146BaseFetchConsentTests : IDisposable
                 PackageStateRoot: "/package/state"));
         public Task<ModpackInstallResult> InstallAsync(GameCatalogItem game, ModpackDefinition pack,
             ModpackInstallPlan plan, IProgress<double>? progress = null, CancellationToken cancellationToken = default) =>
-            Task.FromResult(new ModpackInstallResult(false, "", PackageMaterializer.DisabledCode));
+            Task.FromResult(new ModpackInstallResult(false, "", Phaket.Core.Omrl.ErrorCodes.ArtifactMissing));
     }
 
     // The catalog page's own resource of that language, as embedded in the app: read from the

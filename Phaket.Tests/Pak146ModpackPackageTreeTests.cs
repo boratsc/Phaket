@@ -752,7 +752,7 @@ public sealed class Pak146ModpackPackageTreeTests : IDisposable
         // The run refuses either way; which code answers depends on the order. Materialization
         // is what a genuine plan stops at, so that code is accepted here; the policy code means
         // the guard refused before it. Neither writes anything (asserted below).
-        Assert.True(result.Error is "Catalog.InstallBaseFetchUnavailable" or PackageMaterializer.DisabledCode,
+        Assert.True(result.Error is "Catalog.InstallBaseFetchUnavailable",
             result.Error);
         Assert.False(Directory.Exists(tampered.PackageGameRoot!));
         Assert.False(Directory.Exists(StateRootOf(tampered.PackageId!)));
@@ -788,7 +788,7 @@ public sealed class Pak146ModpackPackageTreeTests : IDisposable
         // The run refuses either way; which code answers depends on the order. Materialization is
         // what a genuine plan stops at, the policy code means the guard refused before it. Neither
         // writes anything (asserted below).
-        Assert.True(result.Error is "Catalog.InstallBaseFetchUnavailable" or PackageMaterializer.DisabledCode,
+        Assert.True(result.Error is "Catalog.InstallBaseFetchUnavailable",
             result.Error);
         Assert.Equal(treesBefore, WritableTrees(cache).Select(TreeSnapshot).ToArray());
         Assert.Empty(new InstallRegistry(RegistryPath).ForGame(GameId));
@@ -813,7 +813,7 @@ public sealed class Pak146ModpackPackageTreeTests : IDisposable
         Assert.False(result.Success);
         // A plan whose recipes would fetch is refused before any write; which of the two codes is
         // returned depends on the check's order. The state below is what proves the refusal.
-        Assert.True(result.Error is "Catalog.InstallBaseFetchUnavailable" or PackageMaterializer.DisabledCode,
+        Assert.True(result.Error is "Catalog.InstallBaseFetchUnavailable",
             result.Error);
         Assert.Equal(treesBefore, WritableTrees(cache).Select(TreeSnapshot).ToArray());
         Assert.False(Directory.Exists(StateRootOf(tampered.PackageId!)));

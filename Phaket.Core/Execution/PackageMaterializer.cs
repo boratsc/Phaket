@@ -33,13 +33,6 @@ public enum CloneSupport { None, BtrfsOrXfs, ReFS, Unknown }
 //   without links, and source/target may not nest in each other.
 public static class PackageMaterializer
 {
-    // The refusal of a disabled materialization: its own code, so a caller can say "not available
-    // in this build" instead of a missing-artifact cause the user cannot act on.
-    public const string DisabledCode = "PACKAGE_MATERIALIZATION_DISABLED";
-
-    public static PhaketException Disabled(string target) =>
-        new(DisabledCode, ("path", target));
-
     public const string PartialSuffix = ".partial";
     // Suffix of a staging tree: "<parent>/.<target>.partial-<guid>". That shape is what a killed
     // run of the closed half leaves behind, so it is the pattern a refusal of it names.

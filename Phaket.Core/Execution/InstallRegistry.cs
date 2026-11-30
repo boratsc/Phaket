@@ -1,3 +1,4 @@
+using Phaket.Core.Omrl;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
@@ -39,7 +40,20 @@ public sealed class InstallRegistry
     {
         if (!File.Exists(path)) return [];
         try { return JsonSerializer.Deserialize<List<InstalledRecipe>>(File.ReadAllText(path), Options) ?? []; }
-        catch { return []; } // unreadable registry: show nothing, never overwrite on read
+        catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException or NotSupportedException)
+        {
+            // PAK-161: an unreadable registry reads as empty for display, says why in the log, and
+            // is never overwritten (Save refuses) — the user's install records stay on disk.
+            System.Diagnostics.Trace.TraceError("phaket: install registry {0} is unreadable: {1}", path, ex.Message);
+            return [];
+        }
+    }
+
+    private bool Unreadable()
+    {
+        if (!File.Exists(path)) return false;
+        try { JsonSerializer.Deserialize<List<InstalledRecipe>>(File.ReadAllText(path), Options); return false; }
+        catch (Exception ex) when (ex is JsonException or NotSupportedException) { return true; }
     }
 
     public IReadOnlyList<InstalledRecipe> ForGame(string gameSlug) =>
@@ -82,6 +96,10 @@ public sealed class InstallRegistry
 
     private void Save(List<InstalledRecipe> entries)
     {
+        // A registry that could not be read was shown as empty; writing now would replace every
+        // record in it with this one change.
+        if (Unreadable())
+            throw new PhaketException(ErrorCodes.ValidationFailed, ("detail", $"install registry {path} is unreadable; it was not overwritten"));
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         var temp = path + ".tmp";
         File.WriteAllText(temp, JsonSerializer.Serialize(entries, Options));

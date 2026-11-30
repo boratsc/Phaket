@@ -581,10 +581,7 @@ public sealed class ModInstallService
                     catch (Exception registryError) { System.Diagnostics.Trace.TraceError("Install registry write failed: {0}", registryError); }
                 }
                 RollbackFailedAttempt(activeAttempt, activeInstall, executed, profiles, preparation, appDataRoot);
-                // PAK-146: the executor refuses such a plan before the journal, so this attempt
-                // touched nothing and is not an install outcome worth reporting.
-                if (code != PackageMaterializer.DisabledCode)
-                    await new ReceiptSender(receiptTransport).SendAsync(preparation.GameId, preparation.ModFullName,
+                await new ReceiptSender(receiptTransport).SendAsync(preparation.GameId, preparation.ModFullName,
                         preparation.Version, preparation.Target.Store, "failed", code, CancellationToken.None);
                 return new(false, code, journals, (ex as PhaketException)?.Error.Parameters);
             }
@@ -835,8 +832,10 @@ public sealed class ModInstallService
                 && string.Equals(pinned.FullName, fullName, StringComparison.OrdinalIgnoreCase) ? pinned
                 : mods.TryGetValue(fullName, out var byName) ? byName : null;
             if (mod is null) return null;
+            // PAK-161: only "the catalog has no such mod" means absent. A network failure, a bad
+            // signature or broken JSON is reported as itself, not as a dependency conflict.
             try { return await client.GetModAsync(mod.Id, cancellationToken); }
-            catch (Exception) when (!cancellationToken.IsCancellationRequested) { return null; }
+            catch (HttpRequestException ex) when (ex.StatusCode == System.Net.HttpStatusCode.NotFound) { return null; }
         }
     }
 }

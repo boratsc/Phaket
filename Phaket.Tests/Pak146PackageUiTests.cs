@@ -668,7 +668,7 @@ public sealed class Pak146PackageUiTests : IDisposable
     private static string CoreRefusal => CoreRefusalIn(LocalizationService.Instance.CurrentLanguage);
 
     private static string CoreRefusalIn(string language) =>
-        Phaket.Core.Omrl.ErrorMessages.Format(PackageMaterializer.DisabledCode, language);
+        Phaket.Core.Omrl.ErrorMessages.Format(Phaket.Core.Omrl.ErrorCodes.ArtifactMissing, language);
 
     // Every directory under a fixture root, sorted: a refusal must not create one.
     private static string[] TreeListing(string directory) =>

@@ -267,14 +267,14 @@ public sealed class Pak148MaterializationGateTests : IDisposable
             CancellationToken cancellationToken = default) =>
             Task.FromResult(new ModpackInstallPlan("test",
                 ["Catalog.PlanCheck", "Catalog.PlanPrepare", "file.copy · BepInEx/plugins/Base Mod/mod.dll"], [],
-                BlockReason: PackageMaterializer.DisabledCode, PackageGameRoot: "/package/game",
+                BlockReason: Phaket.Core.Omrl.ErrorCodes.ArtifactMissing, PackageGameRoot: "/package/game",
                 VanillaCacheDirectory: "/cache/among-us", PackageId: "test-package", ProfileId: "test-profile",
                 BaseVersion: "2026.8.18", PackageStateRoot: "/package/state"));
         public Task<ModpackInstallResult> InstallAsync(GameCatalogItem game, ModpackDefinition pack,
             ModpackInstallPlan plan, IProgress<double>? progress = null, CancellationToken cancellationToken = default)
         {
             InstallCalls++;
-            return Task.FromResult(new ModpackInstallResult(false, "", PackageMaterializer.DisabledCode));
+            return Task.FromResult(new ModpackInstallResult(false, "", Phaket.Core.Omrl.ErrorCodes.ArtifactMissing));
         }
     }
 

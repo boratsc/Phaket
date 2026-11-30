@@ -995,7 +995,7 @@ public partial class ModpackCatalogViewModel : ViewModelBase, IDisposable
             // A base this build cannot fetch, or a pack refused over its own mods: both were
             // read before the answer, so neither becomes the pack's parked reason.
             InstallErrorKey = pendingPlan.BlockReason ?? pendingPlan.BaseFetchBlockReason ?? "Catalog.InstallPlanFailed";
-            IsFailureFinal = IsDisabledFeature(InstallErrorKey);
+            IsFailureFinal = false;
             IsPlanOpen = false;
             IsFailureOpen = true;
             return;
@@ -1054,7 +1054,7 @@ public partial class ModpackCatalogViewModel : ViewModelBase, IDisposable
             pendingPlan = null;
             InstallPlanWarnings.Clear();
             InstallErrorKey = key;
-            IsFailureFinal = IsDisabledFeature(key);
+            IsFailureFinal = false;
             IsFailureOpen = true;
         }
         finally
@@ -1217,9 +1217,6 @@ public partial class ModpackCatalogViewModel : ViewModelBase, IDisposable
         OnPropertyChanged(nameof(FailureCode));
     }
 
-    // A feature this build does not run is final for the user (asking again repairs nothing). The
-    // fetch and the package tree run in 0.1, so a stale plan or a failed tree can be retried.
-    private static bool IsDisabledFeature(string error) => error == PackageMaterializer.DisabledCode;
 
     // The failure a run that the user stopped leaves behind: the same words as pressing "Cancel" on
     // the plan gate, and never a "retry" panel (asking again would start what was just stopped).
@@ -1229,8 +1226,7 @@ public partial class ModpackCatalogViewModel : ViewModelBase, IDisposable
     private static bool IsRunCancelled(Exception ex) =>
         ex is OperationCanceledException or TaskCanceledException;
 
-    private static string FailureKey(string error) => error == PackageMaterializer.DisabledCode
-        ? "Catalog.InstallPackageUnavailable" : MapInstallError(error);
+    private static string FailureKey(string error) => MapInstallError(error);
 
     // PAK-146 review: two questions, never one. First consent fetches exactly the previewed
     // build into the shared cache and returns the full plan; that plan is then shown for its own
@@ -1295,7 +1291,7 @@ public partial class ModpackCatalogViewModel : ViewModelBase, IDisposable
                 if (!result.Success)
                 {
                     InstallErrorKey = result.Error is { } error ? FailureKey(error) : "Catalog.InstallFailed";
-                    IsFailureFinal = result.Error is { } refused && IsDisabledFeature(refused);
+                    IsFailureFinal = false;
                     IsProgressOpen = false;
                     // The plan is still valid and still consented to nothing: keeping it lets the
                     // user retry that same plan instead of planning the whole pack again.
@@ -1487,7 +1483,7 @@ public partial class ModpackCatalogViewModel : ViewModelBase, IDisposable
                 if (!result.Success)
                 {
                     InstallErrorKey = result.Error is { } error ? FailureKey(error) : "Catalog.InstallBaseFetchFailed";
-                    IsFailureFinal = result.Error is { } refused && IsDisabledFeature(refused);
+                    IsFailureFinal = false;
                     // The preview is kept as it was: it named a build that is still not in the cache,
                     // so the same gate can be offered again without planning a different one.
                     pendingPlan = preview;
@@ -1537,7 +1533,7 @@ public partial class ModpackCatalogViewModel : ViewModelBase, IDisposable
         if (!runStopped && installException is not null && !IsRunCancelled(InstallErrorKey))
         {
             InstallErrorKey = installException is PhaketException failure ? FailureKey(failure.Error.Code) : "Catalog.InstallFailed";
-            IsFailureFinal = installException is PhaketException refused && IsDisabledFeature(InstallErrorKey);
+            IsFailureFinal = false;
             IsFailureOpen = true;
         }
         installCancellation = null;

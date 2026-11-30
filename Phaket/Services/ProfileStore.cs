@@ -191,7 +191,12 @@ public sealed class ProfileStore
             .Select(path =>
             {
                 try { return JsonSerializer.Deserialize<BackupEntry>(File.ReadAllText(path)); }
-                catch { return null; }
+                catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException)
+                {
+                    // PAK-161: one damaged backup is skipped and named in the log; the file stays.
+                    System.Diagnostics.Trace.TraceWarning("phaket: profile backup {0} is unreadable: {1}", path, ex.Message);
+                    return null;
+                }
             })
             .Where(b => b is not null)
             .Cast<BackupEntry>()
