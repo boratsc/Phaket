@@ -73,8 +73,9 @@ public class LibraryEpicTests
             Assert.Equal(root, item.RootPath);
             Assert.Equal("epic", item.SelectedInstallation?.Store);
             var catalog = new ModCatalogViewModel(item.Definition.Slug, root, autoSync: false, game: item);
-            var target = Assert.Single(catalog.Targets, t => t.Target.Store == "epic");
-            Assert.Equal(root, target.Target.GameRoot);
+            // Nothing is installed into the game folder: the detected Epic copy is never a mod target.
+            Assert.All(catalog.Targets, t => Assert.True(t.Target.Sandbox));
+            Assert.DoesNotContain(catalog.Targets, t => t.Target.GameRoot == root);
             var detail = new GameViewModel(item, () => { });
             detail.PlayCommand.Execute(null);
             Assert.Equal(LocalizationService.Instance["Game.EpicLaunchManual"], detail.StatusMessage);

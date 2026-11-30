@@ -105,6 +105,13 @@ public partial class ModsViewModel : ViewModelBase, IDisposable
 
     private async Task UpdateAsync(InstalledRecipe entry, string version)
     {
+        // An older install written straight into the game folder is not updated in place: that
+        // would write the game folder again. Its package or sandbox successor is the way forward.
+        if (entry.SandboxRoot is null && string.IsNullOrWhiteSpace(entry.PackageId))
+        {
+            Status = LocalizationService.Instance["Mods.LegacyInPlaceUpdate"];
+            return;
+        }
         SelectedTabIndex = 1;
         await Catalog.BeginInstallAsync(entry.ModFullName, version,
             new InstallTarget(entry.GameRoot, entry.Store, entry.SandboxRoot is not null));

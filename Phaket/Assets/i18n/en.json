@@ -711,5 +711,6 @@
   "Discover.PopularPackages": "Popular packages",
   "Chat.Channels.Header": "CHANNELS",
   "ModCatalog.SelectPrompt": "Pick a mod from the list to see its description and versions and add it to the package.",
+  "Mods.LegacyInPlaceUpdate": "This mod is installed straight into the game folder (an older install). Phaket no longer changes the game folder: install the mod again in a package and uninstall the old one.",
   "Library.Curious": "For the curious"
 }

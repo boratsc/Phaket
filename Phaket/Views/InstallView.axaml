@@ -47,12 +47,8 @@
                             <ComboBox ItemsSource="{Binding Versions}" SelectedItem="{Binding SelectedVersion}" HorizontalAlignment="Stretch"
                                       IsEnabled="{Binding !IsRunning}"
                                       AutomationProperties.Name="{Binding [Install.Version], Source={x:Static services:LocalizationService.Instance}}" />
-                            <CheckBox IsChecked="{Binding UseDetectedInstall}" IsVisible="{Binding HasDetectedInstall}"
-                                      IsEnabled="{Binding !IsRunning}"
-                                      Content="{Binding [Install.UseDetected], Source={x:Static services:LocalizationService.Instance}}"
-                                      AutomationProperties.Name="{Binding [Install.UseDetected], Source={x:Static services:LocalizationService.Instance}}" />
-                            <TextBlock Classes="muted" IsVisible="{Binding HasDetectedInstall}" TextWrapping="Wrap"
-                                       Text="{Binding [Install.DetectedHint], Source={x:Static services:LocalizationService.Instance}}" />
+                            <!-- Decision 2026-11-30: nothing is installed into the game folder, so the
+                                 detected installation is never offered as a target here. -->
                         </StackPanel>
                     </Border>
                     <Border Classes="card" Padding="28">

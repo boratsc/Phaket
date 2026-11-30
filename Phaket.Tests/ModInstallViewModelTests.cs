@@ -151,11 +151,31 @@ public class ModInstallViewModelTests
     }
 
     [AvaloniaFact]
-    public async Task UpdateStartsPlanForInstalledTargetAndRendersPreview()
+    public async Task Update_of_an_in_place_install_is_refused_and_plans_nothing()
     {
         var root = Directory.CreateTempSubdirectory("phaket-ui4-").FullName;
         try {
             var entry = new InstalledRecipe("mod", "1", "among-us", "steam", "/game", "/profile", "/stage", "/state", null, DateTimeOffset.UnixEpoch, "Owner-Mod", "1.0");
+            new InstallRegistry(Path.Combine(root, "installs.json")).Add(entry);
+            var game = new GameCatalogItem(GameDefinitions.LoadAll().First(g => g.Slug == "among-us"), "", "");
+            var vm = new ModsViewModel(game, () => { }, root);
+            if (vm.Catalog.RefreshCommand.ExecutionTask is { } initial) await initial;
+            var version = new ThunderstoreVersion("2.0", "Owner-Mod-2.0", "https://example.com", 42, DateTimeOffset.UnixEpoch, []);
+            vm.Catalog.Mods.Add(new ThunderstoreMod("id", "among-us", "Owner", "Mod", "Owner-Mod", "", "Owner", "https://example.com", null, false, DateTimeOffset.UnixEpoch, version));
+            vm.Catalog.PrepareOverride = (_, _, _, _, _) => throw new Xunit.Sdk.XunitException("an in-place install must never be planned again");
+            await Assert.Single(vm.InstalledRecipes).UpdateCommand.ExecuteAsync(null);
+            Assert.Equal(LocalizationService.Instance["Mods.LegacyInPlaceUpdate"], vm.Status);
+            Assert.False(vm.Catalog.HasPreview);
+        } finally { Directory.Delete(root, true); }
+    }
+
+    [AvaloniaFact]
+    public async Task UpdateStartsPlanForInstalledTargetAndRendersPreview()
+    {
+        var root = Directory.CreateTempSubdirectory("phaket-ui4-").FullName;
+        try {
+            var entry = new InstalledRecipe("mod", "1", "among-us", "steam", "/game", "/profile", "/stage", "/state", null, DateTimeOffset.UnixEpoch, "Owner-Mod", "1.0")
+                { PackageId = "pkg" };
             new InstallRegistry(Path.Combine(root, "installs.json")).Add(entry);
             var game = new GameCatalogItem(GameDefinitions.LoadAll().First(g => g.Slug == "among-us"), "", "");
             var vm = new ModsViewModel(game, () => { }, root);

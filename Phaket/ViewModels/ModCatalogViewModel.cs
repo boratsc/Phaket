@@ -41,12 +41,10 @@ public partial class ModCatalogViewModel : ViewModelBase, IDisposable
         this.gameId = gameId; this.transport = transport; this.appDataRoot = appDataRoot; this.installedChanged = installedChanged;
         cachePath = Path.Combine(appDataRoot, "modcatalog.db");
         Endpoint = CatalogSettings.Load(CatalogSettings.SettingsFile(appDataRoot));
+        // Decision 2026-11-30: a mod is never installed into the game folder; vanilla stays playable
+        // beside every modded copy. The catalog therefore offers the sandbox only (packages build
+        // their own tree beside the game, see ModpackInstallService).
         Targets.Add(new InstallTargetChoice(LocalizationService.Instance["ModInstall.Sandbox"], new("", "steam", true)));
-        if (game is not null)
-        {
-            foreach (var installation in game.AvailableInstallations)
-                Targets.Add(new InstallTargetChoice(installation.Label, new(installation.RootPath, installation.Store, false)));
-        }
         SelectedTarget = Targets[0];
         SelectedArch = game?.Definition.DefaultArch;
         if (autoSync) _ = RefreshCommand.ExecuteAsync(null);
@@ -200,24 +198,6 @@ public partial class ModCatalogViewModel : ViewModelBase, IDisposable
     [ObservableProperty] private InstallTargetChoice? selectedTarget;
     partial void OnSelectedTargetChanged(InstallTargetChoice? value) { OnPropertyChanged(nameof(SandboxSelected)); if (!IsPreparing) ClearInstall(); RebuildVersions(); }
 
-    [RelayCommand]
-    private async Task ChooseFolderAsync()
-    {
-        if (IsPreparing) return;
-        var desktop = Avalonia.Application.Current?.ApplicationLifetime as Avalonia.Controls.ApplicationLifetimes.IClassicDesktopStyleApplicationLifetime;
-        var storage = desktop?.MainWindow?.StorageProvider;
-        if (storage is null) return;
-        try
-        {
-            var folders = await storage.OpenFolderPickerAsync(new Avalonia.Platform.Storage.FolderPickerOpenOptions
-                { Title = LocalizationService.Instance["ModInstall.ChooseFolder"], AllowMultiple = false });
-            var path = folders.FirstOrDefault()?.TryGetLocalPath();
-            if (string.IsNullOrWhiteSpace(path)) return;
-            var choice = new InstallTargetChoice($"Steam — {path}", new(path, "steam", false));
-            Targets.Add(choice); SelectedTarget = choice;
-        }
-        catch (Exception) { InstallStatus = LocalizationService.Instance["ModInstall.FolderFailed"]; }
-    }
     // PAK-65: a sandbox has no binary to probe, so its architecture is an explicit choice that
     // defaults to the game definition's current retail build. Real installations keep the
     // service-side PE probe; the choice is not stamped onto them.

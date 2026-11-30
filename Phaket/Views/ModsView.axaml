@@ -284,7 +284,6 @@
                           AutomationProperties.Name="{Binding [ModInstall.Arch], Source={x:Static services:LocalizationService.Instance}}" />
               </StackPanel>
               <TextBlock Text="{Binding [ModInstall.ArchHint], Source={x:Static services:LocalizationService.Instance}}" IsVisible="{Binding SandboxSelected}" TextWrapping="Wrap" />
-              <Button Command="{Binding ChooseFolderCommand}" IsEnabled="{Binding !IsPreparing}" Content="{Binding [ModInstall.ChooseFolder], Source={x:Static services:LocalizationService.Instance}}" />
               <ProgressBar IsVisible="{Binding IsPreparing}" Value="{Binding InstallProgress}" Minimum="0" Maximum="100"
                            AutomationProperties.Name="{Binding [ModInstall.Progress], Source={x:Static services:LocalizationService.Instance}}" />
               <StackPanel IsVisible="{Binding HasConflicts}" Spacing="6">
