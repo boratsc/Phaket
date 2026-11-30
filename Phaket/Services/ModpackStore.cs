@@ -61,8 +61,7 @@ public sealed class ModpackStore
     private readonly object gate = new();
     private List<ModpackDefinition> packs = [];
 
-    public ModpackStore() : this(Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "phaket")) { }
+    public ModpackStore() : this(Phaket.Core.AppPaths.Config) { }
 
     internal ModpackStore(string appDataRoot)
     {

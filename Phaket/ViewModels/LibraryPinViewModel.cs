@@ -10,8 +10,7 @@ namespace Phaket.ViewModels;
 // PAK-144: the version pin of a modded installation, surfaced in the library.
 public partial class LibraryViewModel
 {
-    private InstallRegistry registry = new(Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "phaket", "installs.json"));
+    private InstallRegistry registry = new(Path.Combine(Phaket.Core.AppPaths.Config, "installs.json"));
 
     // Test seams: the installs.json under test, so the user's real registry is never touched;
     // where the duplicate scan looks, and which folder is opened for the user.

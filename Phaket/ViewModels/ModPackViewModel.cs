@@ -19,7 +19,7 @@ public partial class ModPackViewModel : ViewModelBase, IDisposable
     private bool ownsGitHubPicker;
 
     public ModPackViewModel(ModpackDefinition pack, ModpackStore store, Action close)
-        : this(pack, store, close, Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "phaket")) { }
+        : this(pack, store, close, Phaket.Core.AppPaths.Config) { }
 
     internal ModPackViewModel(ModpackDefinition pack, ModpackStore store, Action close, string appDataRoot,
         bool isNewPack = false, GitHubReleaseService? gitHubService = null, NexusManualViewModel? nexusPicker = null)

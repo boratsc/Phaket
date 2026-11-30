@@ -69,7 +69,7 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable
         ISignedRequestSigner? signer = null, OnboardingViewModel? onboarding = null)
     {
         Onboarding = onboarding ?? new OnboardingViewModel();
-        this.appDataRoot = appDataRoot ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "phaket");
+        this.appDataRoot = appDataRoot ?? Phaket.Core.AppPaths.Config;
         packageSession = new PackageSessionState(Path.Combine(this.appDataRoot, "package-choice.json"));
         var endpoint = CatalogSettings.Load(CatalogSettings.SettingsFile(this.appDataRoot));
         this.modpackApi = modpackApi ?? new ModpackApiClient(endpoint, this.appDataRoot);

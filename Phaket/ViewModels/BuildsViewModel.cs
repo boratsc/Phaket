@@ -15,7 +15,7 @@ public partial class BuildsViewModel : ViewModelBase
 {
     private readonly Action back;
     private readonly string gameId;
-    private static string CachePath => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "phaket", "catalog.db");
+    private static string CachePath => Path.Combine(Phaket.Core.AppPaths.Config, "catalog.db");
 
     public BuildsViewModel(GameCatalogItem game, Action back)
     {

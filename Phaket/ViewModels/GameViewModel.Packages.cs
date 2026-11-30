@@ -193,9 +193,14 @@ public partial class GameViewModel
                     .Select(path => path!)
                     .Distinct(comparison)
                     .ToArray();
+                // PAK-158: a package tree lives under Data now and under the config folder in earlier
+                // builds; the one its records name is used when it is in either, else today's place.
                 var root = explicitId is null
                     ? Path.GetFullPath(first.GameRoot)
-                    : PathBoundary.Resolve(Path.Combine(appDataRoot, "state", "packages", Game.Definition.Slug),
+                    : Phaket.Core.AppPaths.PackageRootsFor(appDataRoot)
+                        .Select(packages => PathBoundary.Resolve(Path.Combine(packages, Game.Definition.Slug), SafePackageKey(explicitId)))
+                        .FirstOrDefault(candidate => SamePath(candidate, first.GameRoot))
+                      ?? PathBoundary.Resolve(Path.Combine(Phaket.Core.AppPaths.PackagesFor(appDataRoot), Game.Definition.Slug),
                         SafePackageKey(explicitId));
                 PackageChoices.Add(new GamePackageChoice(false, group.Key, name, root,
                     caches.Length == 1 ? caches[0] : null, group.ToArray()));

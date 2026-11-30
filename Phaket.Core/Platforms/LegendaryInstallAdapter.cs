@@ -34,7 +34,7 @@ public sealed class LegendaryInstallAdapter
     {
         this.tokens = tokens;
         this.runner = runner ?? new ProcessRunner();
-        this.configRoot = configRoot ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "phaket", "legendary-config");
+        this.configRoot = configRoot ?? Path.Combine(Phaket.Core.AppPaths.Config, "legendary-config");
         binary = binaryPath ?? FindLegendary(); this.toolProvider = toolProvider ?? new ToolProvider();
         this.settingsPath = settingsPath;
         // A crashed run would otherwise leave its token-bearing config folder behind forever.

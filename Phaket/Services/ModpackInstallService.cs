@@ -97,26 +97,23 @@ public sealed class ModpackInstallService : IModpackInstallService
     // (no root was given) uses the user's cache; any other root — a test's temp app data — keeps
     // its cache beside it and never reads the user's.
     internal string CacheRoot => SamePath(appDataRoot, DefaultAppDataRoot())
-        ? VanillaCache.DefaultRoot
+        ? Phaket.Core.AppPaths.VanillaCache
         : Path.Combine(appDataRoot, "vanilla-cache");
 
-    // PAK-146: before the cache was unified, an ordinary install wrote its vanilla beside the app
-    // data (appDataRoot/vanilla-cache) while a package read the user's cache. That earlier entry
-    // is still a valid, verified base; it is READ where it is found and never copied or deleted,
-    // so nothing the user already fetched is lost and no migration runs behind their back.
-    internal string? LegacyCacheRoot => SamePath(appDataRoot, DefaultAppDataRoot())
-        ? Path.Combine(appDataRoot, "vanilla-cache")
-        : null;
+    // PAK-146/158: where earlier builds kept the cache (beside the app data, then under
+    // LocalApplicationData/Phaket). Those entries are still verified bases; they are READ where
+    // they are found and never copied or deleted, so nothing already fetched is fetched again.
+    internal IReadOnlyList<string> LegacyCacheRoots => SamePath(appDataRoot, DefaultAppDataRoot())
+        ? Phaket.Core.AppPaths.LegacyVanillaCaches.Where(root => !SamePath(root, CacheRoot)).ToArray()
+        : [];
 
     // Entry directories to read for one game+store+version, canonical first. A new fetch always
     // goes to CacheRoot; this list is lookup only.
     internal IReadOnlyList<string> CacheDirectories(string game, string store, string version) =>
-        (LegacyCacheRoot is { } legacy && !SamePath(legacy, CacheRoot)
-            ? new[] { CacheEntryDirectory(CacheRoot, game, store, version), CacheEntryDirectory(legacy, game, store, version) }
-            : [CacheEntryDirectory(CacheRoot, game, store, version)]);
+        new[] { CacheRoot }.Concat(LegacyCacheRoots).Select(root => CacheEntryDirectory(root, game, store, version))
+            .Distinct(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal).ToArray();
 
-    private static string DefaultAppDataRoot() => Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "phaket");
+    private static string DefaultAppDataRoot() => Phaket.Core.AppPaths.Config;
 
     // Test seam: a fixture provisioned into the cache instead of DepotDownloader.
     internal IBaseGameSource? BaseGameSourceOverride { get; set; }
@@ -124,12 +121,12 @@ public sealed class ModpackInstallService : IModpackInstallService
 
     // The package tree the game page materializes and launches from (same layout).
     internal static string PackageRoot(string appDataRoot, string gameSlug, string packageId) =>
-        PathBoundary.Resolve(Path.Combine(appDataRoot, "state", "packages", gameSlug), SafePackageKey(packageId));
+        PathBoundary.Resolve(Path.Combine(Phaket.Core.AppPaths.PackagesFor(appDataRoot), gameSlug), SafePackageKey(packageId));
 
     // PAK-146 D: the executor's ledger, backups and journals for one package. Kept outside the
     // package tree: inside it they would become content of the copy the game page materializes.
     internal static string PackageStateRoot(string appDataRoot, string gameSlug, string packageId) =>
-        PathBoundary.Resolve(Path.Combine(appDataRoot, "state", "packages", gameSlug),
+        PathBoundary.Resolve(Path.Combine(Phaket.Core.AppPaths.PackagesFor(appDataRoot), gameSlug),
             SafePackageKey(packageId) + ".state");
 
     private static string SafePackageKey(string value) =>
@@ -712,7 +709,7 @@ public sealed class ModpackInstallService : IModpackInstallService
     // delete removes links inside, never their targets. Anything else is left as it is.
     private void RemoveOwnTree(string gameId, string root, string stateRoot)
     {
-        var packages = Path.GetFullPath(Path.Combine(appDataRoot, "state", "packages", gameId));
+        var packages = Path.GetFullPath(Path.Combine(Phaket.Core.AppPaths.PackagesFor(appDataRoot), gameId));
         foreach (var tree in new[] { root, stateRoot })
         {
             try
@@ -918,7 +915,7 @@ public sealed class ModpackInstallService : IModpackInstallService
                 // would make a later materializer copy (and a package write) follow the link out of
                 // the cache. Such an entry is refused here, so the preview is a refusal and no write
                 // of ours ever reaches the foreign target.
-                if (!SafeCacheEntry(cacheDirectory, CacheRoot, LegacyCacheRoot, gameId, store, installed.Version))
+                if (!SafeCacheEntry(cacheDirectory, CacheRoot, LegacyCacheRoots, gameId, store, installed.Version))
                     continue;
                 if (VanillaTree.Verify(cacheDirectory, store, installed.Version, installed.ManifestIds.FirstOrDefault()) is not { } hash)
                     continue;
@@ -937,7 +934,7 @@ public sealed class ModpackInstallService : IModpackInstallService
     // PAK-146 fail-closed: the entry directory itself must not be a link, and the resolved path
     // must still sit inside the cache root the directory was named under (canonical or legacy).
     // No directory on the way to it is assumed safe: PathBoundary.Resolve walks every component.
-    private static bool SafeCacheEntry(string cacheDirectory, string cacheRoot, string? legacyRoot,
+    private static bool SafeCacheEntry(string cacheDirectory, string cacheRoot, IReadOnlyList<string> legacyRoots,
         string gameId, string store, string version)
     {
         try
@@ -947,9 +944,8 @@ public sealed class ModpackInstallService : IModpackInstallService
             // The entry itself is never a link: a materializer would copy through it.
             if (!info.Exists || info.LinkTarget is not null || (info.Attributes & FileAttributes.ReparsePoint) != 0)
                 return false;
-            foreach (var root in new[] { cacheRoot, legacyRoot })
+            foreach (var root in new[] { cacheRoot }.Concat(legacyRoots))
             {
-                if (root is null) continue;
                 string expected;
                 try { expected = CacheEntryDirectory(root, gameId, store, version); }
                 catch (PhaketException) { continue; }

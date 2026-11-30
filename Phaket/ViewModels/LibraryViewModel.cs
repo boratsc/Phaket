@@ -160,7 +160,7 @@ public partial class LibraryViewModel : ViewModelBase
     {
         try
         {
-            var root = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "phaket");
+            var root = Phaket.Core.AppPaths.Config;
             if (!File.Exists(Path.Combine(root, "profiles.json"))) return;
             var store = new ProfileStore(root);
             foreach (var game in catalog.Where(game => game.IsSupported))

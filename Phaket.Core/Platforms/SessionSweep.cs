@@ -71,6 +71,5 @@ internal static class SessionSweep
         return false;
     }
 
-    private static string PhaketRoot() => Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "phaket");
+    private static string PhaketRoot() => Phaket.Core.AppPaths.Config;
 }

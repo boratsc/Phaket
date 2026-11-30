@@ -8,7 +8,7 @@ public static class ToolSettings
     public static string? GetPinnedVersion(string tool, string? settingsPath = null)
     {
         if (tool is not ("legendary" or "depotdownloader" or "aurelia")) throw new ArgumentException("Unknown tool", nameof(tool));
-        settingsPath ??= Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "phaket", "settings.json");
+        settingsPath ??= Path.Combine(Phaket.Core.AppPaths.Config, "settings.json");
         try
         {
             using var json = JsonDocument.Parse(File.ReadAllText(settingsPath));

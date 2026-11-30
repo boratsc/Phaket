@@ -10,8 +10,7 @@ public static class CatalogSettings
     // the client never talks plaintext. On promotion to beta/main switch to https://phaket.app.
     public const string DefaultEndpoint = "https://stage.phaket.app";
 
-    public static string DefaultSettingsPath => Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "phaket", "settings.json");
+    public static string DefaultSettingsPath => Path.Combine(Phaket.Core.AppPaths.Config, "settings.json");
 
     public static string SettingsFile(string appDataRoot) => Path.Combine(appDataRoot, "settings.json");
 

@@ -28,7 +28,7 @@ public partial class ProfilesViewModel : ViewModelBase, IDisposable
     private string importName = "";
 
     public ProfilesViewModel(GameCatalogItem game, Action back, IModpackPublisher? publisher = null)
-        : this(game, back, Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "phaket"),
+        : this(game, back, Phaket.Core.AppPaths.Config,
             new HttpProfileSnapshotClient(), publisher) { }
 
     internal ProfilesViewModel(GameCatalogItem game, Action back, string appDataRoot, IProfileSnapshotClient? snapshotClient = null,

@@ -76,8 +76,7 @@ public sealed class NexusService : INexusService
         // Test seams: the loopback stub is http on a random port and streams without Content-Length.
         bool allowLoopbackDownloads = false, long maxDownloadBytes = MaxDownloadBytes)
     {
-        string root = appDataRoot ?? Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "phaket");
+        string root = appDataRoot ?? Phaket.Core.AppPaths.Config;
         this.keys = keys ?? new NexusApiKeyStore();
         this.http = http ?? CreateHttpClient();
         this.maxDownloadBytes = maxDownloadBytes > 0 ? maxDownloadBytes : MaxDownloadBytes;

@@ -32,7 +32,7 @@ public sealed class DepotDownloaderInstallAdapter
         this.runner = runner ?? new DepotProcessRunner();
         this.toolProvider = toolProvider ?? new ToolProvider();
         this.settingsPath = settingsPath;
-        var root = configRoot ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "phaket");
+        var root = configRoot ?? Phaket.Core.AppPaths.Config;
         sessionRoot = Path.Combine(root, "depot-session");
         recordsPath = Path.Combine(root, "steam-installs.json");
         binary = binaryPath ?? FindOnPath(OperatingSystem.IsWindows() ? ["DepotDownloader.exe", "DepotDownloader.dll"] : ["DepotDownloader", "depotdownloader", "DepotDownloader.dll"]);

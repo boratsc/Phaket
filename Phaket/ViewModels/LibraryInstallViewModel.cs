@@ -82,7 +82,7 @@ public partial class LibraryViewModel
         var window = (Avalonia.Application.Current?.ApplicationLifetime as IClassicDesktopStyleApplicationLifetime)?.MainWindow;
         if (window?.StorageProvider is not { } storage) throw new InvalidOperationException("storage provider is unavailable");
         var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-        var suggested = Path.Combine(home, "Games", "Phaket", slug);
+        var suggested = Path.Combine(Phaket.Core.AppPaths.GamesLibrary, slug);
         // The start location is a convenience only: an unusable path must not stop the picker.
         IStorageFolder? start = null;
         try { start = await storage.TryGetFolderFromPathAsync(Directory.Exists(suggested) ? suggested : home); }

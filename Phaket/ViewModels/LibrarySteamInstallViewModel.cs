@@ -49,7 +49,7 @@ public partial class LibraryViewModel
         }
         Task<IReadOnlyList<BuildOption>> Builds() => Task.Run<IReadOnlyList<BuildOption>>(() =>
         {
-            using var store = new CatalogStore(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "phaket", "catalog.db"));
+            using var store = new CatalogStore(Path.Combine(Phaket.Core.AppPaths.Config, "catalog.db"));
             return store.GetBuilds(item.Definition.Slug).Where(b => b.Store.Equals("steam", StringComparison.OrdinalIgnoreCase) && b.DepotIds.Count == 1 && b.ManifestIds.Count == 1)
                 .Select(b => new BuildOption($"{b.VersionLabel} · {b.Branch} · {b.BuildId} · {b.Arch ?? "?"}", b.DepotIds[0], b.ManifestIds[0], Arch: b.Arch, Branch: b.Branch, BuildId: b.BuildId)).ToArray();
         });

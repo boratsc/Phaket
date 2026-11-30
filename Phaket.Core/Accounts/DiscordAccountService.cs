@@ -38,7 +38,7 @@ public sealed class DiscordAccountService : IAccountService
     internal DiscordAccountService(string? configEndpoint, string? storePath, string? redirectUri, HttpMessageHandler? handler, Action<string> openBrowser, ISecretStore? secretStore = null)
     {
         this.configEndpoint = configEndpoint ?? "https://clairbot.app/api/susmodder/config";
-        this.storePath = Path.GetFullPath(storePath ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "phaket", "account.bin"));
+        this.storePath = Path.GetFullPath(storePath ?? Path.Combine(Phaket.Core.AppPaths.Config, "account.bin"));
         this.redirectUri = redirectUri ?? "http://127.0.0.1:53124/susmodder/callback";
         redirect = new Uri(this.redirectUri, UriKind.Absolute);
         if (redirect.Scheme != "http" || redirect.Host != "127.0.0.1" || redirect.Port <= 0 || !string.IsNullOrEmpty(redirect.Query) || !string.IsNullOrEmpty(redirect.Fragment) || !string.IsNullOrEmpty(redirect.UserInfo))

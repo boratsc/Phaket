@@ -49,7 +49,7 @@ public partial class ModsViewModel : ViewModelBase, IDisposable
     private InstallRegistry Registry => new(Path.Combine(appDataRoot, "installs.json"));
 
     public ModsViewModel(GameCatalogItem game, Action back)
-        : this(game, back, Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "phaket")) { }
+        : this(game, back, Phaket.Core.AppPaths.Config) { }
 
     internal ModsViewModel(GameCatalogItem game, Action back, string appDataRoot, IReceiptTransport? receiptTransport = null)
     {

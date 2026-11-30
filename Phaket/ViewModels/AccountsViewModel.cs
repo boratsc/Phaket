@@ -182,7 +182,7 @@ public partial class DeviceIdentityViewModel : ViewModelBase
 public partial class ProviderAccountViewModel : ViewModelBase
 {
     private IAccountService service;
-    private static string ClientIdPath => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "phaket", "itch-clientid.txt");
+    private static string ClientIdPath => Path.Combine(Phaket.Core.AppPaths.Config, "itch-clientid.txt");
     public string DisplayName { get; }
     public MaterialIconKind IconKind { get; }
     public string LoginKey { get; }

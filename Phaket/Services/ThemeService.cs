@@ -12,8 +12,7 @@ public sealed class ThemeService : INotifyPropertyChanged
 
     public ThemeService(string? settingsPath = null)
     {
-        this.settingsPath = settingsPath ?? Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "phaket", "settings.json");
+        this.settingsPath = settingsPath ?? Path.Combine(Phaket.Core.AppPaths.Config, "settings.json");
         currentTheme = ReadTheme(this.settingsPath);
         ApplyVariant();
     }

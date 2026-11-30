@@ -39,7 +39,7 @@ public partial class CompatibilityViewModel : ViewModelBase
         Report = BuildReport();
     }
 
-    private static string CachePath => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "phaket", "protondb.db");
+    private static string CachePath => Path.Combine(Phaket.Core.AppPaths.Config, "protondb.db");
 
     private CompatibilityReport BuildReport()
     {

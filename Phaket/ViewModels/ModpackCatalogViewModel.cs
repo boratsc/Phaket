@@ -64,7 +64,7 @@ public partial class ModpackCatalogViewModel : ViewModelBase, IDisposable
     private bool loadingMore;
 
     public ModpackCatalogViewModel(GameCatalogItem? game, Action? openProfiles = null)
-        : this(game, Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "phaket"),
+        : this(game, Phaket.Core.AppPaths.Config,
             openProfiles, true) { }
 
     internal string AppDataRoot => appDataRoot;

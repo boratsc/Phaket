@@ -239,8 +239,7 @@ public partial class GameViewModel : ViewModelBase
         string? appDataRoot = null, PackageSessionState? packageSession = null)
     {
         Game = game;
-        this.appDataRoot = appDataRoot ?? Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "phaket");
+        this.appDataRoot = appDataRoot ?? Phaket.Core.AppPaths.Config;
         this.packageSession = packageSession;
         this.back = back;
         this.openMods = openMods ?? (() => { });

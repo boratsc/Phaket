@@ -40,8 +40,7 @@ public static class VanillaCache
 
     // PAK-100: one cache for every package of the same game+store+version, not one per
     // mod package, so two full packages no longer download the same vanilla twice.
-    public static string DefaultRoot => Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Phaket", "vanilla-cache");
+    public static string DefaultRoot => Phaket.Core.AppPaths.VanillaCache;
 
     // Neither root may be empty: with an empty one the key would silently land in the
     // working directory instead of the app data root.

@@ -21,13 +21,13 @@ public static class SecretStoreFactory
         {
             if (string.IsNullOrEmpty(password))
                 throw new SecretStoreException("SECRET_STORE_CONSENT_REQUIRED", "Wymagana zgoda i hasło / Consent and password are required.");
-            return new ConsentFileStore(directory ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "phaket"), true, password);
+            return new ConsentFileStore(directory ?? Phaket.Core.AppPaths.Config, true, password);
         }
         if (password is not null || directory is not null)
             throw new SecretStoreException("SECRET_STORE_CONSENT_REQUIRED", "Wymagana zgoda i hasło / Consent and password are required.");
         if (NativeAccessBlocked) return new TestMemorySecretStore();
         if (OperatingSystem.IsWindows())
-            return new WindowsDpapiStore(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "phaket"));
+            return new WindowsDpapiStore(Phaket.Core.AppPaths.Config);
         if (OperatingSystem.IsLinux()) return new LinuxLibsecretStore();
         throw new SecretStoreException("SECRET_STORE_UNAVAILABLE", "Brak magazynu dla tego systemu / No secret store for this platform.");
     }

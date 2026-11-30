@@ -37,7 +37,7 @@ public sealed class ItchAccountService : IAccountService
         redirect = uri;
         http = handler is null ? SharedHttp : new HttpClient(handler);
         this.openBrowser = openBrowser;
-        store = new EncryptedStore(Path.GetFullPath(storePath ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "phaket", "itch.bin")), secretStore);
+        store = new EncryptedStore(Path.GetFullPath(storePath ?? Path.Combine(Phaket.Core.AppPaths.Config, "itch.bin")), secretStore);
         try
         {
             byte[]? plaintext = store.Load();

@@ -50,8 +50,7 @@ public sealed class ProcessTracker
 
     public ProcessTracker(string? storePath = null)
     {
-        this.storePath = Path.GetFullPath(storePath ?? Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "phaket", "processes.json"));
+        this.storePath = Path.GetFullPath(storePath ?? Path.Combine(Phaket.Core.AppPaths.Config, "processes.json"));
     }
 
     public string StorePath => storePath;

@@ -47,14 +47,14 @@ public sealed class ModpackApiClient : IModpackApiClient, IDisposable
     private readonly ISignedRequestSigner? signer;
 
     public ModpackApiClient(string endpoint) : this(CreateHttpClient(endpoint),
-        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "phaket", "modpack-cache"), true,
+        Path.Combine(Phaket.Core.AppPaths.Config, "modpack-cache"), true,
         DeviceIdentityServices.Current?.Signer) { }
 
     public ModpackApiClient(string endpoint, string appDataRoot) : this(CreateHttpClient(endpoint),
         Path.Combine(appDataRoot, "modpack-cache"), true, DeviceIdentityServices.Current?.Signer) { }
 
     public ModpackApiClient(HttpClient http) : this(http,
-        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "phaket", "modpack-cache"), false,
+        Path.Combine(Phaket.Core.AppPaths.Config, "modpack-cache"), false,
         DeviceIdentityServices.Current?.Signer) { }
 
     internal ModpackApiClient(HttpClient http, string appDataRoot) : this(http, Path.Combine(appDataRoot, "modpack-cache"), false,

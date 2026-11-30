@@ -80,7 +80,7 @@ public partial class SteamInstallFlowViewModel : ObservableObject
         this.builds = builds;
         this.loc = loc ?? LocalizationService.Instance;
         signin = credentialStore is null ? null : new SteamSigninDialogViewModel(credentialStore, this.loc);
-        targetDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Games", "Phaket", definition.Slug);
+        targetDir = Path.Combine(Phaket.Core.AppPaths.GamesLibrary, definition.Slug);
         buildOptions = [new(this.loc["SteamInstall.LatestFallback"])];
         selectedBuild = buildOptions[0];
     }

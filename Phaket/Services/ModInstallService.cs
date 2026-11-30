@@ -91,17 +91,20 @@ public sealed class ModInstallService
         this.steamPrompt = steamPrompt;
         this.epicTokens = epicTokens;
         this.steamMobileConfirmation = steamMobileConfirmation;
-        this.vanillaCacheRoot = vanillaCacheRoot ?? Path.Combine(appDataRoot, "vanilla-cache");
+        // PAK-158: the user's large cache lives under Data, not in the config folder; a test's own root keeps it beside it.
+        this.vanillaCacheRoot = vanillaCacheRoot ?? (Phaket.Core.AppPaths.IsDefaultRoot(appDataRoot)
+            ? Phaket.Core.AppPaths.VanillaCache : Path.Combine(appDataRoot, "vanilla-cache"));
     }
 
     // A single mod's sandbox: a test folder under app data (not tmpfs /tmp), removed on uninstall.
-    internal static string SandboxesRoot(string appDataRoot) => Path.Combine(Path.GetFullPath(appDataRoot), "sandboxes");
+    internal static string SandboxesRoot(string appDataRoot) => Path.GetFullPath(Phaket.Core.AppPaths.SandboxesFor(appDataRoot));
 
     internal static string NewSandboxRoot(string appDataRoot) =>
         Directory.CreateDirectory(Path.Combine(SandboxesRoot(appDataRoot), "phaket-install-" + Guid.NewGuid().ToString("N")[..12])).FullName;
 
     private bool InSandboxes(string? path) => IsUnder(SandboxesRoot(appDataRoot), path);
-    private bool InPackages(string? path) => IsUnder(Path.Combine(appDataRoot, "state", "packages"), path);
+    // Every root a package tree may live in (the current one and where earlier builds put them).
+    private bool InPackages(string? path) => Phaket.Core.AppPaths.PackageRootsFor(appDataRoot).Any(root => IsUnder(root, path));
     private bool InCache(string? path) => IsUnder(vanillaCacheRoot, path);
 
     private static bool IsUnder(string root, string? path)

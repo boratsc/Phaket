@@ -14,7 +14,7 @@ public static class CoverCache
     private static readonly string[] hosts = ["cdn1.epicgames.com", "cdn2.unrealengine.com", "shared.steamstatic.com", "shared.akamai.steamstatic.com", "shared.cloudflare.steamstatic.com"];
 
     internal static string Directory { get; set; } =
-        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "phaket", "covers");
+        Path.Combine(Phaket.Core.AppPaths.Data, "covers");
 
     // Tests point this at a fake; the default never goes online under PHAKET_TEST_MODE.
     internal static Func<Uri, CancellationToken, Task<byte[]?>> Download { get; set; } = DownloadAsync;

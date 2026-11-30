@@ -286,7 +286,7 @@ public sealed class ToolBaseGameSource : IBaseGameSource
 
     private string CreateLegendaryConfig(LegendaryTokens account)
     {
-        var root = legendaryConfigRoot ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "phaket", "legendary-config");
+        var root = legendaryConfigRoot ?? Path.Combine(Phaket.Core.AppPaths.Config, "legendary-config");
         SessionSecurity.EnsurePrivateRoot(root);
         var config = Path.Combine(root, Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(config);

@@ -61,7 +61,7 @@ public partial class InstallViewModel : ViewModelBase
     private string? installedRecipeId;
 
     public InstallViewModel(GameCatalogItem game, Action back)
-        : this(game, back, Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "phaket")) { }
+        : this(game, back, Phaket.Core.AppPaths.Config) { }
 
     internal InstallViewModel(GameCatalogItem game, Action back, string appDataRoot, IPackageTransport? transport = null)
     {

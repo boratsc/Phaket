@@ -55,7 +55,7 @@ public sealed class ProfileStore
     private Dictionary<string, GameProfileData> data = new(StringComparer.Ordinal);
 
     public ProfileStore()
-        : this(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "phaket"))
+        : this(Phaket.Core.AppPaths.Config)
     {
     }
 

@@ -19,7 +19,7 @@ public sealed class ProfileHistoryStore
     private readonly bool loadFailed;
 
     public ProfileHistoryStore()
-        : this(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "phaket")) { }
+        : this(Phaket.Core.AppPaths.Config) { }
 
     internal ProfileHistoryStore(string root)
     {

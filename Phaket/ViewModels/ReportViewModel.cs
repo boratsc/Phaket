@@ -30,7 +30,7 @@ public partial class ReportViewModel : ViewModelBase
     private readonly Action back;
     private readonly string gameId;
     private readonly IReadOnlyList<ModEntry> profileMods;
-    private static string StorePath => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "phaket", "reports.db");
+    private static string StorePath => Path.Combine(Phaket.Core.AppPaths.Config, "reports.db");
     public string GameTitle { get; }
     public string GameId => gameId;
     public IReadOnlyList<string> Mods { get; }

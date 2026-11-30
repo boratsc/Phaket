@@ -17,7 +17,7 @@ public sealed class ToolProvider
 
     public ToolProvider(string? root = null, HttpClient? httpClient = null)
     {
-        this.root = root ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "phaket", "tools");
+        this.root = root ?? Path.Combine(Phaket.Core.AppPaths.Config, "tools");
         http = httpClient ?? new HttpClient { Timeout = TimeSpan.FromMinutes(2) };
         if (!http.DefaultRequestHeaders.UserAgent.Any()) http.DefaultRequestHeaders.UserAgent.Add(new ProductInfoHeaderValue("Phaket", "0.1.0"));
     }

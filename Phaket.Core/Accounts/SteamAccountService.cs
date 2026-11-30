@@ -37,7 +37,7 @@ public sealed class SteamAccountService : IAccountService
             throw new ArgumentException("Nieprawidłowy adres zwrotny / Invalid callback address.", nameof(redirectUri));
         http = handler is null ? SharedHttp : new HttpClient(handler);
         this.openBrowser = openBrowser;
-        store = new EncryptedStore(Path.GetFullPath(storePath ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "phaket", "steam.bin")), secretStore);
+        store = new EncryptedStore(Path.GetFullPath(storePath ?? Path.Combine(Phaket.Core.AppPaths.Config, "steam.bin")), secretStore);
         try
         {
             byte[]? bytes = store.Load();

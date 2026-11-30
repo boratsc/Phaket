@@ -29,7 +29,7 @@ public sealed class SteamLibraryService(string steamId, IReadOnlyList<GameDefini
             .Concat(client.Values.OrderBy(c => c.App.Name, StringComparer.CurrentCultureIgnoreCase)
                 .Select(c => new OwnedSteamGame(c.App.AppId, c.App.Name, null, Definition(c.App.AppId), "steam-client", false, c.Cover ?? "")))
             .DistinctBy(g => g.AppId).ToArray();
-        var registered = Path.Combine(dataRoot ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "phaket"), "steam-installs.json");
+        var registered = Path.Combine(dataRoot ?? Phaket.Core.AppPaths.Config, "steam-installs.json");
         if (!File.Exists(registered)) return games;
         try
         {

@@ -19,11 +19,9 @@ public partial class SettingsViewModel : ViewModelBase, IDisposable
     // translated: a switch re-labels free/premium, account, limits and the OAuth notice, and a status
     // the user cleared stays cleared (the entry is dropped, not rewritten on the next switch).
     private sealed record NexusTexts(string? StatusKey = null, string? OAuthKey = null);
-    internal static string DefaultSettingsPath => Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "phaket", "settings.json");
+    internal static string DefaultSettingsPath => Path.Combine(Phaket.Core.AppPaths.Config, "settings.json");
 
-    internal static string DefaultSecretDirectory => Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "phaket");
+    internal static string DefaultSecretDirectory => Phaket.Core.AppPaths.Config;
 
     // Secret keys are the base names of the protected account blobs (see TokenProtector),
     // plus the Steam install sign-in, which is stored under its own key (PAK-60).
@@ -183,8 +181,7 @@ public partial class SettingsViewModel : ViewModelBase, IDisposable
     {
         this.settingsPath = settingsPath ?? DefaultSettingsPath;
         var toolProvider = toolSeam?.Provider ?? new ToolProvider();
-        string toolsRoot = toolSeam?.ToolsRoot ?? Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "phaket", "tools");
+        string toolsRoot = toolSeam?.ToolsRoot ?? Path.Combine(Phaket.Core.AppPaths.Config, "tools");
         persistedEndpoint = CatalogSettings.Load(this.settingsPath);
         CatalogEndpoint = persistedEndpoint;
         var seam = secrets ?? new SecretStoreSeam(SecretStoreFactory.Create(), DefaultSecretDirectory);

@@ -67,7 +67,7 @@ public sealed class EpicAccountService : IAccountService
     {
         http = handler is null ? SharedHttp : new HttpClient(handler);
         this.openBrowser = openBrowser;
-        store = new EncryptedStore(Path.GetFullPath(storePath ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "phaket", "epic.bin")), secretStore);
+        store = new EncryptedStore(Path.GetFullPath(storePath ?? Path.Combine(Phaket.Core.AppPaths.Config, "epic.bin")), secretStore);
         try
         {
             byte[]? data = store.Load();
