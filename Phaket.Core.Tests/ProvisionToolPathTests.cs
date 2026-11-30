@@ -56,7 +56,7 @@ public sealed class ProvisionToolPathTests : IDisposable
         Directory.CreateDirectory(Path.GetDirectoryName(binary)!);
         File.WriteAllText(binary, "not a real binary");
         var runner = new RecordingRunner();
-        var source = new ToolBaseGameSource(depotDownloaderPath: binary, legendaryPath: "",
+        var source = new ToolBaseGameSource(steamAppId: "945360", steamDepotId: "945361", depotDownloaderPath: binary, legendaryPath: "",
             toolProvider: new ToolProvider(tools, Offline()), steamCredentials: await SignedInAsync(),
             steamPrompt: (_, _) => Task.FromResult("guard"), runner: runner,
             settingsPath: Path.Combine(root, "settings.json"));
@@ -80,7 +80,7 @@ public sealed class ProvisionToolPathTests : IDisposable
         File.WriteAllText(binary, "not a real binary");
         var runner = new RecordingRunner();
         // "" stands for "no env override" without mutating the process environment.
-        var source = new ToolBaseGameSource(depotDownloaderPath: "", legendaryPath: "",
+        var source = new ToolBaseGameSource(steamAppId: "945360", steamDepotId: "945361", depotDownloaderPath: "", legendaryPath: "",
             timeout: TimeSpan.FromSeconds(60), toolProvider: new ToolProvider(tools, Offline()),
             steamCredentials: await SignedInAsync(), steamPrompt: (_, _) => Task.FromResult("guard"),
             runner: runner, settingsPath: Path.Combine(root, "settings.json"));
@@ -122,7 +122,7 @@ public sealed class ProvisionToolPathTests : IDisposable
     {
         // No binary under the managed root: ToolProvider tries to download it. The
         // injected HTTP layer is offline, so the test never touches the network.
-        var source = new ToolBaseGameSource(depotDownloaderPath: "", legendaryPath: "",
+        var source = new ToolBaseGameSource(steamAppId: "945360", steamDepotId: "945361", depotDownloaderPath: "", legendaryPath: "",
             toolProvider: new ToolProvider(Path.Combine(root, "empty-tools"), Offline()),
             steamCredentials: await SignedInAsync(), steamPrompt: (_, _) => Task.FromResult("guard"),
             settingsPath: Path.Combine(root, "settings.json"));
@@ -137,7 +137,7 @@ public sealed class ProvisionToolPathTests : IDisposable
     [Fact]
     public async Task MissingManifestExplainsTheBuildRegistry()
     {
-        var source = new ToolBaseGameSource(depotDownloaderPath: "", legendaryPath: "",
+        var source = new ToolBaseGameSource(steamAppId: "945360", steamDepotId: "945361", depotDownloaderPath: "", legendaryPath: "",
             toolProvider: new ToolProvider(Path.Combine(root, "unused"), Offline()));
 
         var prepared = await source.TryPrepareAsync("steam", "2026.8.18", null, Path.Combine(root, "cache"), ct: TestContext.Current.CancellationToken);
@@ -153,7 +153,7 @@ public sealed class ProvisionToolPathTests : IDisposable
     [Fact]
     public async Task WithoutStoredSignInTheProvisionRefusesWithAnInstruction()
     {
-        var source = new ToolBaseGameSource(depotDownloaderPath: "", legendaryPath: "",
+        var source = new ToolBaseGameSource(steamAppId: "945360", steamDepotId: "945361", depotDownloaderPath: "", legendaryPath: "",
             toolProvider: new ToolProvider(Path.Combine(root, "unused"), Offline()),
             steamCredentials: new SteamCredentialStore(new InMemorySecretStore()));
 

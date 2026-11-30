@@ -208,19 +208,17 @@ public static class VanillaCache
 // id, legendary with a manifest FILE (the Epic community mirror provides them).
 public static class BaseGameToolArguments
 {
-    public const string SteamAppId = "945360";
-    public const string SteamDepotId = "945361";
     public const string EpicManifestMirror = "https://github.com/whichtwix/Data/raw/master/epic/manifests/";
 
-    public static IReadOnlyList<string> DepotDownloader(string targetDirectory, string? manifestId, string? username = null,
-        string? depotId = null, string? appId = null)
+    // PAK-156: the app and its depot always come from the game definition. There is no default
+    // game: a missing id used to fetch Among Us files for any game (live 2026-11-30, Valheim).
+    public static IReadOnlyList<string> DepotDownloader(string targetDirectory, string? manifestId, string? username,
+        string depotId, string appId)
     {
-        // Steam holds a manifest per depot: the depot must be the one the manifest was read from.
-        var depot = string.IsNullOrWhiteSpace(depotId) ? SteamDepotId : depotId;
-        // The app the depot belongs to: Among Us when no game says otherwise (Valheim is 892970).
-        var app = string.IsNullOrWhiteSpace(appId) ? SteamAppId : appId;
-        if (!app.All(char.IsAsciiDigit) || !depot.All(char.IsAsciiDigit))
-            throw new PhaketException(ErrorCodes.ValidationFailed, ("detail", "steam app and depot ids are numbers"));
+        if (string.IsNullOrWhiteSpace(appId) || string.IsNullOrWhiteSpace(depotId)
+            || !appId.All(char.IsAsciiDigit) || !depotId.All(char.IsAsciiDigit))
+            throw new PhaketException(ErrorCodes.ValidationFailed, ("detail", "steam app and depot ids are required numbers"));
+        var (app, depot) = (appId, depotId);
         var args = new List<string> { "-app", app, "-depot", depot, "-dir", targetDirectory };
         // The account name is an argument (the tool never prompts for it); the password
         // still goes to standard input only.

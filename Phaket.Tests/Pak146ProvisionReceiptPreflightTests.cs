@@ -100,9 +100,9 @@ public sealed class Pak146ProvisionReceiptPreflightTests : IDisposable
         if (Directory.Exists(root)) Directory.Delete(root, recursive: true);
     }
 
-    private string Game => Path.Combine(root, "game");
+    private string Game => Path.Combine(root, "state", "packages", "among-us", "game"); // PAK-156: a package tree
     private string Profile => Path.Combine(root, "profile");
-    private string State => Path.Combine(root, "state");
+    private string State => Path.Combine(root, "state", "among-us", "ledger");
 
     private static GameDefinition AmongUs => GameDefinitionLoader.LoadYaml(
         File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "definitions", "games", "among-us.yaml")));

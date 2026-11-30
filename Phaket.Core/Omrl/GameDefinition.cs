@@ -66,7 +66,9 @@ public sealed record GameDefinition(
     IReadOnlyDictionary<string, string>? NativeExecutables = null,
     // Per OS, the loader's start script inside a modded tree (BepInEx on Linux preloads its
     // doorstop through start_game_bepinex.sh; starting the binary directly loads no mods).
-    IReadOnlyDictionary<string, string>? LoaderLaunchers = null)
+    IReadOnlyDictionary<string, string>? LoaderLaunchers = null,
+    // Per store, the depot holding the game's own files (Steam: Among Us 945361, Valheim 892971).
+    IReadOnlyDictionary<string, string>? StoreDepots = null)
 {
     // The binary to look for and start on this OS: the native one when declared, else the main one.
     public string? ExecutableFor(string os) => NativeExecutables?.GetValueOrDefault(os) ?? MainExecutable;
@@ -194,6 +196,7 @@ public static class GameDefinitionLoader
         public ParallelLaunch? ParallelLaunch { get; init; }
         public IReadOnlyDictionary<string, string>? NativeExecutables { get; init; }
         public IReadOnlyDictionary<string, string>? LoaderLaunchers { get; init; }
+        public IReadOnlyDictionary<string, string>? StoreDepots { get; init; }
     }
 
     private sealed record DetectionDto
@@ -215,7 +218,7 @@ public static class GameDefinitionLoader
             dto.Detection?.Strategy, dto.Title, dto.MainExecutable, dto.LaunchRequirements,
             dto.Platforms, dto.DefaultArch, dto.Sources, dto.SavePaths, ValidatedIsolation(dto.SavesIsolation),
             ValidatedLocations(dto.SaveLocations), ValidatedParallelLaunch(dto.ParallelLaunch),
-            PlainNames(dto.NativeExecutables), PlainNames(dto.LoaderLaunchers));
+            PlainNames(dto.NativeExecutables), PlainNames(dto.LoaderLaunchers), dto.StoreDepots);
     }
 
     // A file name in the game's root, never a path that could leave it.

@@ -6,6 +6,9 @@ title:
 storeIds:
   steam: "945360"
   epic: 963137e4c29d4c79a81323b8fab03a40
+# The store's content depot of the game's own files; a manifest id pins a version of it.
+storeDepots:
+  steam: "945361"
 # Where the game's mods come from; consumed by the future Nexus client.
 sources:
   thunderstore: among-us

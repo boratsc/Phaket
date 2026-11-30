@@ -5,6 +5,9 @@ title:
   en: Valheim
 storeIds:
   steam: "892970"
+# The store's content depot of the game's own files; a manifest id pins a version of it.
+storeDepots:
+  steam: "892971"
 # Where the game's mods come from; consumed by the future Nexus client.
 sources:
   thunderstore: valheim

@@ -10,6 +10,7 @@
     "slug": { "type": "string", "pattern": "^[a-z0-9][a-z0-9.\\-]*$" },
     "title": { "type": "object", "additionalProperties": { "type": "string" } },
     "storeIds": { "type": "object", "additionalProperties": { "type": "string" } },
+    "storeDepots": { "type": "object", "additionalProperties": { "type": "string", "pattern": "^[0-9]+$" } },
     "sources": {
       "type": "object",
       "additionalProperties": false,

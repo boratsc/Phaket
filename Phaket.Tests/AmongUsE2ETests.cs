@@ -137,14 +137,15 @@ public sealed class AmongUsE2ETests
         public Fixture(byte[]? loaderBytes = null, bool validPe = true)
         {
             Definition = GameDefinitions.LoadAll().Single(item => item.Slug == "among-us");
-            GameRoot = Path.Combine(Root, "steamapps", "common", "Among Us");
+            // PAK-146/156: mods only ever land in a package tree; the fixture's game is one.
+            GameRoot = Path.Combine(Root, "state", "packages", "among-us", "steamapps", "common", "Among Us");
             Directory.CreateDirectory(Path.Combine(GameRoot, "Among Us_Data"));
             Directory.CreateDirectory(Path.Combine(GameRoot, "BepInEx", "config"));
             if (validPe) WritePe(Path.Combine(GameRoot, "Among Us.exe"));
             else File.WriteAllText(Path.Combine(GameRoot, "Among Us.exe"), "not a PE fixture");
             File.WriteAllText(Path.Combine(GameRoot, "Among Us_Data", "sharedassets0.assets"), "vanilla assets");
             File.WriteAllText(Path.Combine(GameRoot, "BepInEx", "config", "user.cfg"), "user = keep\n");
-            File.WriteAllText(Path.Combine(Root, "steamapps", "appmanifest_945360.acf"), $$"""
+            File.WriteAllText(Path.Combine(Root, "state", "packages", "among-us", "steamapps", "appmanifest_945360.acf"), $$"""
                 "AppState"
                 {
                     "appid"     "945360"

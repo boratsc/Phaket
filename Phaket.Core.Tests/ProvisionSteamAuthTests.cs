@@ -46,7 +46,7 @@ public sealed class ProvisionSteamAuthTests : IDisposable
         File.WriteAllText(binary, "fake native binary");
         var store = new SteamCredentialStore(new InMemorySecretStore());
         var runner = new FakeRunner();
-        var source = new ToolBaseGameSource(depotDownloaderPath: "", legendaryPath: "",
+        var source = new ToolBaseGameSource(steamAppId: "945360", steamDepotId: "945361", depotDownloaderPath: "", legendaryPath: "",
             toolProvider: new ToolProvider(tools), dotnetHostPath: binary,
             steamCredentials: store, steamPrompt: prompt, runner: runner,
             settingsPath: Path.Combine(root, "settings.json"), mobileConfirmation: mobile);
@@ -202,7 +202,7 @@ public sealed class ProvisionSteamAuthTests : IDisposable
         await store.SaveAsync("tester", "stored-password", TestContext.Current.CancellationToken);
         var runner = new FakeRunner();
         runner.Action = async (_, _) => { await Task.Delay(Timeout.Infinite, runner.Token); return 0; };
-        var source = new ToolBaseGameSource(depotDownloaderPath: "", legendaryPath: "", timeout: TimeSpan.FromMilliseconds(50),
+        var source = new ToolBaseGameSource(steamAppId: "945360", steamDepotId: "945361", depotDownloaderPath: "", legendaryPath: "", timeout: TimeSpan.FromMilliseconds(50),
             toolProvider: new ToolProvider(tools), dotnetHostPath: binary, steamCredentials: store,
             steamPrompt: (_, _) => Task.FromResult("guard"), runner: runner,
             settingsPath: Path.Combine(root, "settings.json"));

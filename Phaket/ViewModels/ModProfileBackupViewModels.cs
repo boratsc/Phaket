@@ -136,7 +136,10 @@ public partial class ModsViewModel : ViewModelBase, IDisposable
                 {
                     var root = Path.GetFullPath(entry.SandboxRoot);
                     var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
-                    if (string.Equals(Path.GetDirectoryName(root), Path.TrimEndingDirectorySeparator(Path.GetTempPath()), comparison)
+                    // A sandbox lives under app data (PAK-156); older ones were made in the temp folder.
+                    var parent = Path.GetDirectoryName(root);
+                    if ((string.Equals(parent, Path.TrimEndingDirectorySeparator(Path.GetTempPath()), comparison)
+                            || string.Equals(parent, ModInstallService.SandboxesRoot(appDataRoot), comparison))
                         && Path.GetFileName(root).StartsWith("phaket-install-", StringComparison.Ordinal)
                         && string.Equals(Path.Combine(root, "game"), Path.GetFullPath(entry.GameRoot), comparison)
                         && (File.GetAttributes(root) & FileAttributes.ReparsePoint) == 0)

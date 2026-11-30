@@ -94,6 +94,25 @@ public sealed class ModInstallService
         this.vanillaCacheRoot = vanillaCacheRoot ?? Path.Combine(appDataRoot, "vanilla-cache");
     }
 
+    // A single mod's sandbox: a test folder under app data (not tmpfs /tmp), removed on uninstall.
+    internal static string SandboxesRoot(string appDataRoot) => Path.Combine(Path.GetFullPath(appDataRoot), "sandboxes");
+
+    internal static string NewSandboxRoot(string appDataRoot) =>
+        Directory.CreateDirectory(Path.Combine(SandboxesRoot(appDataRoot), "phaket-install-" + Guid.NewGuid().ToString("N")[..12])).FullName;
+
+    private bool InSandboxes(string? path) => IsUnder(SandboxesRoot(appDataRoot), path);
+    private bool InPackages(string? path) => IsUnder(Path.Combine(appDataRoot, "state", "packages"), path);
+    private bool InCache(string? path) => IsUnder(vanillaCacheRoot, path);
+
+    private static bool IsUnder(string root, string? path)
+    {
+        if (string.IsNullOrWhiteSpace(path) || !Path.IsPathFullyQualified(path)) return false;
+        var full = Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
+        var parent = Path.TrimEndingDirectorySeparator(Path.GetFullPath(root));
+        return !string.Equals(full, parent, OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal)
+            && PathBoundary.IsWithin(parent, full);
+    }
+
     public async Task<InstallPreparation> PrepareAsync(string gameId, string modFullName, string version,
         string endpoint, InstallTarget target, IReadOnlyDictionary<string, string>? versionOverrides = null,
         CancellationToken ct = default, string? profileRootOverride = null, string? modId = null)
@@ -125,7 +144,11 @@ public sealed class ModInstallService
                 ("artifact", $"{unavailable.FullName} {unavailable.Version}"),
                 ("arch", target.Arch ?? "unknown"), ("store", target.Store));
 
-        var root = target.Sandbox ? Directory.CreateTempSubdirectory("phaket-install-").FullName : "";
+        // PAK-156: nothing is ever installed into a game folder. A non-sandbox target is a package
+        // tree (state/packages) or, for planning only, the verified vanilla cache it is built from.
+        if (!target.Sandbox && !InPackages(target.GameRoot) && !InCache(target.GameRoot))
+            throw new PhaketException(ErrorCodes.PathOutOfBounds, ("path", target.GameRoot));
+        var root = target.Sandbox ? NewSandboxRoot(appDataRoot) : "";
         var gameRoot = target.Sandbox ? Path.Combine(root, "game") : Path.GetFullPath(target.GameRoot);
         var profileRoot = profileRootOverride is null
             ? Path.Combine(root.Length == 0 ? appDataRoot : root, "profile")
@@ -460,6 +483,11 @@ public sealed class ModInstallService
         IReadOnlyDictionary<string, ConflictDecision>? decisions = null)
     {
         if (!planAccepted) throw new PhaketException("PLAN_NOT_ACCEPTED");
+        // PAK-156: a run writes into a sandbox under app data or into a package tree, never into a
+        // game folder and never into the read-only vanilla cache a plan was computed on.
+        if (preparation.Target.Sandbox ? !InSandboxes(preparation.SandboxRoot) : !InPackages(preparation.Target.GameRoot))
+            throw new PhaketException(ErrorCodes.PathOutOfBounds,
+                ("path", preparation.Target.Sandbox ? preparation.SandboxRoot : preparation.Target.GameRoot));
         // PAK-65: a plan with no operations means the recipe did not match this installation.
         // Running it would "succeed" and register an install that changed nothing.
         if (preparation.Plans.Count == 0 || preparation.Plans.Any(p => p.Operations.Count == 0))
@@ -504,7 +532,7 @@ public sealed class ModInstallService
                     baseGameSource ?? new ToolBaseGameSource(steamCredentials: steamCredentials,
                         steamPrompt: steamPrompt, epicTokens: epicTokens,
                         mobileConfirmation: steamMobileConfirmation,
-                        steamAppId: definition.StoreIds?.GetValueOrDefault("steam")),
+                        steamAppId: definition.StoreIds?.GetValueOrDefault("steam"), steamDepotId: definition.StoreDepots?.GetValueOrDefault("steam")),
                     VanillaCacheRoot: vanillaCacheRoot,
                     InstallationId: plan.InstallationRef);
                 activeAttempt = (ctx, new ExecutionJournal(ExecutionJournal.CurrentSchemaVersion, "", "", JournalState.Approved, []));

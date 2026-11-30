@@ -26,6 +26,7 @@ public sealed class ToolBaseGameSource : IBaseGameSource
     private readonly IDepotProcessRunner runner;
     private readonly SteamCredentialStore? steamCredentials;
     private readonly string? steamAppId;
+    private readonly string? steamDepotId;
     private readonly IProgress<double>? progress;
     private readonly Func<DepotPrompt, CancellationToken, Task<string>>? steamPrompt;
     private readonly Func<CancellationToken, Task<LegendaryTokens>>? epicTokens;
@@ -39,9 +40,11 @@ public sealed class ToolBaseGameSource : IBaseGameSource
         Func<DepotPrompt, CancellationToken, Task<string>>? steamPrompt = null,
         Func<CancellationToken, Task<LegendaryTokens>>? epicTokens = null,
         IDepotProcessRunner? runner = null, string? legendaryConfigRoot = null, string? settingsPath = null,
-        IProgress<string?>? mobileConfirmation = null, string? steamAppId = null, IProgress<double>? progress = null)
+        IProgress<string?>? mobileConfirmation = null, string? steamAppId = null, IProgress<double>? progress = null,
+        string? steamDepotId = null)
     {
         this.steamAppId = steamAppId;
+        this.steamDepotId = steamDepotId;
         this.progress = progress;
         this.mobileConfirmation = mobileConfirmation;
         this.toolProvider = toolProvider ?? new ToolProvider();
@@ -124,7 +127,7 @@ public sealed class ToolBaseGameSource : IBaseGameSource
         SteamInstallCredentials account, CancellationToken ct, string? depotId)
     {
         var fileName = executable;
-        var args = new List<string>(BaseGameToolArguments.DepotDownloader(targetDirectory, manifestId, account.Username, depotId, steamAppId));
+        var args = new List<string>(BaseGameToolArguments.DepotDownloader(targetDirectory, manifestId, account.Username, depotId ?? steamDepotId ?? "", steamAppId ?? ""));
         // The managed DepotDownloader is a framework-dependent .dll; it needs the dotnet host.
         if (executable.EndsWith(".dll", StringComparison.OrdinalIgnoreCase))
         {

@@ -189,8 +189,12 @@ public sealed class Pak66InstallFactsTests
             Dispatcher.UIThread.RunJobs();
 
             Assert.True(install.IsDone, install.StatusMessage);
-            Assert.True(File.Exists(Path.Combine(gameRoot, "BepInEx", "plugins", "Mod.dll")));
-            Assert.Single(new InstallRegistry(Path.Combine(appRoot, "installs.json")).All());
+            // PAK-156: the detected install only supplied the facts; the mod went to a sandbox
+            // under app data and the game folder was not written.
+            Assert.False(File.Exists(Path.Combine(gameRoot, "BepInEx", "plugins", "Mod.dll")));
+            var entry = Assert.Single(new InstallRegistry(Path.Combine(appRoot, "installs.json")).All());
+            Assert.StartsWith(Path.Combine(appRoot, "sandboxes") + Path.DirectorySeparatorChar, entry.SandboxRoot);
+            Assert.True(File.Exists(Path.Combine(entry.GameRoot, "BepInEx", "plugins", "Mod.dll")));
         }
         finally { Directory.Delete(appRoot, true); }
     }

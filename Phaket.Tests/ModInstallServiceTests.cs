@@ -221,7 +221,7 @@ public sealed class ModInstallServiceTests
         {
             // A real game directory whose executable is not a PE: the architecture is unknown and
             // must never be guessed (PAK-65).
-            var gameRoot = Path.Combine(root, "game");
+            var gameRoot = Path.Combine(root, "state", "packages", "among-us", "game");
             Directory.CreateDirectory(gameRoot);
             File.WriteAllText(Path.Combine(gameRoot, "Among Us.exe"), "not a PE");
             var loader = Version(LoaderName, "1.0.0", LoaderUrl, []);
@@ -230,6 +230,31 @@ public sealed class ModInstallServiceTests
             var ex = await Assert.ThrowsAsync<PhaketException>(() => service.PrepareAsync("among-us", LoaderName,
                 "1.0.0", "", new(gameRoot, "steam", false), ct: TestContext.Current.CancellationToken));
             Assert.Equal("LOADER_ARCH_UNAVAILABLE", ex.Error.Code);
+        }
+        finally { Directory.Delete(root, true); }
+    }
+
+    // PAK-156: the service itself refuses a game folder (a Steam library), not only the UI; a
+    // sandbox is a folder under app data, not in the temp folder.
+    [Fact]
+    public async Task A_game_folder_is_never_a_target_and_a_sandbox_lives_under_app_data()
+    {
+        var root = Directory.CreateTempSubdirectory("phaket-pak156-").FullName;
+        try
+        {
+            var steamGame = Path.Combine(root, "steamapps", "common", "Among Us");
+            Directory.CreateDirectory(steamGame);
+            File.WriteAllText(Path.Combine(steamGame, "Among Us.exe"), "game");
+            var loader = Version(LoaderName, "1.0.0", LoaderUrl, []);
+            using var lease = await CreateService(root, new Dictionary<string, byte[]>(), (LoaderName, [loader]));
+            var (service, _) = lease;
+            var refused = await Assert.ThrowsAsync<PhaketException>(() => service.PrepareAsync("among-us", LoaderName,
+                "1.0.0", "", new(steamGame, "steam", false), ct: TestContext.Current.CancellationToken));
+            Assert.Equal(ErrorCodes.PathOutOfBounds, refused.Error.Code);
+            Assert.Equal(["Among Us.exe"], Directory.GetFileSystemEntries(steamGame).Select(Path.GetFileName));
+
+            var sandbox = ModInstallService.NewSandboxRoot(root);
+            Assert.StartsWith(Path.Combine(root, "sandboxes") + Path.DirectorySeparatorChar, sandbox);
         }
         finally { Directory.Delete(root, true); }
     }
@@ -263,7 +288,7 @@ public sealed class ModInstallServiceTests
     public async Task DetectedRealTargetRequiresAcceptanceAndInstallsIntoFixture()
     {
         var root = Directory.CreateTempSubdirectory("phaket-real-target-").FullName;
-        var gameRoot = Path.Combine(root, "game");
+        var gameRoot = Path.Combine(root, "state", "packages", "among-us", "game");
         Directory.CreateDirectory(Path.Combine(gameRoot, "Among Us_Data"));
         File.WriteAllText(Path.Combine(gameRoot, "Among Us.exe"), "fixture");
         Directory.CreateDirectory(Path.Combine(gameRoot, "BepInEx", "config"));
@@ -640,7 +665,7 @@ public sealed class ModInstallServiceTests
     public async Task DependencyAlreadyInstalledAtTheGameRootIsNotReinstalled()
     {
         var root = Directory.CreateTempSubdirectory("pak118-installed-dependency-").FullName;
-        var gameRoot = Path.Combine(root, "game");
+        var gameRoot = Path.Combine(root, "state", "packages", "among-us", "game");
         Directory.CreateDirectory(gameRoot);
         File.WriteAllText(Path.Combine(gameRoot, "Among Us.exe"), "fixture");
         var depUrl = "https://thunderstore.io/package/download/Test/Dep/1.0.0/";
@@ -683,7 +708,7 @@ public sealed class ModInstallServiceTests
     public async Task DependencyWithDeletedFilesIsPlannedAgain()
     {
         var root = Directory.CreateTempSubdirectory("pak129-deleted-dependency-").FullName;
-        var gameRoot = Path.Combine(root, "game");
+        var gameRoot = Path.Combine(root, "state", "packages", "among-us", "game");
         Directory.CreateDirectory(gameRoot);
         File.WriteAllText(Path.Combine(gameRoot, "Among Us.exe"), "fixture");
         var depUrl = "https://thunderstore.io/package/download/Test/Dep/1.0.0/";

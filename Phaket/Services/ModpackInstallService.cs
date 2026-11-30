@@ -479,7 +479,7 @@ public sealed class ModpackInstallService : IModpackInstallService
         var prompt = steamPrompt ?? ((p, ct) => SteamPromptViewModel.Shared.RequestAsync(p, ct, ui));
         var source = BaseGameSourceOverride ?? new ToolBaseGameSource(steamCredentials: steamCredentials,
             steamPrompt: prompt, mobileConfirmation: SteamPromptViewModel.MobileConfirmationSink(),
-            steamAppId: game.Definition.StoreIds?.GetValueOrDefault("steam"),
+            steamAppId: game.Definition.StoreIds?.GetValueOrDefault("steam"), steamDepotId: game.Definition.StoreDepots?.GetValueOrDefault("steam"),
             // The fetch fills the first half of the bar ("downloading"); checking and the package follow.
             progress: progress is null ? null : new Progress<double>(share => progress.Report(share * 0.5)));
         var failure = await Task.Run(async () =>

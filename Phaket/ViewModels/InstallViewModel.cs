@@ -247,9 +247,11 @@ public partial class InstallViewModel : ViewModelBase
                 usedVersionFallback = resolved is null;
                 var gameVersion = resolved ?? "0.0.0";
 
-                var root = Directory.CreateTempSubdirectory("phaket-install-").FullName;
+                // PAK-156: the detected installation only supplies facts (build, arch); the recipe is
+                // always written into a sandbox under app data, never into the game folder.
+                var root = ModInstallService.NewSandboxRoot(appDataRoot);
                 sandboxRoot = root;
-                var gameRoot = detectedRoot ?? Path.Combine(root, "game");
+                var gameRoot = Path.Combine(root, "game");
                 profileRoot = Path.Combine(root, "profile");
                 var staging = Path.Combine(root, "staging");
                 var packages = Path.Combine(appDataRoot, "packages");
@@ -257,7 +259,6 @@ public partial class InstallViewModel : ViewModelBase
                 var rootId = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(
                     System.Text.Encoding.UTF8.GetBytes(Path.GetFullPath(gameRoot))));
                 var state = Path.Combine(appDataRoot, "state", game.Definition.Slug, rootId);
-                if (detectedRoot is null)
                 {
                     Directory.CreateDirectory(Path.Combine(gameRoot, "BepInEx", "plugins"));
                     File.WriteAllText(Path.Combine(gameRoot, definition.MainExecutable ?? "game.exe"), "sandbox fixture");
@@ -305,7 +306,7 @@ public partial class InstallViewModel : ViewModelBase
                     new ToolBaseGameSource(steamCredentials: new SteamCredentialStore(),
                         steamPrompt: (p, ct) => SteamPromptViewModel.Shared.RequestAsync(p, ct, promptContext),
                         mobileConfirmation: SteamPromptViewModel.MobileConfirmationSink(),
-                        steamAppId: definition.StoreIds?.GetValueOrDefault("steam")),
+                        steamAppId: definition.StoreIds?.GetValueOrDefault("steam"), steamDepotId: definition.StoreDepots?.GetValueOrDefault("steam")),
                     InstallationId: installationId));
                 var reporter = new Progress<InstallProgress>(p => Dispatcher.UIThread.Post(() =>
                 {
@@ -317,7 +318,7 @@ public partial class InstallViewModel : ViewModelBase
                 installedGameRoot = gameRoot; installedRecipeId = recipe.Id;
                 // PAK-144: a modded installation carries a version pin against the build it was installed on.
                 Registry.Add(new InstalledRecipe(recipe.Id, recipe.Version, definition.Slug, store, gameRoot, profileRoot,
-                    staging, state, detectedRoot is null ? root : null, DateTimeOffset.UtcNow)
+                    staging, state, root, DateTimeOffset.UtcNow)
                 {
                     PinnedAt = DateTimeOffset.UtcNow,
                     PinnedBuildId = evidence?.BuildId is { Length: > 0 } build ? build : null,
