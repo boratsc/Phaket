@@ -116,14 +116,14 @@ dotnet run --project Phaket     # uruchomienie
 dotnet test Phaket.slnx         # testy
 ```
 
-Architektura, testy, wydawanie i ograniczenia: [docs/DEVELOPMENT.md](https://github.com/boratsc/Phaket/blob/0.1-czeladzki-saturn/docs/DEVELOPMENT.md),
-[docs/RELEASE_RUNBOOK.md](https://github.com/boratsc/Phaket/blob/0.1-czeladzki-saturn/docs/RELEASE_RUNBOOK.md).
+Architektura, testy, wydawanie i ograniczenia: [docs/DEVELOPMENT.md](https://github.com/boratsc/Phaket/blob/0.2-dabrowska-sztygarka/docs/DEVELOPMENT.md),
+[docs/RELEASE_RUNBOOK.md](https://github.com/boratsc/Phaket/blob/0.2-dabrowska-sztygarka/docs/RELEASE_RUNBOOK.md).
 
 ---
 
 ## Licencja
 
-**LGPL-3.0-or-later** — szczegóły w [`LICENSE`](https://github.com/boratsc/Phaket/blob/0.1-czeladzki-saturn/LICENSE) i [`NOTICE`](https://github.com/boratsc/Phaket/blob/0.1-czeladzki-saturn/NOTICE).
+**LGPL-3.0-or-later** — szczegóły w [`LICENSE`](https://github.com/boratsc/Phaket/blob/0.2-dabrowska-sztygarka/LICENSE) i [`NOTICE`](https://github.com/boratsc/Phaket/blob/0.2-dabrowska-sztygarka/NOTICE).
 Serwer katalogu (PhaketServer) jest osobnym, zamkniętym projektem.
 
 ---
@@ -182,9 +182,9 @@ version (Settings → Updates), OS and what you clicked.
 ## Building from source
 
 Requires [.NET SDK 10](https://dotnet.microsoft.com/download/dotnet/10.0): `dotnet run --project Phaket`,
-`dotnet test Phaket.slnx`. More in [docs/DEVELOPMENT.md](https://github.com/boratsc/Phaket/blob/0.1-czeladzki-saturn/docs/DEVELOPMENT.md).
+`dotnet test Phaket.slnx`. More in [docs/DEVELOPMENT.md](https://github.com/boratsc/Phaket/blob/0.2-dabrowska-sztygarka/docs/DEVELOPMENT.md).
 
 ## License
 
-**LGPL-3.0-or-later** — see [`LICENSE`](https://github.com/boratsc/Phaket/blob/0.1-czeladzki-saturn/LICENSE) and [`NOTICE`](https://github.com/boratsc/Phaket/blob/0.1-czeladzki-saturn/NOTICE). The catalog server (PhaketServer)
+**LGPL-3.0-or-later** — see [`LICENSE`](https://github.com/boratsc/Phaket/blob/0.2-dabrowska-sztygarka/LICENSE) and [`NOTICE`](https://github.com/boratsc/Phaket/blob/0.2-dabrowska-sztygarka/NOTICE). The catalog server (PhaketServer)
 is a separate proprietary project.
