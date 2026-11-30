@@ -44,7 +44,7 @@ jobs:
           "Rozmiar: {0:N0} B ({1:N2} MB)" -f $exe.Length, ($exe.Length / 1MB)
           if ($exe.Length -ge 5MB) { throw "PhaketSetup.exe przekracza 5 MB: $($exe.Length)" }
 
-      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: phaket-setup-stub
           path: out/stub/PhaketSetup.exe
@@ -56,7 +56,7 @@ jobs:
     needs: build
     runs-on: ubuntu-26.04
     steps:
-      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v5
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: phaket-setup-stub
 
