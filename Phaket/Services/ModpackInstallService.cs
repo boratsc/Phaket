@@ -176,6 +176,10 @@ public sealed class ModpackInstallService : IModpackInstallService
         // is still missing, so accepting it fetches one build, never "latest".
         var installed = InstalledVersionFor(pack.GameId, selected);
         if (installed is null) return Block("Catalog.InstallBaseUnverified");
+        // PAK-154: a pack pinned to its author's build installs only onto that build. Another
+        // build is said plainly instead of silently building the pack on the user's own one.
+        if (pack.Game is { } pinned && GamePinOf(pack.GameId, selected) is { } own && !pinned.SameBuild(own))
+            return Block("Catalog.InstallBuildMismatch");
         // A cached base continues into the full plan below (it re-verifies the entry against this
         // installation's build first); a missing one is a preview whose acceptance fetches it.
         packageId = NewPackageId();
@@ -824,6 +828,28 @@ public sealed class ModpackInstallService : IModpackInstallService
 
     // The version the installation is, from its own appmanifest only: the build id, then the
     // depot manifests actually on disk. Nothing else names a version; no version is guessed.
+    // PAK-154: the build an installation is, read from its own appmanifest only (store, build id,
+    // every installed depot with its manifest). This is what a published pack pins.
+    public static ModpackGamePin? GamePinOf(string gameId, InstallationChoice? selected)
+    {
+        if (selected is null || selected.Store != "steam") return null;
+        try
+        {
+            var directory = new DirectoryInfo(selected.RootPath);
+            if (directory.Parent?.Name != "common" || directory.Parent.Parent is not { } steamApps) return null;
+            var appId = GameDefinitions.LoadAll().FirstOrDefault(game => game.Slug == gameId)?.StoreIds?.GetValueOrDefault("steam");
+            if (string.IsNullOrEmpty(appId) || !appId.All(char.IsAsciiDigit)) return null;
+            var path = Path.Combine(steamApps.FullName, $"appmanifest_{appId}.acf");
+            if (!File.Exists(path) || SteamAdapter.ParseAppManifest(path) is not { } manifest || manifest.InstallDir != directory.Name
+                || manifest.BuildId is not { Length: > 0 } build || !build.All(char.IsAsciiDigit)
+                || manifest.DepotManifests is not { Count: > 0 } depots
+                || depots.Any(d => !d.Key.All(char.IsAsciiDigit) || d.Value is not { Length: > 0 } m || !m.All(char.IsAsciiDigit)))
+                return null;
+            return new ModpackGamePin("steam", build, depots.Select(d => new ModpackDepotPin(d.Key, d.Value)).OrderBy(d => d.Id, StringComparer.Ordinal).ToArray());
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or FormatException) { return null; }
+    }
+
     private InstalledVersion? InstalledVersionFor(string gameId, InstallationChoice selected)
     {
         if (selected.Store != "steam") return null;

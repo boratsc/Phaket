@@ -20,6 +20,16 @@ public sealed class ModpackMod
     public string? ManualPath { get; set; }
 }
 
+public sealed record ModpackDepotPin(string Id, string ManifestId);
+
+public sealed record ModpackGamePin(string Store, string BuildId, IReadOnlyList<ModpackDepotPin> Depots)
+{
+    // The same build: store, build id and every depot manifest.
+    public bool SameBuild(ModpackGamePin other) =>
+        Store == other.Store && BuildId == other.BuildId
+        && Depots.OrderBy(d => d.Id, StringComparer.Ordinal).SequenceEqual(other.Depots.OrderBy(d => d.Id, StringComparer.Ordinal));
+}
+
 public sealed class ModpackDefinition
 {
     public string Id { get; set; } = Guid.NewGuid().ToString("N");
@@ -32,6 +42,9 @@ public sealed class ModpackDefinition
     public bool IsPublic { get; set; }
     public int? PublicVersion { get; set; }
     public List<ModpackMod> Items { get; set; } = [];
+    // PAK-154: the exact game build the author played this pack on (Steam: build id + depot manifests).
+    // Null for packs from before the pin or from a store that names no build.
+    public ModpackGamePin? Game { get; set; }
 }
 
 // Local modpacks are user data, kept outside the game directory and replaced atomically.

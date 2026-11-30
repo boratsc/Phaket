@@ -732,6 +732,8 @@ public partial class ModpackCatalogViewModel : ViewModelBase, IDisposable
 
         IsPublishing = true;
         PublishMessage = null;
+        // PAK-154: the pack is published with the exact build the author has installed now.
+        if (Game is { } authorGame && ModpackInstallService.GamePinOf(pack.GameId, authorGame.SelectedInstallation) is { } pin) pack.Game = pin;
         string slug = ModpackPublishGateway.SlugOf(pack);
         bool createNew = pack.PublicVersion is null;
         try
@@ -1335,7 +1337,7 @@ public partial class ModpackCatalogViewModel : ViewModelBase, IDisposable
             {
                 Id = id,
                 Name = pack.Name, Author = pack.Author, Version = pack.Version,
-                GameId = pack.GameId, Description = pack.Description,
+                GameId = pack.GameId, Description = pack.Description, Game = pack.Game,
                 Items = pack.Items.Select(item => new ModpackMod
                 {
                     Name = item.Name, Version = item.Version, Source = item.Source, Required = item.Required, Enabled = item.Enabled,

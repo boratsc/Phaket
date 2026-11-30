@@ -391,6 +391,21 @@ public sealed class Pak146ModpackPackageTreeTests : IDisposable
         Assert.Null(plan.VanillaCacheDirectory);
     }
 
+    // PAK-154: a pack pinned to its author's build is never built on another one; the same build plans.
+    [Fact]
+    public async Task A_pack_pinned_to_another_build_is_refused_and_the_same_build_plans()
+    {
+        var other = Pack();
+        other.Game = new ModpackGamePin("steam", "1", [new ModpackDepotPin("945361", "2")]);
+        var refused = await Service().PrepareAsync(Game(), other, TestContext.Current.CancellationToken);
+        Assert.Equal("Catalog.InstallBuildMismatch", refused.BlockReason);
+
+        var same = Pack();
+        same.Game = new ModpackGamePin("steam", BuildId, [new ModpackDepotPin("945361", Manifest)]);
+        var planned = await Service().PrepareAsync(Game(), same, TestContext.Current.CancellationToken);
+        Assert.NotEqual("Catalog.InstallBuildMismatch", planned.BlockReason);
+    }
+
     [Fact]
     public async Task Unknown_installation_has_no_version_and_is_never_guessed()
     {

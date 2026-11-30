@@ -62,6 +62,7 @@
   "Catalog.NexusArchiveSkipped": "Nie wskazano archiwum. Instalacja nie została rozpoczęta, żaden plik gry nie został zmieniony.",
   "Catalog.InstallGameMissing": "Wskaż istniejącą instalację gry w Bibliotece przed przygotowaniem pakietu.",
   "Catalog.InstallVersionConflict": "Ta wersja pakietu wymaga starszego wydania gry. Wybierz pakiet zgodny z wykrytą wersją.",
+  "Catalog.InstallBuildMismatch": "Ten pakiet został przygotowany na innej wersji gry (build autora) niż Twoja instalacja, więc nie zostanie zainstalowany na Twojej wersji. Zaktualizuj grę w Steam do tej samej wersji co autor albo poproś autora o nową wersję pakietu. Twoja gra nie została zmieniona.",
   "Catalog.InstallBaseUnverified": "Nie można potwierdzić wersji gry na podstawie jej plików, więc pakiet nie zostanie zainstalowany. Gra pozostaje nietknięta — zaktualizuj grę w Steam lub odśwież listę wersji i spróbuj ponownie.",
   "Catalog.InstallTargetExists": "Folder paczki już istnieje na dysku. Phaket niczego w nim nie zmienił — usuń go lub wybierz inny pakiet, a następnie spróbuj ponownie.",
   "Catalog.PlanPrepare": "Przygotowanie osobnej kopii gry dla tego pakietu",

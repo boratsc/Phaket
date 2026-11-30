@@ -376,6 +376,45 @@ public sealed class DeviceKeyTests
         finally { if (Directory.Exists(root)) Directory.Delete(root, true); }
     }
 
+    // PAK-154: a pinned pack goes out as schema 2 with its build; a server from before the pin (it
+    // refuses unknown fields) gets the same pack as schema 1, and an unpinned pack never names "game".
+    [Fact]
+    public async Task A_pinned_pack_publishes_its_build_and_falls_back_on_an_older_server()
+    {
+        string root = TestAccounts.TempPath();
+        Directory.CreateDirectory(root);
+        try
+        {
+            var secretStore = new MemorySecretStore();
+            await secretStore.SetAsync(DeviceKeyStore.SecretKey, new byte[32], cancellationToken: TestContext.Current.CancellationToken);
+            var keys = new DeviceKeyStore(secretStore, Path.Combine(root, "settings.json"));
+            int calls = 0;
+            var capture = new CaptureHandler((_, _) => Task.FromResult(++calls == 1
+                ? new HttpResponseMessage(HttpStatusCode.BadRequest) { Content = new StringContent("""{"error":{"code":"INVALID_PACKAGE"}}""", Encoding.UTF8, "application/json") }
+                : JsonResponse("""{"slug":"pinned","version":1}""")));
+            using var api = new ModpackApiClient(new HttpClient(capture) { BaseAddress = new Uri("https://api.example.test/") }, root,
+                new DeviceKeySigner(keys, registerBeforeSigning: false));
+            var pack = new ModpackDefinition
+            {
+                Name = "Pinned", GameId = "valheim", Game = new ModpackGamePin("steam", "26948984", [new ModpackDepotPin("892971", "853228340114251592")]),
+                Items = [new ModpackMod { Name = "T", Version = "1", Source = "thunderstore", ModId = "11111111-1111-4111-8111-111111111111" }]
+            };
+
+            Assert.Equal(new ModpackPublishResult("pinned", 1), await api.PublishAsync(pack, "pinned", true, TestContext.Current.CancellationToken));
+
+            using var first = JsonDocument.Parse(capture.Requests[0].Body);
+            var v2 = first.RootElement.GetProperty("snapshot");
+            Assert.Equal(2, v2.GetProperty("schemaVersion").GetInt32());
+            Assert.Equal("26948984", v2.GetProperty("game").GetProperty("buildId").GetString());
+            Assert.Equal("853228340114251592", v2.GetProperty("game").GetProperty("depots")[0].GetProperty("manifestId").GetString());
+            using var retry = JsonDocument.Parse(capture.Requests[1].Body);
+            var v1 = retry.RootElement.GetProperty("snapshot");
+            Assert.Equal(1, v1.GetProperty("schemaVersion").GetInt32());
+            Assert.False(v1.TryGetProperty("game", out _));
+        }
+        finally { if (Directory.Exists(root)) Directory.Delete(root, true); }
+    }
+
     [Fact]
     public async Task Unavailable_key_store_stops_signed_publish_before_any_http()
     {

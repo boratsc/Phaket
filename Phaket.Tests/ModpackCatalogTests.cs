@@ -103,6 +103,27 @@ public sealed class ModpackCatalogTests
         finally { if (Directory.Exists(root)) Directory.Delete(root, true); }
     }
 
+    // PAK-154: a package's pinned game build is read from its snapshot; a malformed pin is no pin.
+    [Fact]
+    public async Task Api_client_reads_the_pinned_game_build_of_a_package()
+    {
+        var root = TestAccounts.TempPath();
+        try
+        {
+            var body = """{"slug":"p","gameId":"valheim","name":"P","author":"A","description":"","version":1,"snapshot":{"schemaVersion":2,"game":{"store":"steam","buildId":"26948984","depots":[{"id":"892971","manifestId":"853228340114251592"}]},"items":[{"modName":"T","modVersion":"1","source":"thunderstore","modId":"11111111-1111-4111-8111-111111111111"}]}}""";
+            var handler = new StubHandler(_ => new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(body, Encoding.UTF8, "application/json") });
+            using var http = new HttpClient(handler) { BaseAddress = new Uri("https://catalog.test") };
+            var pack = await new ModpackApiClient(http, root).GetAsync("p", TestContext.Current.CancellationToken);
+            Assert.Equal(new ModpackGamePin("steam", "26948984", [new ModpackDepotPin("892971", "853228340114251592")]).Depots, pack!.Game!.Depots);
+            Assert.Equal("26948984", pack.Game.BuildId);
+
+            handler.Respond = _ => new HttpResponseMessage(HttpStatusCode.OK)
+            { Content = new StringContent(body.Replace("\"26948984\"", "\"x1\""), Encoding.UTF8, "application/json") };
+            Assert.Null((await new ModpackApiClient(http, root).GetAsync("p", TestContext.Current.CancellationToken))!.Game);
+        }
+        finally { if (Directory.Exists(root)) Directory.Delete(root, true); }
+    }
+
     [Fact]
     public async Task Api_client_parses_and_offline_uses_last_search_response()
     {

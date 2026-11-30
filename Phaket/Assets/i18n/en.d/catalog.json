@@ -62,6 +62,7 @@
   "Catalog.NexusArchiveSkipped": "No archive was chosen. The installation never started and no game file was changed.",
   "Catalog.InstallGameMissing": "Select an existing game installation in Library before preparing the modpack.",
   "Catalog.InstallVersionConflict": "This modpack version requires an older game release. Choose a modpack compatible with the detected version.",
+  "Catalog.InstallBuildMismatch": "This package was made on a different game build (the author’s) than your installation, so it will not be installed on your version. Update the game in Steam to the author’s version or ask the author for a new package version. Your game was not changed.",
   "Catalog.InstallBaseUnverified": "Phaket cannot confirm this game version from its own files, so the modpack will not be installed. Your game stays untouched — update the game in Steam or refresh the version list, then try again.",
   "Catalog.InstallTargetExists": "The package folder already exists on disk. Phaket changed nothing in it — remove it or pick another package, then try again.",
   "Catalog.PlanPrepare": "Preparing a separate copy of the game for this modpack",

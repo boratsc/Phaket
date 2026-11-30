@@ -125,6 +125,17 @@ public sealed class ModpackApiClient : IModpackApiClient, IDisposable
     public async Task<ModpackPublishResult> PublishAsync(ModpackDefinition package, string slug, bool createNew = true,
         CancellationToken cancellationToken = default)
     {
+        // PAK-154: a pinned pack goes out as schema 2 with its game build. A server from before the
+        // pin refuses the unknown field; the pack is then published as schema 1, as it was before.
+        if (package.Game is null) return await PublishSnapshotAsync(package, slug, createNew, pin: false, cancellationToken);
+        try { return await PublishSnapshotAsync(package, slug, createNew, pin: true, cancellationToken); }
+        catch (ModpackPublishException ex) when (ex.Status == 400 && ex.Code is "PACKAGE_SCHEMA_UNSUPPORTED" or "INVALID_PACKAGE")
+        { return await PublishSnapshotAsync(package, slug, createNew, pin: false, cancellationToken); }
+    }
+
+    private async Task<ModpackPublishResult> PublishSnapshotAsync(ModpackDefinition package, string slug, bool createNew, bool pin,
+        CancellationToken cancellationToken)
+    {
         ArgumentNullException.ThrowIfNull(package);
         if (signer is null) throw new InvalidOperationException("A registered-device signer is required to publish packages.");
         if (!ValidSlug(slug) || !ValidPackage(package)) throw new ArgumentException("Invalid package publication request.", nameof(package));
@@ -134,7 +145,10 @@ public sealed class ModpackApiClient : IModpackApiClient, IDisposable
         var names = package.Items.Select(item => item.Name).ToHashSet(StringComparer.Ordinal);
         var snapshot = new
         {
-            schemaVersion = 1,
+            schemaVersion = pin ? 2 : 1,
+            game = pin && package.Game is { } game
+                ? new { store = game.Store, buildId = game.BuildId, depots = game.Depots.Select(d => new { id = d.Id, manifestId = d.ManifestId }).ToArray() }
+                : null,
             items = package.Items.Select(item => new
             {
                 modName = item.Name,
@@ -154,9 +168,12 @@ public sealed class ModpackApiClient : IModpackApiClient, IDisposable
                 rules = Array.Empty<object>()
             }).ToArray()
         };
+        // A schema 1 snapshot carries no "game" key at all: a server from before the pin rejects unknown fields.
+        var snapshotNode = JsonSerializer.SerializeToNode(snapshot, JsonOptions)!.AsObject();
+        if (!pin) snapshotNode.Remove("game");
         object payload = createNew
-            ? new { slug, gameId = package.GameId, name = package.Name, description = package.Description, snapshot }
-            : new { snapshot };
+            ? new { slug, gameId = package.GameId, name = package.Name, description = package.Description, snapshot = snapshotNode }
+            : new { snapshot = snapshotNode };
         byte[] body = JsonSerializer.SerializeToUtf8Bytes(payload, JsonOptions);
         string path = createNew ? "/packages" : $"/packages/{Uri.EscapeDataString(slug)}/versions";
         if (http.BaseAddress is null) throw new InvalidOperationException("The package API requires a base address.");
@@ -293,6 +310,7 @@ public sealed class ModpackApiClient : IModpackApiClient, IDisposable
     private static ModpackDefinition ParseDetail(JsonElement element)
     {
         var pack = ParseSearch(element);
+        pack.Game = element.TryGetProperty("snapshot", out var pinned) && pinned.ValueKind == JsonValueKind.Object ? ParsePin(pinned) : null;
         pack.Version = GetInt(element, "version")?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? pack.Version;
         pack.PublicVersion = GetInt(element, "version");
         if (!element.TryGetProperty("snapshot", out var snapshot) || !snapshot.TryGetProperty("items", out var items)
@@ -315,6 +333,22 @@ public sealed class ModpackApiClient : IModpackApiClient, IDisposable
                 ? dependencies.EnumerateArray().Where(d => d.ValueKind == JsonValueKind.String).Select(d => d.GetString()!).ToList() : []
         }).ToList();
         return pack;
+    }
+
+    // PAK-154: the snapshot's game build, when the server stored one. Only numeric Steam ids are kept.
+    private static ModpackGamePin? ParsePin(JsonElement snapshot)
+    {
+        if (!snapshot.TryGetProperty("game", out var game) || game.ValueKind != JsonValueKind.Object) return null;
+        if (GetString(game, "store") is not { } store || GetString(game, "buildId") is not { } build || !build.All(char.IsAsciiDigit)
+            || !game.TryGetProperty("depots", out var depots) || depots.ValueKind != JsonValueKind.Array) return null;
+        var list = new List<ModpackDepotPin>();
+        foreach (var depot in depots.EnumerateArray())
+        {
+            if (GetString(depot, "id") is not { } id || GetString(depot, "manifestId") is not { } manifest
+                || id.Length == 0 || manifest.Length == 0 || !id.All(char.IsAsciiDigit) || !manifest.All(char.IsAsciiDigit)) return null;
+            list.Add(new ModpackDepotPin(id, manifest));
+        }
+        return list.Count == 0 ? null : new ModpackGamePin(store, build, list);
     }
 
     private static string? GetString(JsonElement element, string name) =>
