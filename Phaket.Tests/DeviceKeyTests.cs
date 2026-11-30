@@ -221,6 +221,42 @@ public sealed class DeviceKeyTests
         finally { if (Directory.Exists(root)) Directory.Delete(root, true); }
     }
 
+    // Live run 2026-11-30: the pack editor stores the Thunderstore page as Link; such a pack must
+    // publish (the snapshot drops Link for this source) instead of failing as "invalid".
+    [Fact]
+    public async Task Modpack_from_the_editor_with_a_thunderstore_link_publishes_without_the_link()
+    {
+        string root = TestAccounts.TempPath();
+        Directory.CreateDirectory(root);
+        try
+        {
+            var secretStore = new MemorySecretStore();
+            await secretStore.SetAsync(DeviceKeyStore.SecretKey, new byte[32], cancellationToken: TestContext.Current.CancellationToken);
+            var keys = new DeviceKeyStore(secretStore, Path.Combine(root, "settings.json"));
+            var signer = new DeviceKeySigner(keys);
+            var capture = new CaptureHandler((_, _) => Task.FromResult(JsonResponse("{\"slug\":\"qol\",\"version\":1}")));
+            using var http = new HttpClient(new SignedHttpHandler(capture, keys, signer, new Uri("https://api.example.test/")))
+            { BaseAddress = new Uri("https://api.example.test/") };
+            using var api = new ModpackApiClient(http, root, signer);
+            var pack = new ModpackDefinition
+            {
+                Name = "QoL", Description = "", GameId = "valheim",
+                Items = [new ModpackMod { Name = "Advize-PlantEverything", Version = "1.21.4", Source = "thunderstore",
+                    ModId = "65b2602f-d05a-47d6-8878-e7f94b8f96f3", Link = "https://thunderstore.io/c/valheim/p/Advize/PlantEverything/",
+                    Dependencies = ["denikson-BepInExPack_Valheim-5.4.2351"] }]
+            };
+
+            Assert.Equal(new ModpackPublishResult("qol", 1), await api.PublishAsync(pack, "qol", cancellationToken: TestContext.Current.CancellationToken));
+            using var body = JsonDocument.Parse(Assert.Single(capture.Requests, request => request.Path == "/packages").Body);
+            var item = body.RootElement.GetProperty("snapshot").GetProperty("items")[0];
+            Assert.Equal("65b2602f-d05a-47d6-8878-e7f94b8f96f3", item.GetProperty("modId").GetString());
+            Assert.Equal(JsonValueKind.Null, item.GetProperty("link").ValueKind);
+            // The server only accepts dependencies on items of the same pack; store strings stay local.
+            Assert.Equal(0, item.GetProperty("dependencies").GetArrayLength());
+        }
+        finally { if (Directory.Exists(root)) Directory.Delete(root, true); }
+    }
+
     // PAK-83: the production composition is App -> DeviceIdentityServices.Current -> SignedHttpHandler ->
     // DeviceKeyStore. A failed device registration must stop the publication before anything beyond the
     // refused registration reaches the network.

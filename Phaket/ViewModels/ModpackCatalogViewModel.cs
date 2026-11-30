@@ -725,6 +725,8 @@ public partial class ModpackCatalogViewModel : ViewModelBase, IDisposable
             pack.Slug = result.Slug;
             pack.PublicVersion = result.Version;
             lastPublishedPack = pack;
+            // The public list was read before this publication; the next visit reads it again.
+            hasLoadedPublic = false;
             try { store.Save(pack); }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or ArgumentException)
             { System.Diagnostics.Trace.TraceWarning("The published modpack slug could not be saved: {0}", ex); }

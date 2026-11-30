@@ -104,6 +104,9 @@ public sealed class ModpackApiClient : IModpackApiClient, IDisposable
         if (signer is null) throw new InvalidOperationException("A registered-device signer is required to publish packages.");
         if (!ValidSlug(slug) || !ValidPackage(package)) throw new ArgumentException("Invalid package publication request.", nameof(package));
 
+        // The server's dependency graph only links items of this pack (by modName); a store's own
+        // dependency strings (Thunderstore "owner-name-version") are resolved at install time instead.
+        var names = package.Items.Select(item => item.Name).ToHashSet(StringComparer.Ordinal);
         var snapshot = new
         {
             schemaVersion = 1,
@@ -120,7 +123,7 @@ public sealed class ModpackApiClient : IModpackApiClient, IDisposable
                 assetId = item.Source == "github" ? item.AssetId : null,
                 link = item.Source == "nexus" ? item.Link : null,
                 manualPath = item.Source == "nexus" ? item.ManualPath : null,
-                dependencies = item.Dependencies,
+                dependencies = item.Dependencies.Where(names.Contains).Distinct(StringComparer.Ordinal).ToArray(),
                 rules = Array.Empty<object>()
             }).ToArray()
         };
@@ -169,11 +172,12 @@ public sealed class ModpackApiClient : IModpackApiClient, IDisposable
                 item.Dependencies.Any(dependency => !Text(dependency, 160))) return false;
             bool valid = item.Source switch
             {
-                "thunderstore" => Guid.TryParse(item.ModId, out _) && item.Repository is null && item.Tag is null && item.AssetId is null && item.Link is null && item.ManualPath is null,
+                // The editor keeps the package page as Link; the snapshot never sends it for this source.
+                "thunderstore" => Guid.TryParse(item.ModId, out _) && item.Repository is null && item.Tag is null && item.AssetId is null && item.ManualPath is null,
                 // The server resolves the artifact from its own catalog; the item only pins the
                 // name/version and optionally the external id (PAK-103 contract).
                 "susmodder" => (item.ModId is null || Text(item.ModId, 100)) && item.Repository is null && item.Tag is null
-                    && item.AssetId is null && item.Sha256 is null && item.Link is null && item.ManualPath is null,
+                    && item.AssetId is null && item.Sha256 is null && item.ManualPath is null,
                 "github" => item.ModId is null && item.Repository is { Length: <= 200 } repo &&
                     Regex.IsMatch(repo, "^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$", RegexOptions.CultureInvariant) &&
                     Text(item.Tag, 100) && Text(item.AssetId, 200) && item.Link is null && item.ManualPath is null,
