@@ -6,15 +6,17 @@ namespace Phaket.Core;
 // call time, so an XDG/TMP redirect (tests) applies. Older locations are only ever read.
 public static class AppPaths
 {
-    public static string Config => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "phaket");
-    public static string Data => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "phaket");
+    // Create: without it .NET answers "" for a missing ~/.config (or XDG_CONFIG_HOME) and every
+    // file below would land in the working directory (PAK-149/107).
+    public static string Config => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData, Environment.SpecialFolderOption.Create), "phaket");
+    public static string Data => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData, Environment.SpecialFolderOption.Create), "phaket");
 
     public static string VanillaCache => Path.Combine(Data, "vanilla-cache");
 
     // Where earlier builds put the vanilla cache; read so nothing fetched before is fetched again.
     public static IReadOnlyList<string> LegacyVanillaCaches =>
     [
-        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Phaket", "vanilla-cache"),
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData, Environment.SpecialFolderOption.Create), "Phaket", "vanilla-cache"),
         Path.Combine(Config, "vanilla-cache"),
     ];
 
