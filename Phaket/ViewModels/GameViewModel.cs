@@ -43,6 +43,31 @@ public partial class GameCatalogItem : ViewModelBase
     public bool EpicOwnedNotInstalled => EpicOwned && !EpicInstalled;
     public bool CanInstallEpic => EpicOwnedNotInstalled && IsSupported && !string.IsNullOrWhiteSpace(Definition.MainExecutable);
     public bool EpicUnsupported => EpicOwned && (!IsSupported || string.IsNullOrWhiteSpace(Definition.MainExecutable));
+
+    // PAK-150: a game owned in two stores is one tile; the player picks whose copy to use.
+    // shortcut: the choice lives for the session only; persist it per game if players ask.
+    public IReadOnlyList<string> Stores => new[] { ShowSteam ? "steam" : null, EpicOwned || EpicInstalled ? "epic" : null }.OfType<string>().ToArray();
+    public bool HasStoreChoice => Stores.Count > 1;
+    private string? chosenStore;
+    public string? ChosenStore
+    {
+        get => chosenStore is not null && Stores.Contains(chosenStore) ? chosenStore : SelectedInstallation?.Store ?? Stores.FirstOrDefault();
+        set
+        {
+            chosenStore = value;
+            if (AvailableInstallations.FirstOrDefault(i => i.Store == value) is { } copy) SelectedInstallation = copy;
+            UpdateAvailability();
+        }
+    }
+    public bool IsSteamChosen => ChosenStore == "steam";
+    public bool IsEpicChosen => ChosenStore == "epic";
+    private bool ChosenInstalled => ChosenStore switch { "steam" => SteamInstalled, "epic" => EpicInstalled, _ => false };
+    public bool ShowPlay => CanOpenGame && (!HasStoreChoice || ChosenInstalled);
+    public bool ShowInstallSteam => CanInstallSteam && (!HasStoreChoice || IsSteamChosen);
+    public bool ShowInstallEpic => CanInstallEpic && (!HasStoreChoice || IsEpicChosen);
+
+    [CommunityToolkit.Mvvm.Input.RelayCommand]
+    private void ChooseStore(string store) => ChosenStore = store;
     public bool UnsupportedOwned => (EpicOwned || SteamOwned) && (!IsSupported || string.IsNullOrWhiteSpace(Definition.MainExecutable));
     public bool NotDetected => !EpicOwned && !SteamOwned && !IsInstalled;
 
@@ -159,6 +184,14 @@ public partial class GameCatalogItem : ViewModelBase
         OnPropertyChanged(nameof(PlayerStatusKey));
         OnPropertyChanged(nameof(IsReadyToPlay));
         OnPropertyChanged(nameof(NeedsAttention));
+        OnPropertyChanged(nameof(Stores));
+        OnPropertyChanged(nameof(HasStoreChoice));
+        OnPropertyChanged(nameof(ChosenStore));
+        OnPropertyChanged(nameof(IsSteamChosen));
+        OnPropertyChanged(nameof(IsEpicChosen));
+        OnPropertyChanged(nameof(ShowPlay));
+        OnPropertyChanged(nameof(ShowInstallSteam));
+        OnPropertyChanged(nameof(ShowInstallEpic));
     }
 }
 

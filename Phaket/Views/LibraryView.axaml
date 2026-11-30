@@ -43,6 +43,15 @@
         </Rectangle>
         <StackPanel IsVisible="{Binding HasSelectedGame}" Margin="32,0" VerticalAlignment="Center" Spacing="18">
           <TextBlock Classes="h1" Text="{Binding SelectedGame.Title}" TextTrimming="CharacterEllipsis" AutomationProperties.HeadingLevel="1" />
+          <!-- Owned in two stores: one tile, the player picks whose copy "Play" and install use. -->
+          <StackPanel Orientation="Horizontal" Spacing="8" IsVisible="{Binding SelectedGame.HasStoreChoice, FallbackValue=False}"
+                      AutomationProperties.Name="{Binding [Library.StoreChoice], Source={x:Static services:LocalizationService.Instance}}">
+            <TextBlock Classes="muted" VerticalAlignment="Center" Text="{Binding [Library.StoreChoice], Source={x:Static services:LocalizationService.Instance}}" />
+            <Button Classes="chip" Classes.active="{Binding SelectedGame.IsSteamChosen}" Command="{Binding SelectedGame.ChooseStoreCommand}" CommandParameter="steam"
+                    AutomationProperties.AutomationId="library.store.steam" Content="Steam" />
+            <Button Classes="chip" Classes.active="{Binding SelectedGame.IsEpicChosen}" Command="{Binding SelectedGame.ChooseStoreCommand}" CommandParameter="epic"
+                    AutomationProperties.AutomationId="library.store.epic" Content="Epic Games" />
+          </StackPanel>
           <StackPanel Orientation="Horizontal" Spacing="16">
             <Button Classes="row" Background="#CC1A1B1F" Padding="10,8" CornerRadius="12"
                     IsVisible="{Binding SelectedGame.IsInstalled}"
@@ -69,17 +78,17 @@
           </StackPanel>
           <StackPanel Orientation="Horizontal" Spacing="16">
             <Button Classes="primary xl" MinWidth="180" Command="{Binding PlayCommand}" CommandParameter="{Binding SelectedGame}"
-                    IsVisible="{Binding SelectedGame.CanOpenGame}"
+                    IsVisible="{Binding SelectedGame.ShowPlay}"
                     AutomationProperties.Name="{Binding [Library.Play], Source={x:Static services:LocalizationService.Instance}}">
               <StackPanel Orientation="Horizontal" Spacing="12">
                 <mi:MaterialIcon Kind="Play" Width="26" Height="26" />
                 <TextBlock Text="{Binding [Library.Play], Source={x:Static services:LocalizationService.Instance}}" VerticalAlignment="Center" />
               </StackPanel>
             </Button>
-            <Button Classes="primary xl" IsVisible="{Binding SelectedGame.CanInstallEpic}"
+            <Button Classes="primary xl" IsVisible="{Binding SelectedGame.ShowInstallEpic}"
                     Command="{Binding PrepareGameInstallCommand}" CommandParameter="{Binding SelectedGame}"
                     Content="{Binding [Library.Install], Source={x:Static services:LocalizationService.Instance}}" />
-            <Button Classes="primary xl" IsVisible="{Binding SelectedGame.CanInstallSteam}"
+            <Button Classes="primary xl" IsVisible="{Binding SelectedGame.ShowInstallSteam}"
                     Command="{Binding OpenSteamInstallCommand}" CommandParameter="{Binding SelectedGame}"
                     Content="{Binding [SteamInstall.Title], Source={x:Static services:LocalizationService.Instance}}" />
             <Button Classes="secondary lg" VerticalAlignment="Center" Background="#CC222328" Command="{Binding OpenGameCommand}" CommandParameter="{Binding SelectedGame}"
