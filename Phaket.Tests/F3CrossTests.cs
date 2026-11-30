@@ -220,6 +220,31 @@ public class F3CrossTests
         finally { vm.Dispose(); if (Directory.Exists(root)) Directory.Delete(root, true); }
     }
 
+    // Live run 2026-11-30: installing a published local pack dropped its slug, so the next
+    // publication tried to create it again and the catalog answered PACKAGE_SLUG_TAKEN.
+    [AvaloniaFact]
+    public async Task Installing_a_published_pack_keeps_its_catalog_identity()
+    {
+        string root = TestAccounts.TempPath();
+        var installer = new FakeInstaller();
+        var pack = Pack(false, new ModpackMod { Name = "Mod", Version = "1", Source = "thunderstore", ModId = TestCatalog.ModAId });
+        pack.Slug = "my-pack";
+        pack.PublicVersion = 2;
+        new ModpackStore(root).Save(pack);
+        var vm = new ModpackCatalogViewModel(Game(), root, new FakeApi(), installer, autoLoad: false);
+        vm.ReloadLocal();
+        vm.SelectedPack = vm.VisiblePacks.Single();
+        try
+        {
+            await vm.StartInstallCommand.ExecuteAsync(null);
+            await vm.ConfirmInstallCommand.ExecuteAsync(null);
+            Assert.Equal(1, installer.InstallCalls);
+            var saved = Assert.Single(new ModpackStore(root).ForGame("among-us"));
+            Assert.Equal(("my-pack", 2), (saved.Slug, saved.PublicVersion));
+        }
+        finally { vm.Dispose(); if (Directory.Exists(root)) Directory.Delete(root, true); }
+    }
+
     [AvaloniaFact]
     public async Task Profile_republish_sends_a_new_version_under_the_stored_slug()
     {

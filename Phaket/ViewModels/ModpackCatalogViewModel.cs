@@ -1338,6 +1338,9 @@ public partial class ModpackCatalogViewModel : ViewModelBase, IDisposable
                 Id = id,
                 Name = pack.Name, Author = pack.Author, Version = pack.Version,
                 GameId = pack.GameId, Description = pack.Description, Game = pack.Game,
+                // A published pack keeps its catalog identity: dropping it made the next publication
+                // try to create the slug again (PACKAGE_SLUG_TAKEN, live 2026-11-30).
+                Slug = pack.Slug, PublicVersion = pack.PublicVersion,
                 Items = pack.Items.Select(item => new ModpackMod
                 {
                     Name = item.Name, Version = item.Version, Source = item.Source, Required = item.Required, Enabled = item.Enabled,
