@@ -229,6 +229,20 @@
                 <Button Classes="secondary" Command="{Binding PublishCommand}" IsEnabled="{Binding CanPublish}"
                         Content="{Binding PublishLabel}"
                         AutomationProperties.Name="{Binding [Catalog.Publish], Source={x:Static services:LocalizationService.Instance}}" />
+                <Button Classes="secondary" Command="{Binding AskWithdrawCommand}" IsVisible="{Binding CanWithdraw}"
+                        Content="{Binding [Catalog.Withdraw], Source={x:Static services:LocalizationService.Instance}}"
+                        AutomationProperties.Name="{Binding [Catalog.Withdraw], Source={x:Static services:LocalizationService.Instance}}" />
+                <Border Classes="card" Padding="12" IsVisible="{Binding IsWithdrawConfirmOpen}">
+                  <StackPanel Spacing="8">
+                    <TextBlock Text="{Binding [Catalog.WithdrawConfirm], Source={x:Static services:LocalizationService.Instance}}" TextWrapping="Wrap" />
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                      <Button Classes="danger" Command="{Binding ConfirmWithdrawCommand}"
+                              Content="{Binding [Catalog.WithdrawYes], Source={x:Static services:LocalizationService.Instance}}" />
+                      <Button Classes="secondary" Command="{Binding CancelWithdrawCommand}"
+                              Content="{Binding [Catalog.WithdrawNo], Source={x:Static services:LocalizationService.Instance}}" />
+                    </StackPanel>
+                  </StackPanel>
+                </Border>
                 <TextBlock Text="{Binding PublishMessage}" Classes="muted" TextWrapping="Wrap"
                            IsVisible="{Binding HasPublishMessage}" AutomationProperties.LiveSetting="Polite" />
               </StackPanel>

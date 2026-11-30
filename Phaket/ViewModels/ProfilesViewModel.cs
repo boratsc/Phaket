@@ -478,7 +478,7 @@ public partial class ProfilesViewModel : ViewModelBase, IDisposable
             // The slug the server handed back stays with the profile: the first publication creates the
             // package, every later one adds a version to it, so republishing never collides with a taken slug.
             bool firstPublication = string.IsNullOrWhiteSpace(profile.Slug);
-            var result = await publisher.PublishAsync(pack, firstPublication ? ToSlug(profile.Name) : profile.Slug!, firstPublication);
+            var result = await ModpackPublishGateway.PublishAsync(publisher, pack, firstPublication ? ToSlug(profile.Name) : profile.Slug!, firstPublication);
             profile.Slug = result.Slug;
             try { store.Save(); }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)

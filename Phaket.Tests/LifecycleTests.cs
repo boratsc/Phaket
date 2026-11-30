@@ -98,6 +98,14 @@ public sealed class LifecycleTests
                 ? Task.FromResult(new ModpackPublishResult(slug, 3))
                 : Task.FromException<ModpackPublishResult>(Failure);
         }
+
+        public List<string> Withdrawn { get; } = [];
+        public Exception? WithdrawFailure { get; set; }
+        public Task WithdrawAsync(string slug, CancellationToken cancellationToken = default)
+        {
+            Withdrawn.Add(slug);
+            return WithdrawFailure is null ? Task.CompletedTask : Task.FromException(WithdrawFailure);
+        }
     }
 
     private sealed class RegistrationHandler(string fingerprint, List<string> paths) : HttpMessageHandler
@@ -617,6 +625,58 @@ public sealed class LifecycleTests
 
         Assert.Equal("/devices", Assert.Single(paths));
         Directory.Delete(root, true);
+    }
+
+    // PAK-160: a withdrawn (or someone else's) slug stays reserved on the server, so a new entry for
+    // the same name takes the next free suffix instead of failing on PACKAGE_SLUG_TAKEN.
+    [Fact]
+    public async Task A_taken_slug_publishes_a_new_entry_under_the_next_suffix()
+    {
+        var publisher = new RecordingPublisher();
+        var pack = new ModpackDefinition { Name = "P", GameId = "valheim" };
+        Assert.Equal("p", (await ModpackPublishGateway.PublishAsync(publisher, pack, "p", true)).Slug);
+        Assert.Equal("p-2", (await ModpackPublishGateway.PublishAsync(publisher, pack, "p", true)).Slug);
+        Assert.Equal("p", (await ModpackPublishGateway.PublishAsync(publisher, pack, "p", false)).Slug);
+    }
+
+    // PAK-160: the owner withdraws a published pack after one confirmation; the pack stays local.
+    [AvaloniaFact]
+    public async Task A_published_pack_is_withdrawn_after_confirmation_and_stays_local()
+    {
+        string root = TestAccounts.TempPath();
+        var language = LocalizationService.Instance.CurrentLanguage;
+        var publisher = new StubPublisher();
+        try
+        {
+            LocalizationService.Instance.CurrentLanguage = "pl-PL";
+            var pack = Pack("Mój pakiet", new ModpackMod { Name = "Mod A", Version = "1" });
+            pack.Slug = "moj-pakiet";
+            pack.PublicVersion = 2;
+            new ModpackStore(root).Save(pack);
+            var vm = new ModpackCatalogViewModel(Game(), root, new StubApi(),
+                new GatedInstaller(Task.CompletedTask), autoLoad: false, publisher: publisher);
+            vm.SelectedPack = vm.LocalPacks.First();
+            Assert.True(vm.CanWithdraw);
+
+            var window = new Window { Width = 1280, Height = 800, Content = new ModpackCatalogView { DataContext = vm } };
+            window.Show();
+            vm.AskWithdrawCommand.Execute(null);
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(vm.IsWithdrawConfirmOpen);
+            Assert.Empty(publisher.Withdrawn);
+            Directory.CreateDirectory(RenderArtifacts.Directory);
+            using (var frame = window.CaptureRenderedFrame())
+                frame!.Save(RenderArtifacts.Path("160-withdraw-confirm.png"), PngBitmapEncoderOptions.Default);
+
+            await vm.ConfirmWithdrawCommand.ExecuteAsync(null);
+            Assert.Equal(["moj-pakiet"], publisher.Withdrawn);
+            Assert.Equal(LocalizationService.Instance["Catalog.WithdrawDone"], vm.PublishMessage);
+            Assert.False(vm.CanWithdraw);
+            var saved = Assert.Single(new ModpackStore(root).ForGame(vm.LocalPacks.First().GameId));
+            Assert.Equal((null, (int?)null), (saved.Slug, saved.PublicVersion));
+            window.Close();
+        }
+        finally { LocalizationService.Instance.CurrentLanguage = language; if (Directory.Exists(root)) Directory.Delete(root, true); }
     }
 
     [AvaloniaFact]

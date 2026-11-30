@@ -365,6 +365,10 @@ public partial class ModpackCatalogViewModel : ViewModelBase, IDisposable
     // Publication is offered for the user's own packs only, and never twice at the same time.
     public bool HasPublishAction => publisher is not null && !ShowPublic && SelectedPack is not null;
     public bool CanPublish => HasPublishAction && !IsPublishing;
+    // PAK-160: a pack this device published (it remembers the catalog slug) can be withdrawn by its owner.
+    public bool CanWithdraw => HasPublishAction && SelectedPack is { PublicVersion: not null } pack
+        && ModpackPublishGateway.IsValidSlug(pack.Slug) && !IsPublishing;
+    [ObservableProperty] private bool isWithdrawConfirmOpen;
     public string PublishLabel => LocalizationService.Instance[IsPublishing ? "Catalog.Publishing" : "Catalog.Publish"];
     [ObservableProperty] private bool isPublishing;
     [ObservableProperty] private string? publishMessage;
@@ -373,6 +377,7 @@ public partial class ModpackCatalogViewModel : ViewModelBase, IDisposable
     partial void OnIsPublishingChanged(bool value)
     {
         OnPropertyChanged(nameof(CanPublish));
+        OnPropertyChanged(nameof(CanWithdraw));
         OnPropertyChanged(nameof(PublishLabel));
     }
     public string ProgressDescription => LocalizationService.Instance[InstallProgress < 55 ? "Catalog.InstallDownloading"
@@ -435,7 +440,7 @@ public partial class ModpackCatalogViewModel : ViewModelBase, IDisposable
         InstallPlanWarnings.Clear();
         if (pendingPlan is null) return;
         foreach (var code in pendingPlan.Warnings)
-            InstallPlanWarnings.Add(code == "GITHUB_HASH_UNVERIFIED"
+            InstallPlanWarnings.Add(code is "GITHUB_HASH_UNVERIFIED" or "Catalog.InstallUnpinnedBuild"
                 ? LocalizationService.Instance[code]
                 : code.StartsWith("MOD_COMPATIBILITY_UNTESTED|", StringComparison.Ordinal)
                     ? UntestedWarning(code)
@@ -496,6 +501,8 @@ public partial class ModpackCatalogViewModel : ViewModelBase, IDisposable
         OnPropertyChanged(nameof(InstallActionLabel));
         OnPropertyChanged(nameof(HasPublishAction));
         OnPropertyChanged(nameof(CanPublish));
+        OnPropertyChanged(nameof(CanWithdraw));
+        IsWithdrawConfirmOpen = false;
         var generation = ++selectionGeneration;
         // A plan is that pack's answer, never another's: choosing a pack while one is being read
         // stops the read, so the answer that arrives later cannot open its gate for another pack.
@@ -738,7 +745,7 @@ public partial class ModpackCatalogViewModel : ViewModelBase, IDisposable
         bool createNew = pack.PublicVersion is null;
         try
         {
-            var result = await publisher.PublishAsync(pack, slug, createNew);
+            var result = await ModpackPublishGateway.PublishAsync(publisher, pack, slug, createNew);
             pack.Slug = result.Slug;
             pack.PublicVersion = result.Version;
             lastPublishedPack = pack;
@@ -755,6 +762,48 @@ public partial class ModpackCatalogViewModel : ViewModelBase, IDisposable
             PublishMessage = LocalizationService.Instance[ModpackPublishException.MessageKey(ex)];
         }
         finally { IsPublishing = false; }
+    }
+
+    // PAK-160: withdrawal is asked once more before anything is sent: it removes the pack from the
+    // public catalog for everyone, and only the owner (this device) can do it.
+    [RelayCommand]
+    private void AskWithdraw() { if (CanWithdraw) IsWithdrawConfirmOpen = true; }
+
+    [RelayCommand]
+    private void CancelWithdraw() => IsWithdrawConfirmOpen = false;
+
+    [RelayCommand]
+    private async Task ConfirmWithdrawAsync()
+    {
+        IsWithdrawConfirmOpen = false;
+        if (publisher is null || SelectedPack is not { } pack || !CanWithdraw) return;
+        IsPublishing = true;
+        PublishMessage = null;
+        try
+        {
+            await publisher.WithdrawAsync(pack.Slug!);
+            // The pack is local again: a later publication creates a new catalog entry.
+            pack.Slug = null;
+            pack.PublicVersion = null;
+            try { store.Save(pack); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or ArgumentException)
+            { System.Diagnostics.Trace.TraceWarning("The withdrawn modpack could not be saved: {0}", ex); }
+            hasLoadedPublic = false;
+            lastPublishedPack = pack;
+            PublishMessage = LocalizationService.Instance["Catalog.WithdrawDone"];
+        }
+        catch (Exception ex) when (ex is HttpRequestException or ArgumentException or InvalidOperationException or TaskCanceledException
+            or Phaket.Core.Accounts.SecretStoreException)
+        {
+            System.Diagnostics.Trace.TraceWarning("Modpack withdrawal failed: {0}", ex);
+            PublishMessage = LocalizationService.Instance[ex is ModpackPublishException { Code: "NOT_FOUND" }
+                ? "Catalog.WithdrawNotFound" : ModpackPublishException.MessageKey(ex) is "Catalog.PublishFailed" ? "Catalog.WithdrawFailed" : ModpackPublishException.MessageKey(ex)];
+        }
+        finally
+        {
+            IsPublishing = false;
+            OnPropertyChanged(nameof(CanWithdraw));
+        }
     }
 
     [RelayCommand]

@@ -415,6 +415,34 @@ public sealed class DeviceKeyTests
         finally { if (Directory.Exists(root)) Directory.Delete(root, true); }
     }
 
+    // PAK-160: withdrawal is a signed POST /packages/{slug}/withdraw with an empty body; a pack the
+    // device does not own answers NOT_FOUND, kept as the code.
+    [Fact]
+    public async Task Withdrawal_is_a_signed_empty_post_and_keeps_the_refusal_code()
+    {
+        string root = TestAccounts.TempPath();
+        Directory.CreateDirectory(root);
+        try
+        {
+            var secretStore = new MemorySecretStore();
+            await secretStore.SetAsync(DeviceKeyStore.SecretKey, new byte[32], cancellationToken: TestContext.Current.CancellationToken);
+            var keys = new DeviceKeyStore(secretStore, Path.Combine(root, "settings.json"));
+            int calls = 0;
+            var capture = new CaptureHandler((_, _) => Task.FromResult(++calls == 1
+                ? JsonResponse("""{"slug":"mine","withdrawn":true}""")
+                : new HttpResponseMessage(HttpStatusCode.NotFound) { Content = new StringContent("""{"error":{"code":"NOT_FOUND"}}""", Encoding.UTF8, "application/json") }));
+            using var api = new ModpackApiClient(new HttpClient(capture) { BaseAddress = new Uri("https://api.example.test/") }, root,
+                new DeviceKeySigner(keys, registerBeforeSigning: false));
+            await api.WithdrawAsync("mine", TestContext.Current.CancellationToken);
+            var sent = Assert.Single(capture.Requests);
+            Assert.Equal(("POST", "/packages/mine/withdraw", 0), (sent.Method, sent.Path, sent.Body.Length));
+            Assert.Contains("X-Signature", sent.Headers.Keys);
+            var refused = await Assert.ThrowsAsync<ModpackPublishException>(() => api.WithdrawAsync("theirs", TestContext.Current.CancellationToken));
+            Assert.Equal("NOT_FOUND", refused.Code);
+        }
+        finally { if (Directory.Exists(root)) Directory.Delete(root, true); }
+    }
+
     [Fact]
     public async Task Unavailable_key_store_stops_signed_publish_before_any_http()
     {

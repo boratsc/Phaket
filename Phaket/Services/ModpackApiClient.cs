@@ -133,6 +133,24 @@ public sealed class ModpackApiClient : IModpackApiClient, IDisposable
         { return await PublishSnapshotAsync(package, slug, createNew, pin: false, cancellationToken); }
     }
 
+    // PAK-160: the owner withdraws a package it published (signed by the same device key, empty body).
+    public async Task WithdrawAsync(string slug, CancellationToken cancellationToken = default)
+    {
+        if (signer is null) throw new InvalidOperationException("A registered-device signer is required to withdraw packages.");
+        if (!ValidSlug(slug)) throw new ArgumentException("Invalid package slug.", nameof(slug));
+        if (http.BaseAddress is null) throw new InvalidOperationException("The package API requires a base address.");
+        using var request = new HttpRequestMessage(HttpMethod.Post, new Uri(http.BaseAddress, $"/packages/{Uri.EscapeDataString(slug)}/withdraw"))
+        {
+            Content = new ByteArrayContent([])
+        };
+        IReadOnlyDictionary<string, string> headers = await signer.SignAsync(request, cancellationToken);
+        foreach (var (name, value) in headers)
+            if (!request.Headers.Contains(name)) request.Headers.TryAddWithoutValidation(name, value);
+        using var response = await http.SendAsync(request, cancellationToken);
+        if (!response.IsSuccessStatusCode)
+            throw new ModpackPublishException((int)response.StatusCode, await ErrorCodeAsync(response, cancellationToken));
+    }
+
     private async Task<ModpackPublishResult> PublishSnapshotAsync(ModpackDefinition package, string slug, bool createNew, bool pin,
         CancellationToken cancellationToken)
     {

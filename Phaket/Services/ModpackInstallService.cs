@@ -205,6 +205,9 @@ public sealed class ModpackInstallService : IModpackInstallService
             // computed (the tree is identical), and the install writes its own package tree.
             var installTarget = new InstallTarget(verified.CacheDirectory, selected.Store, false);
             warnings.Add("PACKAGE_SEPARATE_TREE");
+            // PAK-154: a public pack that names no author build (published before the pin, or from
+            // a store whose build Phaket cannot read, e.g. Epic) is built on the user's own one: said.
+            if (pack.IsPublic && pack.Game is null) warnings.Add("Catalog.InstallUnpinnedBuild");
             // PAK-146 D: only an exact cached build becomes a package. The installation must be
             // the cached build, not merely report it: an in-place mod or an edited game file
             // would otherwise be copied into the package as "vanilla". Checked before the mods
@@ -361,7 +364,8 @@ public sealed class ModpackInstallService : IModpackInstallService
         return new(vanillaRoot, steps, [], BlockReason: null, ReadyForExecution: false, ProfileId: null,
             PackageId: packageId, PackageGameRoot: packageRoot, PackageStateRoot: packageState,
             BaseStore: selected.Store, BaseVersion: installed.Version, BaseManifestId: pin?.ManifestId,
-            BaseDepotId: pin?.DepotId, BaseFetchRequired: true, BaseFetchBlockReason: null);
+            BaseDepotId: pin?.DepotId, BaseFetchRequired: true, BaseFetchBlockReason: null,
+            WarningCodes: pack.IsPublic && pack.Game is null ? ["Catalog.InstallUnpinnedBuild"] : null);
     }
 
     // The pair that pins one Steam build: the depot id and that depot's manifest id, both from

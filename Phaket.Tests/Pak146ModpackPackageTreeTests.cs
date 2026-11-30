@@ -406,6 +406,19 @@ public sealed class Pak146ModpackPackageTreeTests : IDisposable
         Assert.NotEqual("Catalog.InstallBuildMismatch", planned.BlockReason);
     }
 
+    // PAK-154: a public pack without the author's build is planned on the user's build, and the plan
+    // says so; the user's own local pack needs no such note.
+    [Fact]
+    public async Task A_public_pack_without_a_pinned_build_carries_a_plain_warning()
+    {
+        var publicPack = Pack();
+        publicPack.IsPublic = true;
+        var plan = await Service().PrepareAsync(Game(), publicPack, TestContext.Current.CancellationToken);
+        Assert.Contains("Catalog.InstallUnpinnedBuild", plan.Warnings);
+        var local = await Service().PrepareAsync(Game(), Pack(), TestContext.Current.CancellationToken);
+        Assert.DoesNotContain("Catalog.InstallUnpinnedBuild", local.Warnings);
+    }
+
     [Fact]
     public async Task Unknown_installation_has_no_version_and_is_never_guessed()
     {

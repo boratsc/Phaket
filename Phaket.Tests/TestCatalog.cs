@@ -40,4 +40,6 @@ internal sealed class RecordingPublisher : IModpackPublisher
         else return Task.FromException<ModpackPublishResult>(new ModpackPublishException(404, "NOT_FOUND"));
         return Task.FromResult(new ModpackPublishResult(slug, versions[slug]));
     }
+
+    public Task WithdrawAsync(string slug, CancellationToken cancellationToken = default) => Task.CompletedTask;
 }
