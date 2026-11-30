@@ -151,7 +151,7 @@ public partial class ModCatalogViewModel : ViewModelBase, IDisposable
         {
             var token = lifetime.Token;
             var result = await Task.Run(async () => {
-                IReadOnlyList<ThunderstoreMod> mods = []; DateTimeOffset? last = null; string? error = null; bool offline = false;
+                IReadOnlyList<ThunderstoreMod> mods = []; DateTimeOffset? last = null; string? error = null; string? detail = null; bool offline = false;
                 try {
                     using var store = new ModCatalogStore(cachePath);
                     try {
@@ -159,12 +159,14 @@ public partial class ModCatalogViewModel : ViewModelBase, IDisposable
                         await new ModCatalogClient(transport ?? new HttpCatalogTransport(http!), store).SyncAsync(gameId, token);
                     } catch (Exception e) when (e is HttpRequestException or SocketException or TaskCanceledException) { offline = true; error = "Catalog.Offline"; }
                     catch (UriFormatException) { error = "Builds.InvalidEndpoint"; }
+                    catch (PhaketException e) { error = "Builds.SyncError"; detail = e.LocalizedMessage(LocalizationService.Instance.CurrentLanguage); }
                     catch (Exception) { error = "Builds.SyncError"; }
                     mods = store.GetMods(gameId); last = store.LastSync;
                 } catch (Exception) { error = "Builds.CacheError"; }
-                return (mods, last, error, offline);
+                return (mods, last, error, detail, offline);
             });
-            await Dispatcher.UIThread.InvokeAsync(() => { all = result.mods; Filter(); IsOffline = result.offline; StatusMessage = result.error is null ? "" : LocalizationService.Instance[result.error]; LastSyncText = result.last?.ToLocalTime().ToString("g", CultureInfo.CurrentCulture) ?? "—"; });
+            await Dispatcher.UIThread.InvokeAsync(() => { all = result.mods; Filter(); IsOffline = result.offline; StatusMessage = result.error is null ? ""
+                : LocalizationService.Instance[result.error] + (result.detail is null ? "" : " " + result.detail); LastSyncText = result.last?.ToLocalTime().ToString("g", CultureInfo.CurrentCulture) ?? "—"; });
         }
         finally { gate.Release(); }
     }
@@ -327,6 +329,10 @@ public partial class ModCatalogViewModel : ViewModelBase, IDisposable
         // not a generic prepare failure; the message names both sizes.
         catch (PhaketException ex) when (ex.Error.Code == ErrorCodes.ArtifactSizeMismatch)
         { InstallStatus = ex.LocalizedMessage(LocalizationService.Instance.CurrentLanguage); }
+        // Any other coded refusal (a catalog signature, a path, a source) says its own words;
+        // a generic "could not prepare" hid why "Install" did nothing (PAK-150 bug report).
+        catch (PhaketException ex)
+        { InstallStatus = LocalizationService.Instance["ModInstall.PrepareFailed"] + " " + ex.LocalizedMessage(LocalizationService.Instance.CurrentLanguage); }
         catch (Exception) { InstallStatus = LocalizationService.Instance["ModInstall.PrepareFailed"]; }
         finally { IsPreparing = false; }
     }

@@ -216,6 +216,15 @@
             <mi:MaterialIcon Kind="CloudOff" Width="16" Height="16" VerticalAlignment="Center" IsVisible="{Binding IsOffline}" />
             <TextBlock Classes="muted" Text="{Binding StatusMessage}" TextWrapping="Wrap" />
           </StackPanel>
+          <!-- What "Install" answered stays in view: the version buttons sit far below the panel's top. -->
+          <Border Background="{DynamicResource SoftBrush}" CornerRadius="12" Padding="14,10"
+                  IsVisible="{Binding InstallStatus, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
+            <StackPanel Orientation="Horizontal" Spacing="10">
+              <mi:MaterialIcon Kind="InformationOutline" Width="18" Height="18" Foreground="{DynamicResource GoldTextBrush}" VerticalAlignment="Top" />
+              <TextBlock Text="{Binding InstallStatus}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Assertive"
+                         AutomationProperties.AutomationId="catalog.install.status" />
+            </StackPanel>
+          </Border>
           <Expander Classes="disclosure" HorizontalAlignment="Stretch" Header="{Binding [Library.Curious], Source={x:Static services:LocalizationService.Instance}}">
             <StackPanel Spacing="6" Margin="0,8,0,0">
           <TextBlock Text="{Binding [Builds.Endpoint], Source={x:Static services:LocalizationService.Instance}}" />

@@ -59,6 +59,16 @@ public sealed class Pak51CatalogSigningTests
     private static CatalogResponse Signed(string body) => new(200, "e",
         body, Sign(body), ModCatalogSigning.KeyIdOf(TestKey.Public));
 
+    // PAK-150 bug report: the server signs with key b74f003e4f847548; a client without it refused
+    // every sync and "Install" did nothing. The shipped key is known: a bad signature with that
+    // id is an invalid signature, never an unknown key.
+    [Fact]
+    public void TheServersSigningKeyShipsWithTheClient()
+    {
+        var ex = Assert.Throws<PhaketException>(() => ModCatalogSigning.Verify("{}", Convert.ToBase64String(new byte[64]), "b74f003e4f847548"));
+        Assert.Equal(ErrorCodes.CatalogSignatureInvalid, ex.Error.Code);
+    }
+
     [Fact]
     public void KeyIdMatchesTheServersHexSha256Prefix()
     {

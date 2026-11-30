@@ -130,11 +130,20 @@ public sealed record CatalogSyncResult(CatalogTrust Trust);
 public static class ModCatalogSigning
 {
     // Base64 Ed25519 public keys shipped with the client (bootstrap trust).
-    // shortcut: empty until the production key exists — insert it here before the public
-    // beta, otherwise every server response counts as unverified (accepted, not trusted).
     private static readonly Dictionary<string, byte[]> TrustedKeys = Trusted().ToDictionary(k => k.Id, k => k.Key, StringComparer.Ordinal);
 
-    private static IEnumerable<(string Id, byte[] Key)> Trusted() => [];
+    // The server's signing key (id b74f003e4f847548, created 2026-11-26). Its public half was
+    // checked against the seed the server signs with, not taken from the unsigned key list.
+    // Since the server started signing, a client without it refused every catalog sync
+    // (CATALOG_SIGNATURE_UNKNOWN_KEY) and no mod could be installed. A rotation ships the new
+    // key here (README: rotation = new key signed by the old one; revocation = a new release).
+    private const string ServerKey2026 = "6U6rB9mtXgKYsZFGm/u4hf74VW5sK9fAcYWja1u9TYI=";
+
+    private static IEnumerable<(string Id, byte[] Key)> Trusted()
+    {
+        var key = Convert.FromBase64String(ServerKey2026);
+        yield return (KeyIdOf(key), key);
+    }
 
     // Test hook: registers a throwaway key for the process so signature paths run against a
     // local stub without shipping a real key.
