@@ -55,6 +55,9 @@ public sealed record ProcessIdentity(
                     : (true, new ProcessIdentity(pid, null));
             }
 
+            // An ended process stays openable while any handle to it is held (Phaket's own Process
+            // object keeps one): an exit code other than STILL_ACTIVE (259) means it is gone.
+            if (GetExitCodeProcess(handle, out var exitCode) && exitCode != 259) return (false, null);
             var raw = ((long)creation.High << 32) | creation.Low;
             if (raw <= 0) return (true, new ProcessIdentity(pid, null));
             var start = DateTimeOffset.FromFileTime(raw);
@@ -169,6 +172,10 @@ public sealed record ProcessIdentity(
     [DllImport("kernel32.dll", SetLastError = true, ExactSpelling = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool CloseHandle(IntPtr handle);
+
+    [DllImport("kernel32.dll", SetLastError = true, ExactSpelling = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetExitCodeProcess(IntPtr process, out uint exitCode);
 
     [DllImport("kernel32.dll")]
     private static extern ulong GetTickCount64();

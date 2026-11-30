@@ -15,10 +15,12 @@ public class Pak150PackageModsTests
     public void A_switched_off_mod_stays_in_the_package_and_the_profile_remembers_it()
     {
         var root = Directory.CreateTempSubdirectory("phaket-pak150-mods-").FullName;
+        var models = new List<ModsViewModel>();
         try
         {
             var game = new GameCatalogItem(GameDefinitions.LoadAll().Single(d => d.Slug == "among-us"), "", "");
             var vm = new ModsViewModel(game, () => { }, root);
+            models.Add(vm);
             Assert.NotEmpty(vm.Mods);
             int count = vm.Mods.Count;
             var window = new Window { Width = 1280, Height = 800, Content = new ModsView { DataContext = vm } };
@@ -33,9 +35,22 @@ public class Pak150PackageModsTests
             window.Close();
 
             var again = new ModsViewModel(game, () => { }, root);
+            models.Add(again);
             Assert.Equal(count, again.Mods.Count);
             Assert.False(again.Mods.Single(m => m.Name == name).IsEnabled);
         }
-        finally { Directory.Delete(root, true); }
+        finally
+        {
+            // Each view model starts a catalog refresh that holds modcatalog.db open; Windows cannot
+            // delete an open file, so the refresh is cancelled and drained before the cleanup.
+            foreach (var model in models)
+            {
+                model.Dispose();
+                var pending = model.Catalog.RefreshCommand.ExecutionTask;
+                var deadline = DateTime.UtcNow.AddSeconds(30);
+                while (pending is { IsCompleted: false } && DateTime.UtcNow < deadline) { Dispatcher.UIThread.RunJobs(); Thread.Sleep(10); }
+            }
+            Directory.Delete(root, true);
+        }
     }
 }

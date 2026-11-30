@@ -793,7 +793,9 @@ public sealed class ModpackInstallService : IModpackInstallService
     // link at either target means something is already there, and it is left untouched.
     internal static bool PackageTargetFree(string packageRoot, string stateRoot) =>
         IsClear(packageRoot) && IsClear(stateRoot)
-        && !Directory.Exists(packageRoot + PackageMaterializer.PartialSuffix);
+        // Any entry at the partial name counts, a link too (on Windows a file link to a directory
+        // is not a Directory.Exists hit).
+        && IsClear(packageRoot + PackageMaterializer.PartialSuffix);
 
     private static bool IsClear(string path) =>
         !Directory.Exists(path) && !File.Exists(path) && new FileInfo(path).LinkTarget is null;
