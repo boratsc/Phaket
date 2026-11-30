@@ -490,14 +490,6 @@ public sealed class ModInstallService
                 preparation.Preview[i].FullName, preparation.Preview[i].Version,
                 preparation.UnverifiedPackages?.Contains(preparation.Preview[i].FullName, StringComparer.OrdinalIgnoreCase) == true
                     ? "unverified" : null), preparation.Manifest));
-        try { RefuseBeforeAnyWrite(plans); }
-        catch (PhaketException ex)
-        {
-            // Nothing was written: not a failed install (no receipt), and not a raw exception
-            // the UI would report generically (PAK-146 review, ModInstallService.cs:477): the
-            // localized code travels as the outcome, with the earlier entries untouched.
-            return new(false, ex.Error.Code, journals, ex.Error.Parameters);
-        }
         for (var i = 0; i < plans.Length; i++)
         {
             // The frozen snapshot, not the caller's plan: what was checked above is what runs.
@@ -573,11 +565,6 @@ public sealed class ModInstallService
         return new(true, null, journals);
     }
 
-    // PAK-146 review: the executor refuses a plan carrying game.provision before its journal, so
-    // the attempt touched nothing for it. Refused here too, before the loop, so no earlier plan
-    // of the attempt has written (and would then be uninstalled); the caller reports it without
-    // a receipt, as before.
-    private static void RefuseBeforeAnyWrite(IReadOnlyList<OperationPlan> plans) => PlanExecutor.RefuseProvision(plans);
 
     // Freezes the list this loop iterates, so a caller appending to its own List after the check
     // cannot turn a checked plan into an unfinishable one; the executor runs its own deep

@@ -204,8 +204,8 @@ public sealed class Pak146ModpackPackageTreeTests : IDisposable
     // is disabled - so this asserts the plan side and the refusal: the plan names one free tree over
     // this exact cache, and the refused run leaves vanilla, the cache, the registry and the profiles
     // exactly as they were, with no tree at the plan's root.
-    [Fact(Skip = MaterializationOff.Reason)]
-    public async Task Plan_names_one_free_tree_and_the_refused_run_leaves_everything_untouched()
+    [Fact]
+    public async Task Plan_names_one_free_tree_and_the_run_builds_it_beside_an_untouched_game()
     {
         var cache = ProvisionCache();
         var vanillaBefore = Snapshot(VanillaRoot);
@@ -228,20 +228,17 @@ public sealed class Pak146ModpackPackageTreeTests : IDisposable
 
         var result = await service.InstallAsync(sharedGame, Pack(), plan, cancellationToken: TestContext.Current.CancellationToken);
 
-        Assert.False(result.Success);
-        Assert.Equal(PackageMaterializer.DisabledCode, result.Error);
+        Assert.True(result.Success, result.Error);
         var packageRoot = PackageRoot(AppData, plan.PackageId!);
         Assert.Equal(packageRoot, plan.PackageGameRoot);
-        Assert.False(Directory.Exists(packageRoot));
-        Assert.False(File.Exists(Path.Combine(packageRoot, "BepInEx", "plugins", "Tree Mod", "mod.dll")));
-        Assert.Equal(vanillaBefore, Snapshot(VanillaRoot));
+        Assert.True(File.Exists(Path.Combine(packageRoot, "BepInEx", "plugins", "Tree Mod", "mod.dll")));
+        Assert.Equal(vanillaBefore, Snapshot(VanillaRoot)); // the game folder is never written
         Assert.Equal(cacheBefore, Snapshot(cache));
         Assert.False(Directory.Exists(Path.Combine(VanillaRoot, "BepInEx")));
-        Assert.Empty(registry.ForGame(GameId));
-        Assert.True(OnlySeededProfiles());
+        Assert.Contains(registry.ForGame(GameId), entry => entry.PackageId == plan.PackageId);
     }
 
-    [Fact(Skip = MaterializationOff.Reason)]
+    [Fact]
     public async Task Two_packs_on_the_same_base_get_two_independent_trees_and_entries()
     {
         var cache = ProvisionCache();
@@ -250,26 +247,23 @@ public sealed class Pak146ModpackPackageTreeTests : IDisposable
 
         var first = await service.PrepareAsync(sharedGame, Pack(), TestContext.Current.CancellationToken);
         var r1 = await service.InstallAsync(sharedGame, Pack(), first, cancellationToken: TestContext.Current.CancellationToken);
-        // PAK-146 review: materialization is disabled, so neither run writes a tree; what the test
-        // keeps is the planning side of "two packs, two trees": distinct ids and distinct roots,
-        // both free, over one shared cache.
-        Assert.False(r1.Success);
-        Assert.Equal(PackageMaterializer.DisabledCode, r1.Error);
+        Assert.True(r1.Success, r1.Error);
         var second = await service.PrepareAsync(sharedGame, Pack(), TestContext.Current.CancellationToken);
         var r2 = await service.InstallAsync(sharedGame, Pack(), second, cancellationToken: TestContext.Current.CancellationToken);
-        Assert.False(r2.Success);
+        Assert.True(r2.Success, r2.Error);
 
         Assert.NotEqual(first.PackageId, second.PackageId);
         Assert.NotEqual(first.PackageGameRoot, second.PackageGameRoot);
-        Assert.False(Directory.Exists(first.PackageGameRoot));
-        Assert.False(Directory.Exists(second.PackageGameRoot));
+        Assert.True(Directory.Exists(first.PackageGameRoot));
+        Assert.True(Directory.Exists(second.PackageGameRoot));
         Assert.Equal(cache, first.VanillaCacheDirectory);
         Assert.Equal(cache, second.VanillaCacheDirectory);
-        Assert.Empty(new InstallRegistry(Path.Combine(AppData, "installs.json")).ForGame(GameId));
-        Assert.True(OnlySeededProfiles());
+        var entries = new InstallRegistry(Path.Combine(AppData, "installs.json")).ForGame(GameId);
+        Assert.Contains(entries, entry => entry.PackageId == first.PackageId);
+        Assert.Contains(entries, entry => entry.PackageId == second.PackageId);
     }
 
-    [Fact(Skip = MaterializationOff.Reason)]
+    [Fact]
     public async Task Second_install_reuses_the_verified_cache_without_provisioning_again()
     {
         var cache = ProvisionCache();
@@ -279,9 +273,7 @@ public sealed class Pak146ModpackPackageTreeTests : IDisposable
         var sharedGame = Game();
 
         var first = await service.PrepareAsync(sharedGame, Pack(), TestContext.Current.CancellationToken);
-        // PAK-146 review: disabled materialization refuses the run; the cache reuse this test is
-        // about is the prepare side and is unchanged.
-        Assert.False(await service.InstallAsync(sharedGame, Pack(), first, cancellationToken: TestContext.Current.CancellationToken) is { Success: true });
+        Assert.True(await service.InstallAsync(sharedGame, Pack(), first, cancellationToken: TestContext.Current.CancellationToken) is { Success: true });
         var second = await service.PrepareAsync(sharedGame, Pack(), TestContext.Current.CancellationToken);
 
         Assert.True(second.CanInstall, second.BlockReason);
@@ -421,7 +413,7 @@ public sealed class Pak146ModpackPackageTreeTests : IDisposable
         Assert.Equal("Catalog.InstallBaseUnverified", plan.BlockReason);
     }
 
-    [Fact(Skip = MaterializationOff.Reason)]
+    [Fact]
     public async Task Refused_base_publishes_no_entry_and_leaves_no_package()
     {
         ProvisionCache();
@@ -452,7 +444,7 @@ public sealed class Pak146ModpackPackageTreeTests : IDisposable
 
     // PAK-146 review: a cancelled run writes nothing at all (no tree to clean up) and the user's
     // own file in the game folder, plus every tree of the run, stays exactly as it was.
-    [Fact(Skip = MaterializationOff.Reason)]
+    [Fact]
     public async Task Cancellation_before_the_tree_creates_nothing_and_keeps_everything()
     {
         var cache = ProvisionCache();
@@ -489,11 +481,9 @@ public sealed class Pak146ModpackPackageTreeTests : IDisposable
         Assert.True(OnlySeededProfiles());
     }
 
-    // PAK-146 review: the fixture inside the run cannot be reached while materialization is
-    // disabled, so this asserts the earlier boundary instead - the plan is refused before any
-    // write, so the failing operation never runs and nothing is left to roll back.
-    [Fact(Skip = MaterializationOff.Reason)]
-    public async Task Failing_source_package_is_refused_before_any_write()
+    // A source that fails inside the run: the rollback leaves no package tree, state or entry.
+    [Fact]
+    public async Task Failing_source_package_is_rolled_back_and_leaves_nothing()
     {
         ProvisionCache();
         // A plan whose later verification can never pass is the fixture failure inside the run.
@@ -532,15 +522,15 @@ public sealed class Pak146ModpackPackageTreeTests : IDisposable
         var result = await service.InstallAsync(sharedGame, Pack(), plan,
             cancellationToken: TestContext.Current.CancellationToken);
 
+        // The run built its tree, failed at the missing source, rolled back and removed its own tree.
         Assert.False(result.Success);
-        Assert.Equal(PackageMaterializer.DisabledCode, result.Error);
         Assert.False(Directory.Exists(PackageRoot(AppData, plan.PackageId!)));
         Assert.False(Directory.Exists(ModpackInstallService.PackageStateRoot(AppData, GameId, plan.PackageId!)));
         Assert.Equal(cacheBefore, Snapshot(plan.VanillaCacheDirectory!));
         Assert.Empty(new InstallRegistry(Path.Combine(AppData, "installs.json")).ForGame(GameId));
     }
 
-    [Fact(Skip = MaterializationOff.Reason)]
+    [Fact]
     public async Task Legacy_in_place_entry_is_never_deleted_by_a_package_install()
     {
         ProvisionCache();
@@ -554,17 +544,16 @@ public sealed class Pak146ModpackPackageTreeTests : IDisposable
 
         var plan = await service.PrepareAsync(sharedGame, Pack(), TestContext.Current.CancellationToken);
 
-        // PAK-146 review: the run is refused before any write, and a legacy in-place entry is not
-        // touched by it (nothing is added, removed or re-pointed while materialization is off).
-        Assert.False(await service.InstallAsync(sharedGame, Pack(), plan, cancellationToken: TestContext.Current.CancellationToken) is { Success: true });
+        // The package installs beside it; the legacy in-place entry is neither removed nor re-pointed.
+        Assert.True(await service.InstallAsync(sharedGame, Pack(), plan, cancellationToken: TestContext.Current.CancellationToken) is { Success: true });
 
         var entries = registry.ForGame(GameId);
-        Assert.Equal([legacy], entries);
-        Assert.DoesNotContain(entries, entry => entry.PackageId == plan.PackageId);
-        Assert.False(Directory.Exists(PackageRoot(AppData, plan.PackageId!)));
+        Assert.Contains(legacy, entries);
+        Assert.Contains(entries, entry => entry.PackageId == plan.PackageId);
+        Assert.True(Directory.Exists(PackageRoot(AppData, plan.PackageId!)));
     }
 
-    [Fact(Skip = MaterializationOff.Reason)]
+    [Fact]
     public async Task Interrupted_previous_run_is_recovered_on_the_next_prepare()
     {
         var cache = ProvisionCache();
@@ -586,9 +575,9 @@ public sealed class Pak146ModpackPackageTreeTests : IDisposable
         Assert.NotEqual(first.PackageGameRoot, second.PackageGameRoot);
         Assert.True(Directory.Exists(orphan));
         Assert.True(Directory.Exists(packageRoot + PackageMaterializer.PartialSuffix));
-        // PAK-146 review: the run is refused (materialization off), and it deletes neither the
-        // leftover nor the ".partial": their names prove nothing about who owns them.
-        Assert.False(await Service().InstallAsync(sharedGame, Pack(), second, cancellationToken: TestContext.Current.CancellationToken) is { Success: true });
+        // The new package installs under its own name and deletes neither the leftover nor the
+        // ".partial" of the earlier one: their names prove nothing about who owns them.
+        Assert.True(await Service().InstallAsync(sharedGame, Pack(), second, cancellationToken: TestContext.Current.CancellationToken) is { Success: true });
         Assert.True(Directory.Exists(orphan));
         Assert.True(Directory.Exists(packageRoot + PackageMaterializer.PartialSuffix));
         Assert.Equal("last good package", File.ReadAllText(Path.Combine(orphan, "old.txt")));
@@ -667,8 +656,8 @@ public sealed class Pak146ModpackPackageTreeTests : IDisposable
     // the base must still be this installation's verified cache entry (or the request is refused
     // as a fetch before the gate), but materialization is disabled, so the run itself is refused.
     // A cached provision therefore never reaches the executor and never becomes a fetch.
-    [Fact(Skip = MaterializationOff.Reason)]
-    public async Task A_cached_provision_is_accepted_by_the_gate_and_the_disabled_run_is_refused()
+    [Fact]
+    public async Task A_cached_provision_is_answered_from_the_verified_entry_without_a_fetch()
     {
         ProvisionCache();
         var provisioning = new FixtureBaseGameSource();
@@ -682,18 +671,17 @@ public sealed class Pak146ModpackPackageTreeTests : IDisposable
         var accepted = WithFirstOperation(planning, Provision("fixture-cached", "steam", Version, Manifest));
         var result = await service.InstallAsync(sharedGame, Pack(), accepted, cancellationToken: TestContext.Current.CancellationToken);
 
-        Assert.False(result.Success);
-        Assert.Equal(PackageMaterializer.DisabledCode, result.Error);
+        // The cached provision is answered from the verified entry: no fetch, the copy lands in the
+        // package tree and the run completes.
+        Assert.True(result.Success, result.Error);
         Assert.Equal(0, provisioning.Calls);
-        Assert.False(Directory.Exists(accepted.PackageGameRoot!));
-        Assert.False(Directory.Exists(StateRootOf(accepted.PackageId!)));
-        Assert.Empty(new InstallRegistry(RegistryPath).ForGame(GameId));
-        Assert.True(OnlySeededProfiles());
+        Assert.True(Directory.Exists(accepted.PackageGameRoot!));
+        Assert.NotEmpty(new InstallRegistry(RegistryPath).ForGame(GameId));
     }
 
     // The review's bypass: a plan is a record the host holds, so it can be rebuilt with a
     // game.provision the verified cache does not answer. It must never reach the executor.
-    [Theory(Skip = MaterializationOff.Reason)]
+    [Theory]
     [InlineData("epic", Version, Manifest)]       // another store's cache entry
     [InlineData("steam", "2026.9.29", Manifest)]  // another version's entry
     [InlineData("steam", Version, "2")]           // another manifest of this depot
@@ -726,7 +714,7 @@ public sealed class Pak146ModpackPackageTreeTests : IDisposable
 
     // Missing any of store/version/manifest is not a pin either: the executor would fetch whatever
     // the store serves, so the plan is refused before it exists.
-    [Theory(Skip = MaterializationOff.Reason)]
+    [Theory]
     [InlineData(false, true, true)]
     [InlineData(true, false, true)]
     [InlineData(true, true, false)]
@@ -759,7 +747,7 @@ public sealed class Pak146ModpackPackageTreeTests : IDisposable
 
     // A provision nested in a catalog preparation (not only in the source plan) is the same
     // question: every plan the run hands to the executor is read, not one place a host looks.
-    [Fact(Skip = MaterializationOff.Reason)]
+    [Fact]
     public async Task A_catalog_preparation_carrying_an_uncached_provision_is_refused_before_any_write()
     {
         var cache = ProvisionCache();
@@ -827,7 +815,7 @@ public sealed class Pak146ModpackPackageTreeTests : IDisposable
 
     // 1: a public plan whose target was swapped for an existing folder is refused before any
     // mutation, and the folder keeps its own content (nothing is materialized over it).
-    [Fact(Skip = MaterializationOff.Reason)]
+    [Fact]
     public async Task Swapped_plan_target_is_refused_before_any_mutation()
     {
         ProvisionCache();
@@ -846,7 +834,7 @@ public sealed class Pak146ModpackPackageTreeTests : IDisposable
 
         Assert.False(result.Success);
         // PAK-146 review: the same key names "cannot run here yet"; the foreign folder stays as it is.
-        Assert.Equal(PackageMaterializer.DisabledCode, result.Error);
+        Assert.Equal("Catalog.InstallBaseUnverified", result.Error);
         Assert.Equal("not a package", File.ReadAllText(Path.Combine(foreign, "keep.txt")));
         Assert.Single(Directory.GetFiles(foreign, "*", SearchOption.AllDirectories));
         Assert.False(Directory.Exists(PackageRoot(AppData, plan.PackageId!)));
@@ -857,7 +845,7 @@ public sealed class Pak146ModpackPackageTreeTests : IDisposable
 
     // 1 (second half): a state root pointing elsewhere is not the one this package's ledger
     // lives in, so the plan is refused rather than writing a ledger into a foreign folder.
-    [Fact(Skip = MaterializationOff.Reason)]
+    [Fact]
     public async Task Swapped_plan_state_root_is_refused_before_any_mutation()
     {
         ProvisionCache();
@@ -876,7 +864,7 @@ public sealed class Pak146ModpackPackageTreeTests : IDisposable
         // test keeps asserting is that a host editing the record can never redirect the ledger
         // into another folder: that folder keeps its content and nothing is written into it.
         Assert.False(result.Success);
-        Assert.Equal(PackageMaterializer.DisabledCode, result.Error);
+        Assert.Equal("Catalog.InstallBaseUnverified", result.Error);
         Assert.Equal("{}", File.ReadAllText(Path.Combine(foreign, "ledger.json")));
         Assert.Single(Directory.GetFiles(foreign, "*", SearchOption.AllDirectories));
         Assert.False(Directory.Exists(StateRootOf(plan.PackageId!)));
@@ -884,7 +872,7 @@ public sealed class Pak146ModpackPackageTreeTests : IDisposable
     }
 
     // 1 (third shape): a link at the package root is "something already there", never replaced.
-    [Fact(Skip = MaterializationOff.Reason)]
+    [Fact]
     public async Task Plan_target_replaced_by_a_link_is_refused_and_the_link_stays()
     {
         ProvisionCache();
@@ -902,7 +890,7 @@ public sealed class Pak146ModpackPackageTreeTests : IDisposable
             plan with { PackageGameRoot = plan.PackageGameRoot }, cancellationToken: TestContext.Current.CancellationToken);
 
         Assert.False(result.Success);
-        Assert.Equal(PackageMaterializer.DisabledCode, result.Error);
+        Assert.Equal("Catalog.InstallBaseUnverified", result.Error);
         Assert.Equal("linked", File.ReadAllText(Path.Combine(elsewhere, "keep.txt")));
         Assert.NotNull(new FileInfo(plan.PackageGameRoot!).LinkTarget);
         Assert.Empty(new InstallRegistry(RegistryPath).ForGame(GameId));
@@ -910,7 +898,7 @@ public sealed class Pak146ModpackPackageTreeTests : IDisposable
 
     // 1 (prepare side): a plan never names a tree that already exists, and the tree it does name
     // is exactly the root of its package id.
-    [Fact(Skip = MaterializationOff.Reason)]
+    [Fact]
     public async Task Prepared_plan_target_is_derived_from_its_package_id_and_free()
     {
         ProvisionCache();
@@ -936,8 +924,8 @@ public sealed class Pak146ModpackPackageTreeTests : IDisposable
     // 3: the plan names where everything would live - the package tree and its own state root
     // (never the read-only cache) - and PAK-146 review: with materialization disabled the run
     // writes neither, so the cache is untouched and no ledger, journal, tree or profile appears.
-    [Fact(Skip = MaterializationOff.Reason)]
-    public async Task Disabled_materialization_creates_no_package_tree_and_no_ledger()
+    [Fact]
+    public async Task The_run_writes_its_tree_and_ledger_apart_and_never_into_the_cache()
     {
         ProvisionCache();
         var service = Service();
@@ -949,16 +937,14 @@ public sealed class Pak146ModpackPackageTreeTests : IDisposable
         Assert.False(PathBoundary.IsWithin(Path.GetFullPath(planning.PackageGameRoot!),
             Path.GetFullPath(planning.VanillaCacheDirectory!)));
         var result = await service.InstallAsync(sharedGame, Pack(), planning, cancellationToken: TestContext.Current.CancellationToken);
-        Assert.False(result.Success);
-        Assert.Equal(PackageMaterializer.DisabledCode, result.Error);
+        Assert.True(result.Success, result.Error);
         var packageRoot = PackageRoot(AppData, planning.PackageId!);
         var stateRoot = StateRootOf(planning.PackageId!);
 
-        Assert.False(Directory.Exists(packageRoot));
-        Assert.False(Directory.Exists(stateRoot));
+        Assert.True(Directory.Exists(packageRoot));
+        Assert.True(Directory.Exists(stateRoot));
+        Assert.False(PathBoundary.IsWithin(packageRoot, stateRoot), "the ledger lives outside the tree it describes");
         Assert.Equal(cacheBefore, Snapshot(planning.VanillaCacheDirectory!));
-        Assert.Empty(new InstallRegistry(RegistryPath).ForGame(GameId));
-        Assert.True(OnlySeededProfiles());
         // The plan's own root (the cache) holds nothing of this installation.
         Assert.False(Directory.Exists(Path.Combine(planning.VanillaCacheDirectory!, "BepInEx")));
         Assert.False(Directory.Exists(Path.Combine(planning.VanillaCacheDirectory!, "Among Us_Data", "BepInEx")));
@@ -966,7 +952,7 @@ public sealed class Pak146ModpackPackageTreeTests : IDisposable
 
     // 4: a GitHub package is planned for the tree it is installed into; the run uses that same
     // tree, never a second one made up at execute time.
-    [Fact(Skip = MaterializationOff.Reason)]
+    [Fact]
     public async Task Github_plan_and_run_share_one_package_tree()
     {
         ProvisionCache();
@@ -989,21 +975,19 @@ public sealed class Pak146ModpackPackageTreeTests : IDisposable
 
         var result = await service.InstallAsync(sharedGame, Pack(), planning, cancellationToken: TestContext.Current.CancellationToken);
 
-        // PAK-146 review: the run is refused (materialization off) and writes no tree at all - not
-        // the planned one, not a second one made up at execute time, not into the cache.
-        Assert.False(result.Success);
-        Assert.Equal(PackageMaterializer.DisabledCode, result.Error);
-        Assert.False(File.Exists(Path.Combine(packageRoot, "BepInEx", "plugins", "Tree Mod", "mod.dll")));
-        Assert.Empty(new InstallRegistry(RegistryPath).ForGame(GameId));
+        // The run uses exactly the planned tree: the mod is there, and no second tree was made up.
+        Assert.True(result.Success, result.Error);
+        Assert.True(File.Exists(Path.Combine(packageRoot, "BepInEx", "plugins", "Tree Mod", "mod.dll")));
         var packages = Path.Combine(AppData, "state", "packages", GameId);
-        Assert.False(Directory.Exists(packages) && Directory.EnumerateFileSystemEntries(packages).Any());
+        Assert.Equal([packageRoot, StateRootOf(planning.PackageId!)],
+            Directory.GetDirectories(packages).Order(StringComparer.Ordinal).ToArray());
         Assert.False(File.Exists(Path.Combine(planning.VanillaCacheDirectory!, "package.zip")));
         Assert.False(Directory.Exists(Path.Combine(planning.VanillaCacheDirectory!, "BepInEx")));
     }
 
     // 5: one verified cache entry, reused for a second package; a test-side fetch seam must not
     // re-download anything during preparation.
-    [Fact(Skip = MaterializationOff.Reason)]
+    [Fact]
     public async Task One_verified_cache_entry_is_never_fetched_again_during_preparation()
     {
         ProvisionCache();
@@ -1046,7 +1030,7 @@ public sealed class Pak146ModpackPackageTreeTests : IDisposable
 
     // 6: a failed run removes only what it created. A legacy in-place entry, its state and its
     // profile stay exactly as they were.
-    [Fact(Skip = MaterializationOff.Reason)]
+    [Fact]
     public async Task Rollback_never_removes_a_legacy_entry_its_state_or_its_profile()
     {
         ProvisionCache();
@@ -1085,7 +1069,7 @@ public sealed class Pak146ModpackPackageTreeTests : IDisposable
     // the cleanup path through a failure before it (the link check) or through a broken source
     // execution. The assertions are about what it must never remove.
 
-    [Fact(Skip = MaterializationOff.Reason)]
+    [Fact]
     public async Task Rollback_never_deletes_through_a_link_at_the_package_root()
     {
         ProvisionCache();
@@ -1104,7 +1088,7 @@ public sealed class Pak146ModpackPackageTreeTests : IDisposable
         var result = await service.InstallAsync(sharedGame, Pack(), plan, cancellationToken: TestContext.Current.CancellationToken);
 
         Assert.False(result.Success);
-        Assert.Equal(PackageMaterializer.DisabledCode, result.Error);
+        Assert.Equal("Catalog.InstallBaseUnverified", result.Error);
         Assert.Equal("linked content", File.ReadAllText(Path.Combine(elsewhere, "keep.txt")));
         Assert.NotNull(new FileInfo(packageRoot).LinkTarget);
         Assert.False(Directory.Exists(StateRootOf(plan.PackageId!)));
@@ -1112,7 +1096,7 @@ public sealed class Pak146ModpackPackageTreeTests : IDisposable
 
     // The link is put where the materializer's staging tree goes ("<target>.partial"): the run
     // refuses it, and the cleanup leaves the link and its target alone.
-    [Fact(Skip = MaterializationOff.Reason)]
+    [Fact]
     public async Task Rollback_never_deletes_through_a_link_at_the_partial_name()
     {
         ProvisionCache();
@@ -1131,7 +1115,7 @@ public sealed class Pak146ModpackPackageTreeTests : IDisposable
         var result = await service.InstallAsync(sharedGame, Pack(), plan, cancellationToken: TestContext.Current.CancellationToken);
 
         Assert.False(result.Success);
-        Assert.Equal(PackageMaterializer.DisabledCode, result.Error);
+        Assert.Equal("Catalog.InstallBaseUnverified", result.Error);
         Assert.Equal("linked partial content", File.ReadAllText(Path.Combine(elsewhere, "keep.txt")));
         Assert.NotNull(new DirectoryInfo(foreignPartial).LinkTarget);
     }
@@ -1139,7 +1123,7 @@ public sealed class Pak146ModpackPackageTreeTests : IDisposable
     // PAK-146 review: with materialization disabled the run is refused before the source plan, and
     // no cleanup exists any more - a foreign ".partial" and a foreign staging directory are
     // byte-for-byte what they were, and no package tree or state root appears.
-    [Fact(Skip = MaterializationOff.Reason)]
+    [Fact]
     public async Task Refused_run_leaves_a_foreign_partial_and_source_state_untouched()
     {
         ProvisionCache();
@@ -1160,7 +1144,7 @@ public sealed class Pak146ModpackPackageTreeTests : IDisposable
         var result = await service.InstallAsync(sharedGame, Pack(), plan, cancellationToken: TestContext.Current.CancellationToken);
 
         Assert.False(result.Success);
-        Assert.Equal(PackageMaterializer.DisabledCode, result.Error);
+        Assert.Equal("Catalog.InstallBaseUnverified", result.Error);
         Assert.Equal(foreignBefore, TreeText(foreignPartial));
         Assert.Equal(sourceBefore, TreeText(sourceState));
         Assert.False(Directory.Exists(packageRoot));

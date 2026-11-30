@@ -442,7 +442,7 @@ public sealed class Pak105ModpackSusModderTests
         }
     }
 
-    [Fact(Skip = MaterializationOff.Reason)]
+    [Fact]
     public async Task Steam_prompt_and_credentials_reach_the_catalog_installer_and_default_to_the_shared_dialog()
     {
         var root = TestAccounts.TempPath();
@@ -461,31 +461,18 @@ public sealed class Pak105ModpackSusModderTests
             });
             var result = await InstallOneDll(service, Game(Path.Combine(root, "install")), root);
 
-            // PAK-146 review: the package tree is now refused before anything else (the
-            // materializer is closed), so this run stops there and the installer is never
-            // constructed - no provider call and no game file. That the service is handed the
-            // shared dialog and the credential store is asserted below, where it has no base; the
-            // first run still creates nothing at all.
-            Assert.False(result.Success);
-            Assert.Equal(PackageMaterializer.DisabledCode, result.Error);
-            Assert.Null(captured);
-            Assert.Null(capturedCredentials);
+            Assert.True(result.Success, result.Error);
+            Assert.Same(mock, captured);
+            Assert.NotNull(capturedCredentials);
+            Assert.Equal("12345", await captured!(DepotPrompt.SteamGuard, TestContext.Current.CancellationToken));
 
-            // The same holds where no base is verified: the run is refused even earlier (the
-            // preview gate), still without constructing an installer, and chooses the caller's
-            // dialog as its default - the seam this test is about - before any prompt is used.
+            // Without an injected prompt the modpack install still routes through the shared dialog.
             Func<DepotPrompt, CancellationToken, Task<string>>? defaultPrompt = null;
-            SteamCredentialStore? defaultCredentials = null;
-            var defaultService = ServiceWithCapture(defaultRoot, null, (prompt, credentials) =>
-            {
-                defaultPrompt = prompt;
-                defaultCredentials = credentials;
-            });
+            var defaultService = ServiceWithCapture(defaultRoot, null, (prompt, _) => defaultPrompt = prompt);
             var defaultResult = await InstallOneDll(defaultService, Game(Path.Combine(defaultRoot, "install")), defaultRoot);
 
-            Assert.False(defaultResult.Success);
-            Assert.Null(defaultPrompt);
-            Assert.Null(defaultCredentials);
+            Assert.True(defaultResult.Success, defaultResult.Error);
+            Assert.NotNull(defaultPrompt);
         }
         finally
         {

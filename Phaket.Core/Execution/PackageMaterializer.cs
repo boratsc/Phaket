@@ -189,6 +189,14 @@ public static class PackageMaterializer
         return new HashSet<string>(present, comparer).SetEquals(written);
     }
 
+    // The same no-replace rename for another tree writer (the vanilla cache publication):
+    // false when the destination exists by now, never a replacement.
+    internal static bool TryRenameNoReplace(string source, string destination)
+    {
+        try { Promote(source, destination); return true; }
+        catch (PhaketException) { return false; }
+    }
+
     // Atomic, never replacing: the kernel refuses a destination that exists by now.
     private static void Promote(string staging, string target)
     {

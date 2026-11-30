@@ -129,7 +129,6 @@ public sealed class DefinitionGameAdapter : IGameAdapter
         // and none of them shares a mutable list or dictionary with the caller. After Approve the
         // executor re-checks the plan it is given before every operation.
         plan = Snapshot(plan);
-        PlanExecutor.RefuseProvision([plan]);
         var journal = host.Approve(plan);
         foreach (var operation in plan.Operations)
         {

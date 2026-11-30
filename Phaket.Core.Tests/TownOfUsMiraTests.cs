@@ -20,6 +20,7 @@ public class TownOfUsMiraTests
     private sealed class FakeBaseGameSource : IBaseGameSource
     {
         public int Calls;
+        public bool Fail;
         public string? LastStore;
         public string? LastVersion;
 
@@ -28,6 +29,7 @@ public class TownOfUsMiraTests
             Calls++;
             LastStore = store;
             LastVersion = version;
+            if (Fail) return Task.FromResult(BaseGamePrepareResult.Fail("BASE_GAME_TOOL_FAILED", ("detail", "tool unavailable")));
             Directory.CreateDirectory(Path.Combine(targetDirectory, "Among Us_Data"));
             File.WriteAllText(Path.Combine(targetDirectory, "Among Us.exe"), $"vanilla-{store}-{version}");
             File.WriteAllText(Path.Combine(targetDirectory, "Among Us_Data", "globalgamemanagers"), "ggm");
@@ -192,13 +194,6 @@ public class TownOfUsMiraTests
         Assert.Throws<PhaketException>(() => VanillaCache.DirectoryFor(" ", "among-us", "steam", "2026.8.18"));
     }
 
-    // PAK-146 review: BLOCKED. This is the end-to-end copy of a provisioned vanilla into the game
-    // root plus the full mod pipeline on top of it; PackageMaterializer refuses the copy
-    // (fail-closed) and the provision is refused before the cache, so a run stops at the provision
-    // with PackageMaterializationDisabled. What still holds is asserted here: the plan asks for the
-    // fetch, no source is called for it, no entry is created and nothing is laid into the game root.
-    // Re-enable together with CopyOne (see the shortcut in PackageMaterializer) and restore the
-    // loader/mod/uninstall half of this test from git history at that point.
     [Fact]
     public void FullSteamPipeline_VanillaProvisionedOnce_CacheReused_UninstallKeepsVanilla()
     {
@@ -220,22 +215,38 @@ public class TownOfUsMiraTests
             Assert.True(plan1.RequiresDownload);
             var executor = new PlanExecutor(new PlanExecutionContext(game, profile, staging, packages, definition, recipe.Id, "p", state, source,
                 VanillaCacheRoot: Cache(root)));
-            var gameBefore = GameTree(game);
-            var error = Assert.Throws<PhaketException>(() =>
-                new InstallOrchestrator(executor).Run(plan1, cancellationToken: TestContext.Current.CancellationToken));
+            var journal = new InstallOrchestrator(executor).Run(plan1, cancellationToken: TestContext.Current.CancellationToken);
+            Assert.Equal(JournalState.Completed, journal.State);
+            Assert.Equal(1, source.Calls);
+            Assert.Equal("steam", source.LastStore);
+            Assert.Equal("2026.8.18", source.LastVersion);
 
-            Assert.Equal(PackageMaterializer.DisabledCode, error.Error.Code);
-            // The provision was refused before the cache: the pinned build was never fetched, so
-            // no entry exists (nothing was left behind that a later run could trust).
-            Assert.Equal(0, source.Calls);
-            var entry = VanillaCache.DirectoryFor(Cache(root), "among-us", "steam", "2026.8.18");
-            Assert.False(Directory.Exists(entry));
-            // Nothing was laid down over the user's game: no tree, no partial, no write.
-            Assert.Equal(gameBefore, GameTree(game));
+            // Vanilla + loader + FULL mod tree in place; marker stays out of the game tree.
+            Assert.Equal("vanilla-steam-2026.8.18", File.ReadAllText(Path.Combine(game, "Among Us.exe")));
+            Assert.True(File.Exists(Path.Combine(game, "Among Us_Data", "globalgamemanagers")));
+            // The mod pack's doorstop layer wins over the loader's (last-wins conflict).
+            Assert.Equal("tou-doorstop-x86", File.ReadAllText(Path.Combine(game, "winhttp.dll")));
+            Assert.Equal("tou-plugin", File.ReadAllText(Path.Combine(game, "BepInEx", "plugins", "TownOfUsMira.dll")));
+            Assert.Equal("mira-api", File.ReadAllText(Path.Combine(game, "BepInEx", "plugins", "MiraAPI.dll")));
+            Assert.Equal("reactor", File.ReadAllText(Path.Combine(game, "BepInEx", "plugins", "Reactor.dll")));
+            Assert.Equal("tou-cfg-file", File.ReadAllText(Path.Combine(game, "BepInEx", "config", "auavengers.tou.mira.cfg")));
+            Assert.False(File.Exists(Path.Combine(game, VanillaCache.MarkerFileName)));
+            Assert.True(executor.VerifyPlan(plan1).Succeeded);
 
-            // Second install of the SAME game version: no cache entry, so the download is planned
-            // again - the refusal is deterministic, not a one-off.
-            Assert.True(Plan().RequiresDownload);
+            // Second install of the SAME game version: cache hit, no download.
+            var plan2 = Plan();
+            Assert.False(plan2.RequiresDownload);
+
+            // Uninstalling the recipe removes everything IT owns — including the
+            // loader it installed — while the provisioned base game stays.
+            executor.Uninstall(recipe.Id);
+            Assert.False(File.Exists(Path.Combine(game, "BepInEx", "plugins", "TownOfUsMira.dll")));
+            Assert.False(File.Exists(Path.Combine(game, "BepInEx", "plugins", "MiraAPI.dll")));
+            Assert.False(File.Exists(Path.Combine(game, "BepInEx", "config", "auavengers.tou.mira.cfg")));
+            Assert.False(File.Exists(Path.Combine(game, "winhttp.dll")));
+            Assert.False(File.Exists(Path.Combine(game, "BepInEx", "core", "BepInEx.Unity.IL2CPP.dll")));
+            Assert.Equal("vanilla-steam-2026.8.18", File.ReadAllText(Path.Combine(game, "Among Us.exe")));
+            Assert.True(File.Exists(Path.Combine(game, "UnityPlayer.dll")));
         }
         finally { Directory.Delete(root, recursive: true); }
     }
@@ -246,10 +257,6 @@ public class TownOfUsMiraTests
             ? Directory.GetFiles(root, "*", SearchOption.AllDirectories).Order(StringComparer.Ordinal).ToArray()
             : [];
 
-    // PAK-146 review: a plan that carries a game.provision can no longer reach a failing tool -
-    // the provision is refused at the executor boundary (before the cache and the source). What
-    // this vector still proves is the refused plan: no source call, no cache entry, an untouched
-    // game tree and a rollback that leaves nothing behind.
     [Fact]
     public void MissingSourceFailsCleanlyAndRollbackKeepsGameTreeIntact()
     {
@@ -258,25 +265,19 @@ public class TownOfUsMiraTests
         {
             var (game, profile, staging, packages, state) = Sandbox(root);
             PutFakePacks(packages);
-            var source = new FakeBaseGameSource();
+            var source = new FakeBaseGameSource { Fail = true };
             var definition = Definition();
             var recipe = LocalVariant(Mira("1.7.3"));
             var plan = OperationPlanner.Plan(recipe, new PlannerContext("i", "p", game, profile, staging, packages, definition,
                 new PlanFacts("linux", "steam", "2026.8.18", OperationCatalog.Capabilities, _ => false,
-                    NoBepInEx, Arch: "x86", BuildId: 24302054),
-                VanillaCacheRoot: Cache(root)));
-            var executor = new PlanExecutor(new PlanExecutionContext(game, profile, staging, packages, definition, recipe.Id, "p", state, source,
-                VanillaCacheRoot: Cache(root)));
+                    new Dictionary<string, string> { ["bepinex"] = "6.0.700" }, Arch: "x86", BuildId: 24302054)));
+            var executor = new PlanExecutor(new PlanExecutionContext(game, profile, staging, packages, definition, recipe.Id, "p", state, source));
             var ex = Assert.Throws<PhaketException>(() => new InstallOrchestrator(executor).Run(plan, cancellationToken: TestContext.Current.CancellationToken));
-            Assert.Equal(PackageMaterializer.DisabledCode, ex.Error.Code);
-            // The refused provision called no source: no cache entry, nothing in the game tree.
-            Assert.Equal(0, source.Calls);
-            Assert.False(File.Exists(Path.Combine(VanillaCache.DirectoryFor(Cache(root), "among-us", "steam", "2026.8.18"),
-                VanillaCache.MarkerFileName)));
-            Assert.Empty(Directory.GetFileSystemEntries(game));
+            Assert.Equal(ErrorCodes.BaseGameToolFailed, ex.Error.Code);
+            Assert.Contains("tool unavailable", ex.Error.Parameters["detail"]);
 
-            // Refused before the journal: there is nothing to roll back.
-            Assert.Null(PlanExecutor.LoadJournal(profile));
+            var journal = PlanExecutor.LoadJournal(profile)!;
+            executor.Rollback(journal);
             Assert.Empty(Directory.GetFileSystemEntries(game));
         }
         finally { Directory.Delete(root, recursive: true); }

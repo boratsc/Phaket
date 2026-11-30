@@ -20,11 +20,10 @@ using Phaket.Views;
 
 namespace Phaket.Tests;
 
-// PAK-148: a plan that requires a materialization this build refuses (game.provision /
-// PACKAGE_MATERIALIZATION_DISABLED) is refused BEFORE the first side effect. The page says so
-// before the install, the catalog does not offer a closed gate as an install, and the words tell
-// "downloading the base" apart from "preparing the package". Fixtures and a temp app data only:
-// no network, no Steam, no real game.
+// PAK-148/149: the catalog page's run context - a stop, a choice change or a late answer never
+// lets one run's result land on another choice, and a stopped run writes nothing. (The gates that
+// refused the disabled materialization and base fetch are gone with their re-enable in 0.1.)
+// Fixtures and a temp app data only: no network, no Steam, no real game.
 // One class, no parallel run: the fixture switches the process-wide localization service and the
 // assembly already runs without test parallelization (AssemblyInfo).
 public sealed class Pak148MaterializationGateTests : IDisposable
@@ -392,83 +391,6 @@ public sealed class Pak148MaterializationGateTests : IDisposable
         finally { LocalizationService.Instance.CurrentLanguage = before; }
     }
 
-    // A catalog plan this build can only prepackage is refused on the page and the install button
-    // stays off for that pack. Nothing is fetched, written or registered.
-    [AvaloniaFact]
-    public async Task The_catalog_refuses_a_package_only_plan_and_stops_offering_its_install()
-    {
-        var transport = new CountingTransport();
-        var gameBefore = Snapshot(GameRoot);
-        // The real service, so the counter above is attached to the very transport the plan under
-        // test could fetch from. The base is already a verified cache, so preparation is refused by
-        // the engine's own gate (PackageMaterializer.DisabledCode) before any release query, any
-        // archive and any directory: the fixture handler must never be asked. The page makes its
-        // own catalog client, and the fixture's endpoint also answers releases (refused: an archive
-        // read fails the test), so no answer of the page can reach the real github.com.
-        SeedVerifiedCache();
-        var handler = new CountingHandler("example/pak148");
-        using var github = new HttpClient(handler);
-        var service = new ModpackInstallService(AppData, packageTransport: transport,
-            githubService: new GitHubReleaseService(github));
-        var viewModel = new ModpackCatalogViewModel(InstalledGame(), AppData, api: null, installer: service, autoLoad: false);
-        using var page = viewModel;
-        var pack = Pack();
-        viewModel.SelectedPack = pack;
-        Assert.True(viewModel.CanInstallButton);
-
-        await Run(viewModel.StartInstallCommand);
-        Assert.True(viewModel.IsFailureOpen, viewModel.InstallErrorKey);
-        Assert.Equal("Catalog.InstallPackageUnavailable", viewModel.InstallErrorKey);
-        // The panel draws the package words, never the engine's code: the refusal names no tree,
-        // so the page maps the code itself (both languages read from this same path).
-        Assert.Equal(Plaintext("Catalog.InstallPackageUnavailable"), viewModel.InstallErrorText);
-        Assert.DoesNotContain("PACKAGE_", viewModel.InstallErrorText, StringComparison.Ordinal);
-        // The plan names no tree, so the engine's code is not a detail: the panel draws no code.
-        Assert.Null(viewModel.InstallErrorDetail);
-        // The service refused before the package tree, so the run that read it has no "retry": one
-        // "Close".
-        Assert.True(viewModel.IsFailureFinal);
-        Assert.Equal(Plaintext("Catalog.Close"), viewModel.RetryLabel);
-        Assert.False(viewModel.IsPlanOpen);
-        Assert.False(viewModel.IsProgressOpen);
-        Assert.False(viewModel.IsInstallRunning);
-        Assert.False(viewModel.IsPlanPreparing);
-        Assert.False(viewModel.CanConfirmPlan);
-        // The gate is closed: the page's install button is not offered for that pack again, while
-        // another pack (or clearing the selection) still is.
-        Assert.False(viewModel.CanInstallButton);
-        Assert.True(viewModel.CanInstall);
-        // The card must not keep saying "you can install this modpack" after it stopped offering
-        // the button: that sentence would promise an install the page cannot start.
-        Assert.True(viewModel.IsInstallRefused);
-        Assert.Equal(Plaintext("Catalog.ReadyRefusedTitle"), viewModel.ReadyTitle);
-        Assert.NotEqual(Plaintext("Catalog.ReadyTitle"), viewModel.ReadyTitle);
-        // The rejected card names the reason that stopped this pack, not a placeholder: the
-        // sentence the closed panel starts with, where the install button would have been.
-        var reason = Plaintext("Catalog.InstallPackageUnavailable");
-        Assert.Equal(Plaintext("Catalog.ReadyRefusedDescription").Replace("{reason}", reason[..(reason.IndexOf(". ", StringComparison.Ordinal) + 1)], StringComparison.Ordinal),
-            viewModel.ReadyDescription);
-        Assert.NotEqual(viewModel.ReadyTitle, viewModel.ReadyDescription);
-        // The other pack is its own question: the button comes back for it, because nothing said its
-        // plan cannot be installed. Whether its plan can is decided by planning it, not by this page.
-        var other = Pack();
-        viewModel.SelectPackCommand.Execute(other);
-        Assert.True(viewModel.CanInstallButton);
-        Assert.False(viewModel.IsInstallRefused);
-        Assert.Equal(Plaintext("Catalog.ReadyTitle"), viewModel.ReadyTitle);
-        viewModel.SelectPackCommand.Execute(pack);
-        Assert.False(viewModel.CanInstallButton);
-        Assert.Equal(Plaintext("Catalog.ReadyRefusedTitle"), viewModel.ReadyTitle);
-
-        // The refusal happened before every effect: no install, no package fetch and no release
-        // query (the early gate answers before it reads the pack). The base read is the local cache.
-        Assert.Equal(0, transport.Calls);
-        Assert.Equal(0, handler.Calls);
-        Assert.Equal(gameBefore, Snapshot(GameRoot));
-        Assert.Empty(new InstallRegistry(Path.Combine(AppData, "installs.json")).ForGame(GameId));
-        Assert.Equal("<absent>", Snapshot(Path.Combine(AppData, "state")));
-    }
-
     // The real service against fakes: the installation is not the cached build (a changed game
     // file), so the prepare answers its own "base unverified" reason before the package tree. That
     // answer may be retried, and a retry goes through the page's gate: no install, and the reason
@@ -535,106 +457,6 @@ public sealed class Pak148MaterializationGateTests : IDisposable
                 Assert.Equal(gameBefore, Snapshot(GameRoot));
                 Assert.Equal(cacheBefore, Snapshot(CacheEntry));
                 Assert.Empty(new InstallRegistry(Path.Combine(AppData, "installs.json")).ForGame(GameId));
-            }
-            finally { viewModel.Dispose(); }
-        }
-        finally { LocalizationService.Instance.CurrentLanguage = before; }
-    }
-
-    // A plan the real service finalizes over the pack's own mods: it read the catalog and the pack's
-    // archives and stopped before the package tree. That run is final and keeps the plan's own reason,
-    // so neither Close nor Retry may re-read it, and the install button is not offered again.
-    [AvaloniaTheory]
-    [InlineData("pl-PL")]
-    [InlineData("en")]
-    public async Task A_plan_blocked_after_reading_is_final_and_its_own_reason_stays(string language)
-    {
-        var before = LocalizationService.Instance.CurrentLanguage;
-        try
-        {
-            LocalizationService.Instance.CurrentLanguage = language;
-            var installer = new RefusedOverModsInstaller();
-            var viewModel = new ModpackCatalogViewModel(InstalledGame(), AppData, api: null, installer: installer, autoLoad: false);
-            var pack = Pack();
-            viewModel.SelectedPack = pack;
-            try
-            {
-                await Run(viewModel.StartInstallCommand);
-                Assert.True(viewModel.IsFailureOpen, viewModel.InstallErrorKey);
-                Assert.Equal("Catalog.InstallPackageUnavailable", viewModel.InstallErrorKey);
-                // The plan was read, so the panel quotes that reason and offers one "Close".
-                Assert.Equal(LocalizationService.Instance[ModReasonKey], viewModel.InstallErrorText);
-                Assert.True(viewModel.IsFailureFinal);
-                Assert.Equal(LocalizationService.Instance["Catalog.Close"], viewModel.RetryLabel);
-                Assert.False(viewModel.CanInstallButton);
-                Assert.True(viewModel.IsInstallRefused);
-                Assert.Equal(0, installer.InstallCalls);
-
-                // The plan was read, so the card quotes that reason and not a generic sentence.
-                var shown = LocalizationService.Instance[ModReasonKey];
-                var end = shown.IndexOf(". ", StringComparison.Ordinal);
-                Assert.Equal(LocalizationService.Instance["Catalog.ReadyRefusedDescription"].Replace("{reason}",
-                    end < 0 ? shown : shown[..(end + 1)], StringComparison.Ordinal), viewModel.ReadyDescription);
-
-                // Close keeps the answer on the page; Retry of a final answer only closes it: a
-                // refused pack is never prepared (or installed) a second time.
-                viewModel.CloseFailureCommand.Execute(null);
-                Assert.False(viewModel.IsFailureOpen);
-                Assert.False(viewModel.CanInstallButton);
-                await Run(viewModel.RetryInstallCommand);
-                Assert.False(viewModel.IsFailureOpen);
-                Assert.Equal(1, installer.PrepareCalls);
-                Assert.Equal(0, installer.InstallCalls);
-                Assert.False(viewModel.IsInstallRunning);
-                Assert.False(viewModel.IsPlanPreparing);
-            }
-            finally { viewModel.Dispose(); }
-        }
-        finally { LocalizationService.Instance.CurrentLanguage = before; }
-    }
-
-    // The engine's own code is a read plan's reason, and it is never drawn: no detail, the page's
-    // own words, one "Close". The card quotes the page's words (nothing of the pack was written).
-    [AvaloniaTheory]
-    [InlineData("pl-PL")]
-    [InlineData("en")]
-    public async Task An_engine_code_on_a_read_plan_is_mapped_and_never_drawn(string language)
-    {
-        var before = LocalizationService.Instance.CurrentLanguage;
-        try
-        {
-            LocalizationService.Instance.CurrentLanguage = language;
-            var installer = new EngineCodeInstaller();
-            var viewModel = new ModpackCatalogViewModel(InstalledGame(), AppData, api: null, installer: installer, autoLoad: false);
-            try
-            {
-                viewModel.SelectedPack = Pack();
-
-                await Run(viewModel.StartInstallCommand);
-
-                Assert.True(viewModel.IsFailureOpen, viewModel.InstallErrorKey);
-                Assert.Equal("Catalog.InstallPackageUnavailable", viewModel.InstallErrorKey);
-                Assert.Null(viewModel.InstallErrorDetail);
-                Assert.Equal(Plaintext("Catalog.InstallPackageUnavailable"), viewModel.InstallErrorText);
-                Assert.DoesNotContain(PackageMaterializer.DisabledCode, viewModel.InstallErrorText, StringComparison.Ordinal);
-                Assert.DoesNotContain("PACKAGE_", viewModel.InstallErrorText, StringComparison.Ordinal);
-                Assert.True(viewModel.IsFailureFinal);
-                Assert.Equal(Plaintext("Catalog.Close"), viewModel.RetryLabel);
-                Assert.False(viewModel.CanInstallButton);
-                Assert.True(viewModel.IsInstallRefused);
-                var shown = Plaintext("Catalog.InstallPackageUnavailable");
-                Assert.Equal(Plaintext("Catalog.ReadyRefusedDescription").Replace("{reason}",
-                    shown[..(shown.IndexOf(". ", StringComparison.Ordinal) + 1)], StringComparison.Ordinal), viewModel.ReadyDescription);
-                Assert.Equal(0, installer.InstallCalls);
-
-                // Nothing is planned a second time: the parked answer is the page's own words.
-                viewModel.CloseFailureCommand.Execute(null);
-                await Run(viewModel.StartInstallCommand);
-                Assert.True(viewModel.IsFailureOpen);
-                Assert.Equal("Catalog.InstallPackageUnavailable", viewModel.InstallErrorKey);
-                Assert.Null(viewModel.InstallErrorDetail);
-                Assert.Equal(Plaintext("Catalog.InstallPackageUnavailable"), viewModel.InstallErrorText);
-                Assert.Equal(0, installer.InstallCalls);
             }
             finally { viewModel.Dispose(); }
         }
@@ -1138,83 +960,6 @@ public sealed class Pak148MaterializationGateTests : IDisposable
         }
     }
 
-    // before any install, so it is final (one "Close"), and the same re-entry rules hold: neither
-    // Close, Retry nor the install entry may plan, fetch or write a second time.
-    [AvaloniaFact]
-    public async Task A_refused_base_fetch_is_final_and_a_later_entry_neither_plans_nor_fetches()
-    {
-        var before = LocalizationService.Instance.CurrentLanguage;
-        try
-        {
-            LocalizationService.Instance.CurrentLanguage = "en";
-            // No provider at all: a run that reached for the base would fail this test instead of
-            // silently doing nothing, and the page's own answer is the one under test.
-            var service = new ModpackInstallService(AppData);
-            var viewModel = new ModpackCatalogViewModel(InstalledGame(), AppData, api: null, installer: service, autoLoad: false);
-            var pack = Pack();
-            viewModel.SelectedPack = pack;
-            var gameBefore = Snapshot(GameRoot);
-
-            await Run(viewModel.StartInstallCommand);
-            Assert.True(viewModel.IsFailureOpen);
-            Assert.Equal("Catalog.InstallBaseFetchUnavailable", viewModel.InstallErrorKey);
-            Assert.True(viewModel.IsFailureFinal);
-            Assert.Equal(LocalizationService.Instance["Catalog.Close"], viewModel.RetryLabel);
-            Assert.False(viewModel.CanInstallButton);
-            Assert.True(viewModel.IsInstallRefused);
-            Assert.False(viewModel.IsPlanOpen);
-            Assert.False(viewModel.IsInstallRunning);
-            Assert.False(viewModel.IsPlanPreparing);
-            var staged = Writes(AppData);
-
-            // Close does not unlock the remembered refusal, and Retry of a final answer only closes
-            // the panel: no entry of a refused pack plans, fetches or writes a second time.
-            viewModel.CloseFailureCommand.Execute(null);
-            Assert.False(viewModel.IsFailureOpen);
-            Assert.False(viewModel.CanInstallButton);
-            await Run(viewModel.RetryInstallCommand);
-            Assert.False(viewModel.IsFailureOpen);
-            Assert.False(viewModel.IsInstallRunning);
-            Assert.False(viewModel.IsPlanPreparing);
-
-            // Retry is not offered for a panel nobody sees; opening it again shows the same answer.
-            await Run(viewModel.StartInstallCommand);
-            Assert.True(viewModel.IsFailureOpen);
-            Assert.Equal("Catalog.InstallBaseFetchUnavailable", viewModel.InstallErrorKey);
-            Assert.False(viewModel.IsInstallRunning);
-
-            // Nothing fetched, no registry row, no cache entry, no write of any kind.
-            Assert.Equal(gameBefore, Snapshot(GameRoot));
-            Assert.False(Directory.Exists(CacheEntry));
-            Assert.Empty(new InstallRegistry(Path.Combine(AppData, "installs.json")).ForGame(GameId));
-            Assert.Equal("<absent>", Snapshot(Path.Combine(AppData, "state")));
-            Assert.Equal(staged, Writes(AppData));
-            viewModel.Dispose();
-        }
-        finally { LocalizationService.Instance.CurrentLanguage = before; }
-    }
-
-    // A fetched-only preview is refused first and for its own reason: the base download is also off
-    // in this build, so that consent must never be offered as if it could run.
-    [AvaloniaFact]
-    public async Task The_catalog_refuses_the_disabled_base_fetch_with_its_own_words()
-    {
-        var service = new ModpackInstallService(AppData, packageTransport: new CountingTransport());
-        var viewModel = new ModpackCatalogViewModel(InstalledGame(), AppData, api: null, installer: service, autoLoad: false);
-        viewModel.SelectedPack = Pack();
-
-        await viewModel.StartInstallCommand.ExecuteAsync(null);
-        Dispatcher.UIThread.RunJobs();
-
-        Assert.Equal("Catalog.InstallBaseFetchUnavailable", viewModel.InstallErrorKey);
-        Assert.True(viewModel.IsFailureFinal);
-        Assert.False(viewModel.IsPlanOpen);
-        // Not the package reason: the two disabled features are never the same words.
-        Assert.NotEqual(LocalizationService.Instance["Catalog.InstallPackageUnavailable"],
-            LocalizationService.Instance[viewModel.InstallErrorKey!]);
-        viewModel.Dispose();
-    }
-
     // A recipe without any provision plans and installs exactly as before; the page never claims
     [AvaloniaFact]
     public async Task A_file_only_recipe_is_not_mistaken_for_a_refused_materialization()
@@ -1282,58 +1027,4 @@ public sealed class Pak148MaterializationGateTests : IDisposable
         finally { LocalizationService.Instance.CurrentLanguage = before; }
     }
 
-    // After the failure panel is closed, the page says where the install would have been what
-    // stopped this pack - once (the card), not twice (a failure text left behind on the page) - in
-    // both languages at the target sizes: the drawn page is what a user reads next.
-    [AvaloniaTheory]
-    [InlineData("pl-PL", 1280, 800)]
-    [InlineData("en", 800, 600)]
-    [InlineData("pl-PL", 1180, 720)]
-    [InlineData("en", 1280, 720)]
-    public async Task The_catalog_page_keeps_the_package_refusal_as_its_status(string language, int width, int height)
-    {
-        var before = LocalizationService.Instance.CurrentLanguage;
-        try
-        {
-            LocalizationService.Instance.CurrentLanguage = language;
-            var service = new ModpackInstallService(AppData);
-            var viewModel = new ModpackCatalogViewModel(InstalledGame(), AppData, api: null,
-                installer: service, autoLoad: false);
-            viewModel.SelectedPack = Pack();
-            await Run(viewModel.StartInstallCommand);
-            Assert.True(viewModel.IsFailureOpen);
-            // The real answer for a missing build: the download is off, so the pack is refused.
-            Assert.Equal("Catalog.InstallBaseFetchUnavailable", viewModel.InstallErrorKey);
-            Assert.True(viewModel.IsFailureFinal);
-            Assert.False(viewModel.IsPlanOpen);
-            viewModel.CloseFailureCommand.Execute(null);
-            Assert.False(viewModel.IsFailureOpen);
-
-            var window = new Window { Width = width, Height = height, Content = new ModpackCatalogView { DataContext = viewModel } };
-            window.Show();
-            Dispatcher.UIThread.RunJobs();
-            RenderArtifacts.Save(window, $"51-catalog-package-unavailable-{language}-{width}x{height}");
-            var drawn = Shown(window);
-            window.Close();
-
-            // The card says why in the words that stopped this pack (the reason the closed panel
-            // named), where the install button is not offered.
-            var reason = language == "pl-PL" ? "Pobranie wymaganej wersji gry jest tymczasowo wyłączone"
-                : "Downloading the required game version is temporarily disabled";
-            Assert.Contains(drawn, text => text.Contains(reason, StringComparison.Ordinal));
-                // The reason on the page is the shorter form, not the whole failure sentence.
-            Assert.DoesNotContain(drawn, text => text.Contains(language == "pl-PL"
-                ? "Twoja gra nie została zmieniona" : "Your game was not changed", StringComparison.Ordinal));
-            // The card does not promise an install the page stopped offering.
-            var refusedTitle = language == "pl-PL" ? "Ten pakiet nie może zostać teraz zainstalowany"
-                : "This modpack cannot be installed right now";
-            var readyTitle = language == "pl-PL" ? "Możesz zainstalować pakiet" : "You can install this modpack";
-            Assert.Contains(drawn, text => text.Contains(refusedTitle, StringComparison.Ordinal));
-            Assert.DoesNotContain(drawn, text => text.Contains(readyTitle, StringComparison.Ordinal));
-            Assert.DoesNotContain(drawn, text => text.Contains(language == "pl-PL"
-                ? "Nie udało się pobrać wymaganej wersji gry" : "The required game version could not be downloaded", StringComparison.Ordinal));
-            viewModel.Dispose();
-        }
-        finally { LocalizationService.Instance.CurrentLanguage = before; }
-    }
 }

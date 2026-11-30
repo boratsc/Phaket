@@ -60,7 +60,7 @@ public sealed class PlanExecutor : IPlanExecutorHost, IPlanLifecycle
     // PAK-146 review: the window between "the host accepted the plan" and "the executor runs" is an
     // argument on purpose (a process-wide hook would not say which plan it belongs to). A test
     // uses it to drop or swap the cache there; production passes nothing. It adds no check — the
-    // plan entry (RefuseProvisionPlan) is what refuses, and it runs after this hook.
+    // executor's own guards (cache, overlap, publication) are what decide, after this hook.
     public PlanExecutor(PlanExecutionContext context, Action<string>? faultHook = null, Action? acceptedPlan = null)
     {
         acceptedPlan?.Invoke();
@@ -82,43 +82,13 @@ public sealed class PlanExecutor : IPlanExecutorHost, IPlanLifecycle
 
     // Save backup before the first write. InstallOrchestrator asks through IPlanLifecycle;
     // Execute asks the same instance directly, so a host that skips Approve is covered too.
-    PlanApproval IPlanLifecycle.Begin(OperationPlan plan)
-    {
-        RefuseProvisionPlan(plan);
-        return Lifecycle.Begin(plan);
-    }
-
-    // PAK-146 review: CopyOne is refused, so a plan with game.provision can only ever fail at that
-    // operation — after the save backup, the journal and every operation before it. The refusal
-    // therefore comes first, at EVERY entry this class has (lifecycle Begin, orchestrator
-    // BeginWithAnswer, Approve, Execute, Complete and each ExecuteOperation), so the backup, the journal,
-    // the earlier operations and any receipt never happen. Same rule, same code as the
-    // per-operation line in ExecuteOperation; a plan without a provision passes.
-    //
-    // The whole attempt is one transaction from the caller's view: InstallPreparation carries
-    // several plans, and its failure path rolls back everything it ran (journal, registry,
-    // profile). A plan 3 of 4 refused by preflight would therefore delete plans 1-2, so the
-    // attempt-wide entry (Approve) refuses when ANY plan of the attempt carries a provision.
-    // The list is read ONCE into an array: a plan that appends an operation between the check
-    // and the run is caught by the same check in ExecuteOperation, never run unchecked.
-    private void RefuseProvisionPlan(OperationPlan plan) => RefuseProvision([plan]);
-
-    // The one implementation, also used by the host that runs several plans as one attempt: a
-    // plan whose operations (as they are NOW) contain a refused provision is refused with the
-    // executor's code, so none of the attempt's plans has written when a later one is refused.
-    public static void RefuseProvision(IReadOnlyList<OperationPlan> attempt)
-    {
-        foreach (var plan in attempt.ToArray())
-            if (plan.Operations.ToArray().FirstOrDefault(o => o.Kind == "game.provision") is { } provision)
-                throw PackageMaterializer.Disabled(provision.TargetPath);
-    }
+    PlanApproval IPlanLifecycle.Begin(OperationPlan plan) => Lifecycle.Begin(plan);
 
     // The orchestrator's entry: the save backup still runs, and the user's answer (null when the
     // dialog was cancelled) says whether an undecided conflict may block the transaction.
     internal PlanApproval BeginWithAnswer(OperationPlan plan, IReadOnlyDictionary<string, ConflictDecision>? decisions,
         CancellationToken ct)
     {
-        RefuseProvisionPlan(plan); // before the save backup, as on the IPlanLifecycle entry
         return Lifecycle.BeginAsync(plan, ct: ct, waitsForDecision: decisions is null).GetAwaiter().GetResult().Approval;
     }
 
@@ -134,9 +104,6 @@ public sealed class PlanExecutor : IPlanExecutorHost, IPlanLifecycle
     {
         if (plan.Operations.Count == 0)
             throw new PhaketException(ErrorCodes.ValidationFailed, ("detail", "Cannot execute an empty plan."));
-        // Before the journal file exists: an adapter or host that approves first would otherwise
-        // overwrite the journal of a real transaction and plan writes it cannot finish.
-        RefuseProvisionPlan(plan);
         var journal = new ExecutionJournal(ExecutionJournal.CurrentSchemaVersion,
             Guid.NewGuid().ToString("N"), plan.PlanId, JournalState.Approved, []);
         Persist(journal);
@@ -148,9 +115,6 @@ public sealed class PlanExecutor : IPlanExecutorHost, IPlanLifecycle
     {
         if (journal.State is not (JournalState.Approved or JournalState.Interrupted or JournalState.Failed or JournalState.Executing))
             throw new PhaketException(ErrorCodes.ValidationFailed, ("detail", $"journal state {journal.State} cannot execute"));
-        // Before the save backup below and every write: a plan that carries a refused provision
-        // never starts a transaction (see RefuseProvisionPlan).
-        RefuseProvisionPlan(plan);
         using var gate = LockInstallation();
         var executionStarted = journal.State == JournalState.Executing;
         try
@@ -197,9 +161,6 @@ public sealed class PlanExecutor : IPlanExecutorHost, IPlanLifecycle
 
     public ExecutionJournal Complete(OperationPlan plan, ExecutionJournal journal)
     {
-        // PAK-146 review: a journal completed from here still writes the Completed journal and the
-        // baseline, so a plan with a refused provision never completes a transaction around it.
-        RefuseProvisionPlan(plan);
         foreach (var verify in plan.Verification)
             VerifyOperation(verify);
         journal = journal with { State = JournalState.Completed };
@@ -339,13 +300,6 @@ public sealed class PlanExecutor : IPlanExecutorHost, IPlanLifecycle
         var existing = entries.FirstOrDefault(e => e.Intent.OpId == opId);
         if (existing is { Verified: true }) return journal; // resume: idempotent skip
 
-        // PAK-146 review: a provision ends in PlanExecutor.CopyVanilla, which is fail-closed while
-        // PackageMaterializer refuses the per-file copy, so the operation can never write a game
-        // file. Refused before the cache, the lock, the staging, the source and the journal: no
-        // fetch/promote may run for a plan that cannot be finished, and no game.provision entry is
-        // recorded. Any policy (null included) hits this line; only a remove of that refusal opens it.
-        if (operation.Kind == "game.provision")
-            throw PackageMaterializer.Disabled(operation.TargetPath);
         var ledger = OwnershipLedger.Load(ledgerPath);
         journal = journal with { State = JournalState.Executing };
         try
@@ -720,7 +674,10 @@ public sealed class PlanExecutor : IPlanExecutorHost, IPlanLifecycle
         }
         finally
         {
-            if (System.IO.Directory.Exists(staging)) System.IO.Directory.Delete(staging, recursive: true);
+            // The staging tree sits under the cache key this run holds the lock for; a link there
+            // is not ours and is never deleted through (a recursive delete would follow it).
+            if (System.IO.Directory.Exists(staging) && !BareTree.IsLink(staging) && BareTree.IsPlainPath(staging))
+                System.IO.Directory.Delete(staging, recursive: true);
         }
     }
 
@@ -832,14 +789,6 @@ public sealed class PlanExecutor : IPlanExecutorHost, IPlanLifecycle
     // tree: no package is built from an entry whose content cannot be established.
     private IReadOnlyList<string> CopyVanilla(string cacheDir, OwnershipLedger ledger)
     {
-        // PAK-146 review: unreachable while CopyOne is refused (the operation is refused before
-        // this method runs). Kept honest for the re-enable: it goes through PackageMaterializer.
-        // CopyOne, which is fail-closed for now (a single-file write into an existing tree is the
-        // same name race as the tree build). Refused before the first CaptureBase, so a provision
-        // plan fails with this one code and no half-copied game root.
-        // shortcut: drop with CopyOne's refusal, when handle-based writes land.
-        throw PackageMaterializer.Disabled(context.GameRoot);
-#pragma warning disable CS0162 // the copy below is kept for the re-enable of CopyOne
         var created = new List<string>();
         // The real trees, not the lexical names: a link on either side would hide an overlap.
         // The root link itself is legitimate (it resolves to the same place) and not refused.
@@ -864,7 +813,6 @@ public sealed class PlanExecutor : IPlanExecutorHost, IPlanLifecycle
         }
         ledger.Save(ledgerPath);
         return created;
-#pragma warning restore CS0162
     }
 
     // Game content of the cache entry, refusing links (a link is not game content, and copying

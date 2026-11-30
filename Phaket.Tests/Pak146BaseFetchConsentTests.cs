@@ -329,57 +329,46 @@ public sealed class Pak146BaseFetchConsentTests : IDisposable
         Assert.Equal(vanillaBefore, Snapshot(VanillaRoot));
     }
 
-    // PAK-146 fail-closed: automatic base provisioning is disabled, so accepting a preview
-    // refuses before the lock, the staging directory, the provider and the prompt. Nothing is
-    // fetched, written or registered: the base is simply not available this way yet.
+    // Accepting the preview fetches the ONE pinned build into the shared cache (never the game
+    // folder) and answers with the full plan: that plan is the next, separate consent.
     [Fact]
-    public async Task Accepting_the_preview_is_refused_before_any_lock_staging_or_fetch()
+    public async Task Accepting_the_preview_fetches_the_pinned_build_and_answers_with_the_full_plan()
     {
         var provisioner = new Provisioner();
-        var prompts = 0;
-        var service = Service(provisioner, prompts);
+        var service = Service(provisioner);
         var vanillaBefore = Snapshot(VanillaRoot);
         var preview = await service.PrepareAsync(Game(), Pack(), TestContext.Current.CancellationToken);
         Assert.True(preview.BaseFetchRequired);
 
-        var refused = await service.InstallAsync(Game(), Pack(), preview, cancellationToken: TestContext.Current.CancellationToken);
+        var fetched = await service.InstallAsync(Game(), Pack(), preview, cancellationToken: TestContext.Current.CancellationToken);
 
-        // A preview accepted in this build cannot end in an install: no package tree is built
-        // here, and a run without one writes nothing. Which disabled feature answers first is not
-        // the contract; that the stage is None and every file is untouched is.
-        Assert.NotEqual(ModpackInstallStage.Installed, refused.Stage);
-        Assert.False(Directory.Exists(Path.Combine(AppData, "state", "packages", GameId)));
-        Assert.Null(refused.Plan);
-        // No provider call, no Steam prompt, no cache entry, no lock, no staging left behind.
-        Assert.Equal(0, provisioner.Calls);
-        Assert.Equal(0, prompts);
-        Assert.False(Directory.Exists(CacheEntry));
-        Assert.Null(VanillaTree.Verify(CacheEntry, "steam", Version));
-        Assert.False(Directory.Exists(Path.Combine(CacheRoot, GameId, "steam")));
-        Assert.Equal(vanillaBefore, Snapshot(VanillaRoot));
+        Assert.True(fetched.Success, fetched.Error);
+        Assert.Equal(ModpackInstallStage.Fetched, fetched.Stage);
+        Assert.True(fetched.Plan is { CanInstall: true, BaseFetchRequired: false }, fetched.Plan?.BlockReason);
+        Assert.Equal(1, provisioner.Calls);
+        Assert.NotNull(VanillaTree.Verify(CacheEntry, "steam", Version, Manifest));
+        Assert.Equal(vanillaBefore, Snapshot(VanillaRoot)); // the game folder is never written
+        Assert.False(Directory.Exists(Path.Combine(AppData, "state", "packages", GameId)) &&
+            Directory.EnumerateFileSystemEntries(Path.Combine(AppData, "state", "packages", GameId)).Any(),
+            "the fetch builds no package tree; only the full plan's consent does");
         Assert.Empty(new InstallRegistry(Path.Combine(AppData, "installs.json")).ForGame(GameId));
-        Assert.True(OnlySeededProfiles());
     }
 
-    // A fetcher that would succeed cannot turn the refusal into a write: the guard returns before
-    // the fetcher is ever constructed or called.
+    // The provider is asked for exactly the build the preview named.
     [Fact]
-    public async Task A_preview_never_reaches_a_working_provider()
+    public async Task The_provider_is_asked_for_the_pinned_build_only()
     {
         var provisioner = new Provisioner();
         var service = Service(provisioner);
         var preview = await service.PrepareAsync(Game(), Pack(), TestContext.Current.CancellationToken);
 
-        var refused = await service.InstallAsync(Game(), Pack(), preview, cancellationToken: TestContext.Current.CancellationToken);
+        var fetched = await service.InstallAsync(Game(), Pack(), preview, cancellationToken: TestContext.Current.CancellationToken);
 
-        Assert.True(refused.Error is "Catalog.InstallBaseFetchUnavailable" or PackageMaterializer.DisabledCode,
-            refused.Error);
-        Assert.False(refused.Success);
-        Assert.Equal(ModpackInstallStage.None, refused.Stage);
-        Assert.Equal(0, provisioner.Calls);
-        Assert.Null(provisioner.LastVersion);
-        Assert.Null(provisioner.LastManifest);
-        Assert.False(Directory.Exists(CacheEntry));
+        Assert.True(fetched.Success, fetched.Error);
+        Assert.Equal(1, provisioner.Calls);
+        Assert.Equal(Version, provisioner.LastVersion);
+        Assert.Equal(Manifest, provisioner.LastManifest);
+        Assert.Equal(preview.BaseDepotId, provisioner.LastDepot);
     }
 
     // PAK-146 fail-closed: a preview the host filled in by hand names no execution context, so
@@ -397,17 +386,15 @@ public sealed class Pak146BaseFetchConsentTests : IDisposable
         Assert.False(Directory.Exists(CacheEntry));
     }
 
-    // PAK-146 review: a verified cache still needs no fetch and no provider, but materializing
-    // the package tree is disabled, so the run is refused with the readable reason and writes
-    // nothing: no tree, no state, no entry.
-    [Fact(Skip = MaterializationOff.Reason)]
-    public async Task A_verified_cache_needs_no_fetch_and_the_disabled_run_writes_nothing()
+    // A verified cache needs no fetch: the run builds the package tree beside the game from it.
+    [Fact]
+    public async Task A_verified_cache_needs_no_fetch_and_the_run_builds_the_package_beside_the_game()
     {
         ProvisionVerifiedCache();
         var cacheBefore = Snapshot(CacheEntry);
+        var vanillaBefore = Snapshot(VanillaRoot);
         var provisioner = new Provisioner();
         var service = Service(provisioner);
-        // One game instance for prepare and install, as the page holds it.
         var game = Game();
 
         var plan = await service.PrepareAsync(game, Pack(), TestContext.Current.CancellationToken);
@@ -415,15 +402,12 @@ public sealed class Pak146BaseFetchConsentTests : IDisposable
         Assert.True(plan.CanInstall, plan.BlockReason);
         var result = await service.InstallAsync(game, Pack(), plan, cancellationToken: TestContext.Current.CancellationToken);
 
-        Assert.False(result.Success);
-        // The base is cached; what is off is preparing the package. The refusal names that, not
-        // a download nothing here ever needed.
-        Assert.Equal(PackageMaterializer.DisabledCode, result.Error);
+        Assert.True(result.Success, result.Error);
         Assert.Equal(0, provisioner.Calls);
         Assert.Equal(cacheBefore, Snapshot(CacheEntry));
-        Assert.False(Directory.Exists(Path.Combine(AppData, "state", "packages", GameId, plan.PackageId!)));
-        Assert.Empty(new InstallRegistry(Path.Combine(AppData, "installs.json")).ForGame(GameId));
-        Assert.True(OnlySeededProfiles());
+        Assert.Equal(vanillaBefore, Snapshot(VanillaRoot));
+        Assert.True(File.Exists(Path.Combine(AppData, "state", "packages", GameId, plan.PackageId!, "Among Us.exe")));
+        Assert.NotEmpty(new InstallRegistry(Path.Combine(AppData, "installs.json")).ForGame(GameId));
     }
 
     // Writes a verified cache entry from the installation's own files, marker last: exactly what a
@@ -477,7 +461,7 @@ public sealed class Pak146BaseFetchConsentTests : IDisposable
     }
 
     [Fact]
-    public async Task A_provider_that_would_fail_is_never_called_and_leaves_no_staging()
+    public async Task A_failing_provider_publishes_nothing_and_leaves_no_staging()
     {
         var provisioner = new Provisioner { Fail = true };
         var service = Service(provisioner);
@@ -487,12 +471,10 @@ public sealed class Pak146BaseFetchConsentTests : IDisposable
         var result = await service.InstallAsync(Game(), Pack(), preview, cancellationToken: TestContext.Current.CancellationToken);
 
         Assert.False(result.Success);
-        Assert.True(result.Error is "Catalog.InstallBaseFetchUnavailable" or PackageMaterializer.DisabledCode,
-            result.Error);
-        Assert.Equal(0, provisioner.Calls);
-        Assert.Null(VanillaTree.Verify(CacheEntry, "steam", Version));
+        Assert.Equal(ErrorCodes.ArtifactDownloadUnavailable, result.Error);
+        Assert.Equal(1, provisioner.Calls);
         Assert.False(Directory.Exists(CacheEntry));
-        Assert.False(Directory.Exists(Path.Combine(CacheRoot, GameId, "steam")));
+        Assert.Empty(Directory.GetDirectories(CacheRoot, "*staging*", SearchOption.AllDirectories));
         Assert.Equal(vanillaBefore, Snapshot(VanillaRoot));
         Assert.Empty(new InstallRegistry(Path.Combine(AppData, "installs.json")).ForGame(GameId));
     }
@@ -587,10 +569,8 @@ public sealed class Pak146BaseFetchConsentTests : IDisposable
         Assert.False(Directory.Exists(CacheEntry));
     }
 
-    // A provider that would report an incomplete fetch is never called: the guard refuses first, so
-// no staging and no promotion is even attempted.
     [Fact]
-    public async Task An_incomplete_provider_is_never_reached()
+    public async Task An_incomplete_fetch_is_never_published()
     {
         var provisioner = new Provisioner { MissingFile = true };
         var service = Service(provisioner);
@@ -598,17 +578,13 @@ public sealed class Pak146BaseFetchConsentTests : IDisposable
 
         var result = await service.InstallAsync(Game(), Pack(), preview, cancellationToken: TestContext.Current.CancellationToken);
 
+        // A fetch that is not exactly this installation's build is never published.
         Assert.False(result.Success);
-        // Either disabled feature may answer (the base fetch or the package preparation); which
-        // one depends on the check's order, and both are honest. What matters: no provider call
-        // and nothing on disk.
-        Assert.True(result.Error is "Catalog.InstallBaseFetchUnavailable" or PackageMaterializer.DisabledCode,
-            result.Error);
+        Assert.Equal("Catalog.InstallBaseUnverified", result.Error);
         Assert.Null(result.Plan);
-        Assert.Equal(0, provisioner.Calls);
-        Assert.Null(VanillaTree.Verify(CacheEntry, "steam", Version, Manifest));
+        Assert.Equal(1, provisioner.Calls);
         Assert.False(Directory.Exists(CacheEntry));
-        Assert.False(Directory.Exists(Path.Combine(CacheRoot, GameId, "steam")));
+        Assert.Empty(Directory.GetDirectories(CacheRoot, "*staging*", SearchOption.AllDirectories));
         Assert.Empty(new InstallRegistry(Path.Combine(AppData, "installs.json")).ForGame(GameId));
     }
 
@@ -645,72 +621,44 @@ public sealed class Pak146BaseFetchConsentTests : IDisposable
         Assert.True(condition());
     }
 
-    // The real commands: with automatic provisioning disabled, starting an install of a pack whose
-// base is not cached ends in a readable refusal — no consent dialog for an action Phaket cannot
-// run, no fetch, no prompt, nothing written. Render in the target sizes (1280x800, 800x600).
+    // The page asks two questions: first the fetch of the pinned build (its notice names it), then
+    // the full plan; only the second writes a package, beside the game, and ends in "Done".
     [AvaloniaFact(Timeout = 60_000)]
-    public async Task The_install_command_refuses_an_uncached_base_and_renders_the_reason()
+    public async Task The_install_command_fetches_after_consent_then_installs_after_the_second()
     {
         var language = LocalizationService.Instance.CurrentLanguage;
         try
         {
             LocalizationService.Instance.CurrentLanguage = "pl-PL";
             var provisioner = new Provisioner();
-            var prompts = 0;
-            var service = Service(provisioner, prompts);
+            var service = Service(provisioner);
             var vanillaBefore = Snapshot(VanillaRoot);
             var viewModel = new ModpackCatalogViewModel(Game(), AppData, api: null, installer: service, autoLoad: false);
             viewModel.SelectedPack = Pack();
 
             viewModel.StartInstallCommand.Execute(null);
-            // No consent gate for a fetch that cannot run: the failure panel names the reason.
-            await WaitFor(() => viewModel.IsFailureOpen && !viewModel.IsPlanPreparing);
-
-            Assert.False(viewModel.IsPlanOpen);
-            Assert.False(viewModel.HasBaseFetchNotice);
-            Assert.Equal("Catalog.InstallBaseFetchUnavailable", viewModel.InstallErrorKey);
+            await WaitFor(() => viewModel.IsPlanOpen && !viewModel.IsPlanPreparing);
+            Assert.True(viewModel.CanConfirmPlan);
+            Assert.True(viewModel.HasBaseFetchNotice);
             Assert.Equal(0, provisioner.Calls);
-            Assert.Equal(0, prompts);
-            Assert.False(Directory.Exists(CacheEntry));
-            Assert.Equal(vanillaBefore, Snapshot(VanillaRoot));
-            Assert.Empty(InstallRegistryOf());
-            Assert.True(OnlySeededProfiles());
 
-            // The reason is on screen; the key exists in both languages and asks for nothing.
-            Assert.Contains("Pobranie wymaganej wersji gry jest tymczasowo wyłączone",
-                CatalogText("pl-PL", "Catalog.InstallBaseFetchUnavailable"));
-            LocalizationService.Instance.CurrentLanguage = "en";
-            Assert.Contains("Downloading the required game version is temporarily disabled",
-                CatalogText("en", "Catalog.InstallBaseFetchUnavailable"));
-            // And the package refusal is a different sentence: "cannot download" is not "off".
-            Assert.Contains("Przygotowanie paczek jest tymczasowo wyłączone",
-                CatalogText("pl-PL", "Catalog.InstallPackageUnavailable"));
-            Assert.NotEqual(CatalogText("pl-PL", "Catalog.InstallBaseFetchUnavailable"),
-                CatalogText("pl-PL", "Catalog.InstallPackageUnavailable"));
-            Assert.Contains("Preparing packages is temporarily disabled",
-                CatalogText("en", "Catalog.InstallPackageUnavailable"));
-            Assert.NotEqual(CatalogText("en", "Catalog.InstallBaseFetchUnavailable"),
-                CatalogText("en", "Catalog.InstallPackageUnavailable"));
-            LocalizationService.Instance.CurrentLanguage = "pl-PL";
-            foreach (var (width, height) in new[] { (1280, 800), (800, 600) })
-            {
-                var window = new Window { Width = width, Height = height, Content = new ModpackCatalogView { DataContext = viewModel } };
-                window.Show();
-                Dispatcher.UIThread.RunJobs();
-                var path = RenderArtifacts.Path($"48-plan-base-fetch-unavailable-{width}x{height}.png");
-                using var frame = window.CaptureRenderedFrame();
-                frame!.Save(path, PngBitmapEncoderOptions.Default);
-                Assert.True(File.Exists(path), path);
-                window.Close();
-            }
+            await viewModel.ConfirmInstallCommand.ExecuteAsync(null);
+            await WaitFor(() => viewModel.IsPlanOpen && !viewModel.IsInstallRunning);
+            Assert.Equal(1, provisioner.Calls);
+            Assert.False(viewModel.HasBaseFetchNotice);
+            Assert.Empty(InstallRegistryOf());
+
+            await viewModel.ConfirmInstallCommand.ExecuteAsync(null);
+            await WaitFor(() => viewModel.IsDoneOpen && !viewModel.IsInstallRunning);
+            Assert.NotEmpty(InstallRegistryOf());
+            Assert.Equal(vanillaBefore, Snapshot(VanillaRoot));
         }
         finally { LocalizationService.Instance.CurrentLanguage = language; }
     }
 
-    // A pack whose base is already cached installs through the ordinary path with no provider at
-    // all: the real commands still write the package tree on the one consent the plan asks for.
+    // With the base already verified there is one question only, and the run ends in "Done".
     [AvaloniaFact(Timeout = 60_000)]
-    public async Task The_install_command_refuses_to_materialize_from_an_existing_verified_cache()
+    public async Task The_install_command_installs_from_an_existing_verified_cache()
     {
         var language = LocalizationService.Instance.CurrentLanguage;
         try
@@ -720,94 +668,24 @@ public sealed class Pak146BaseFetchConsentTests : IDisposable
             var provisioner = new Provisioner();
             var service = Service(provisioner);
             var vanillaBefore = Snapshot(VanillaRoot);
-            var game = Game();
-            var viewModel = new ModpackCatalogViewModel(game, AppData, api: null, installer: service, autoLoad: false);
+            var viewModel = new ModpackCatalogViewModel(Game(), AppData, api: null, installer: service, autoLoad: false);
             viewModel.SelectedPack = Pack();
 
             viewModel.StartInstallCommand.Execute(null);
-            // PAK-146 review: preparing the package is off, so the page shows the readable refusal
-            // before any install: no plan gate to consent to a run that cannot happen, and no mod
-            // download either (that would be a side effect of a refused action).
-            await WaitFor(() => viewModel.IsFailureOpen && !viewModel.IsPlanPreparing);
-            Assert.False(viewModel.IsPlanOpen);
+            await WaitFor(() => viewModel.IsPlanOpen && !viewModel.IsPlanPreparing);
+            Assert.True(viewModel.CanConfirmPlan);
             Assert.False(viewModel.HasBaseFetchNotice);
-            Assert.False(viewModel.CanConfirmPlan);
-            Assert.Equal("Catalog.InstallPackageUnavailable", viewModel.InstallErrorKey);
-            // The prepared plan is refused for the disabled package preparation: one "Close", never a
-            // retry of a run this build cannot carry out.
-            Assert.True(viewModel.IsFailureFinal);
-            Assert.Equal(LocalizationService.Instance["Catalog.Close"], viewModel.RetryLabel);
+            await viewModel.ConfirmInstallCommand.ExecuteAsync(null);
+            await WaitFor(() => viewModel.IsDoneOpen && !viewModel.IsInstallRunning);
+
             Assert.Equal(0, provisioner.Calls);
-            Assert.Empty(InstallRegistryOf());
-            Assert.DoesNotContain(ProfileStore().For(GameId).Profiles, profile => profile.Name == "Consent pack");
-            Assert.True(OnlySeededProfiles());
+            Assert.NotEmpty(InstallRegistryOf());
             Assert.Equal(vanillaBefore, Snapshot(VanillaRoot));
-            Assert.False(Directory.Exists(Path.Combine(AppData, "state", "packages", GameId)));
         }
         finally { LocalizationService.Instance.CurrentLanguage = language; }
     }
 
-    // The refusal names what is off and what is not: the verified cache was fine, so the panel
-    // must not blame a download, and it must not claim that no file changed unless that is true.
-    // This page refuses before the plan, so nothing was downloaded at all; the catalog's text
-    // therefore says the game is untouched and no restore point was made.
-    [AvaloniaFact(Timeout = 60_000)]
-    public async Task The_verified_cache_refusal_names_the_package_and_never_promises_no_file_changed()
-    {
-        var language = LocalizationService.Instance.CurrentLanguage;
-        try
-        {
-            LocalizationService.Instance.CurrentLanguage = "pl-PL";
-            ProvisionVerifiedCache();
-            var provisioner = new Provisioner();
-            var viewModel = new ModpackCatalogViewModel(Game(), AppData, api: null, installer: Service(provisioner), autoLoad: false);
-            viewModel.SelectedPack = Pack();
 
-            viewModel.StartInstallCommand.Execute(null);
-            await WaitFor(() => viewModel.IsFailureOpen && !viewModel.IsPlanPreparing);
-            // The base is cached: the panel has nothing to fetch and never says it would.
-            Assert.False(viewModel.HasBaseFetchNotice);
-            Assert.False(viewModel.IsPlanOpen);
-            Assert.Equal("Catalog.InstallPackageUnavailable", viewModel.InstallErrorKey);
-            // Same answer as the page's other entry (see the test above): the refusal is final, so the
-            // panel offers one "Close" and never a retry this build cannot repair.
-            Assert.True(viewModel.IsFailureFinal);
-            Assert.Equal(0, provisioner.Calls);
-            Assert.DoesNotContain("nie zostały zmienione", CatalogText("pl-PL", "Catalog.InstallPackageUnavailable"));
-            Assert.Contains("punkt przywracania", CatalogText("pl-PL", "Catalog.InstallPackageUnavailable"));
-            Assert.DoesNotContain("were not changed", CatalogText("en", "Catalog.InstallPackageUnavailable"));
-            Assert.Contains("restore point", CatalogText("en", "Catalog.InstallPackageUnavailable"));
-            Assert.Contains("Przygotowanie paczek", CatalogText("pl-PL", "Catalog.InstallPackageUnavailable"));
-            Assert.Contains("Preparing packages", CatalogText("en", "Catalog.InstallPackageUnavailable"));
-        }
-        finally { LocalizationService.Instance.CurrentLanguage = language; }
-    }
-
-    // A refusal belongs to the pack and the game it was made for: the same pack instance in another
-    // game is a new question, so its install button comes back instead of staying hidden. The
-    // refusal is produced through the service's own fixture seam (a plan only the disabled
-    // package preparation could carry out), exactly the answer the common service gives for a
-    // verified cache before any write.
-    [AvaloniaFact(Timeout = 60_000)]
-    public async Task The_package_refusal_is_reset_when_the_game_changes()
-    {
-        ProvisionVerifiedCache();
-        var viewModel = new ModpackCatalogViewModel(Game(), AppData, api: null, installer: new PackageOnlyInstaller(), autoLoad: false);
-        var pack = Pack();
-        viewModel.SelectedPack = pack;
-        Assert.True(viewModel.CanInstallButton);
-
-        await viewModel.StartInstallCommand.ExecuteAsync(null);
-        Assert.True(viewModel.IsFailureOpen, viewModel.InstallErrorKey);
-        Assert.Equal("Catalog.InstallPackageUnavailable", viewModel.InstallErrorKey);
-        Assert.False(viewModel.CanInstallButton);
-        viewModel.CloseFailureCommand.Execute(null);
-
-        // Another game, the very same pack instance: nothing was decided about it there.
-        viewModel.Game = Game();
-        viewModel.SelectedPack = pack;
-        Assert.True(viewModel.CanInstallButton);
-    }
 
     // A runnable plan over the verified cache: only the disabled package preparation could carry
     // it out, which is what the catalog page must recognise (the service's answer is the same).
@@ -836,61 +714,9 @@ public sealed class Pak146BaseFetchConsentTests : IDisposable
     private IReadOnlyList<InstalledRecipe> InstallRegistryOf() =>
         new InstallRegistry(Path.Combine(AppData, "installs.json")).ForGame(GameId);
 
-    // The failure panel's own command: the reason stays on screen and the panel's primary button
-    // says what it does. With provisioning disabled that button is "Close", not "Retry" — asking
-    // again cannot repair anything, so the label never promises it. Rendered at the target sizes.
-    [AvaloniaFact(Timeout = 60_000)]
-    public async Task The_install_command_names_the_refused_fetch_as_final_and_never_retries_it()
-    {
-        var language = LocalizationService.Instance.CurrentLanguage;
-        try
-        {
-            LocalizationService.Instance.CurrentLanguage = "pl-PL";
-            var provisioner = new Provisioner();
-            var prompts = 0;
-            var service = Service(provisioner, prompts);
-            var viewModel = new ModpackCatalogViewModel(Game(), AppData, api: null, installer: service, autoLoad: false);
-            viewModel.SelectedPack = Pack();
 
-            viewModel.StartInstallCommand.Execute(null);
-            await WaitFor(() => viewModel.IsFailureOpen && !viewModel.IsPlanPreparing);
-            Assert.Equal("Catalog.InstallBaseFetchUnavailable", viewModel.InstallErrorKey);
-            Assert.Equal(LocalizationService.Instance["Catalog.Close"], viewModel.RetryLabel);
-
-            // The panel's final command only closes it (PAK-149); starting again shows the same
-            // parked refusal, still nothing written.
-            viewModel.RetryInstallCommand.Execute(null);
-            Assert.False(viewModel.IsFailureOpen);
-            viewModel.StartInstallCommand.Execute(null);
-            await WaitFor(() => viewModel.IsFailureOpen && !viewModel.IsPlanPreparing);
-            Assert.Equal("Catalog.InstallBaseFetchUnavailable", viewModel.InstallErrorKey);
-            Assert.False(viewModel.IsPlanOpen);
-            Assert.Equal(0, provisioner.Calls);
-            Assert.Equal(0, prompts);
-            Assert.False(Directory.Exists(CacheEntry));
-            Assert.Empty(InstallRegistryOf());
-
-            LocalizationService.Instance.CurrentLanguage = "en";
-            Assert.Equal("Close", viewModel.RetryLabel);
-            LocalizationService.Instance.CurrentLanguage = "pl-PL";
-            foreach (var (width, height) in new[] { (1280, 800), (800, 600) })
-            {
-                var window = new Window { Width = width, Height = height, Content = new ModpackCatalogView { DataContext = viewModel } };
-                window.Show();
-                Dispatcher.UIThread.RunJobs();
-                var path = RenderArtifacts.Path($"49-plan-base-fetch-final-{width}x{height}.png");
-                using var frame = window.CaptureRenderedFrame();
-                frame!.Save(path, PngBitmapEncoderOptions.Default);
-                Assert.True(File.Exists(path), path);
-                window.Close();
-            }
-        }
-        finally { LocalizationService.Instance.CurrentLanguage = language; }
-    }
-
-    // PAK-146: a game with content, language and DLC depots still has one pin — the registered
-    // content depot and the manifest installed for it. Provisioning is disabled, so the preview
-    // names that pair and accepting it refuses without fetching anything.
+    // Several installed depots: the registered content depot and its installed manifest are the
+    // pair the fetch asks for, never another depot's build.
     [Fact]
     public async Task Several_installed_depots_still_pin_the_registered_content_depot()
     {
@@ -903,12 +729,11 @@ public sealed class Pak146BaseFetchConsentTests : IDisposable
         Assert.True(preview.CanFetch);
         Assert.Equal("945361", preview.BaseDepotId);
         Assert.Equal(Manifest, preview.BaseManifestId);
-        var refused = await service.InstallAsync(Game(), Pack(), preview, cancellationToken: TestContext.Current.CancellationToken);
-        Assert.False(refused.Success);
-        // A pinned preview from a missing cache: refused by one of the two disabled features.
-        Assert.True(refused.Error is "Catalog.InstallBaseFetchUnavailable" or PackageMaterializer.DisabledCode,
-            refused.Error);
-        Assert.Equal(0, provisioner.Calls);
+        var fetched = await service.InstallAsync(Game(), Pack(), preview, cancellationToken: TestContext.Current.CancellationToken);
+        Assert.True(fetched.Success, fetched.Error);
+        Assert.Equal(1, provisioner.Calls);
+        Assert.Equal("945361", provisioner.LastDepot);
+        Assert.Equal(Manifest, provisioner.LastManifest);
     }
 
     // No unique pair: the depots are installed but the registry does not name which one holds the
@@ -967,9 +792,9 @@ public sealed class Pak146BaseFetchConsentTests : IDisposable
         Assert.False(Directory.Exists(CacheEntry));
     }
 
-    // A provider that would report a partly empty fetch is never called: the guard refuses first.
+    // The same refusal when the fetch is a different tree than the installation (a missing file).
     [Fact]
-    public async Task A_partly_empty_provider_is_never_reached()
+    public async Task A_partly_empty_fetch_leaves_no_entry_and_no_staging()
     {
         var provisioner = new Provisioner { MissingFile = true };
         var service = Service(provisioner);
@@ -977,16 +802,14 @@ public sealed class Pak146BaseFetchConsentTests : IDisposable
 
         var result = await service.InstallAsync(Game(), Pack(), preview, cancellationToken: TestContext.Current.CancellationToken);
 
+        // A fetch that is not exactly this installation's build is never published.
         Assert.False(result.Success);
-        Assert.True(result.Error is "Catalog.InstallBaseFetchUnavailable" or PackageMaterializer.DisabledCode,
-            result.Error);
+        Assert.Equal("Catalog.InstallBaseUnverified", result.Error);
         Assert.Null(result.Plan);
-        Assert.Equal(0, provisioner.Calls);
+        Assert.Equal(1, provisioner.Calls);
         Assert.False(Directory.Exists(CacheEntry));
-        Assert.Null(VanillaTree.Verify(CacheEntry, "steam", Version));
-        Assert.False(Directory.Exists(Path.Combine(CacheRoot, GameId, "steam")));
+        Assert.Empty(Directory.GetDirectories(CacheRoot, "*staging*", SearchOption.AllDirectories));
         Assert.Empty(new InstallRegistry(Path.Combine(AppData, "installs.json")).ForGame(GameId));
-        Assert.True(OnlySeededProfiles());
     }
 
     // PAK-146 preview notice: both languages, the exact build.

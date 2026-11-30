@@ -19,7 +19,7 @@ public sealed record ModpackSourceItem(
 public sealed record ModpackSourceInstallContext(
     string InstallationId, string ProfileId, string GameRoot, string ProfileRoot, string StagingRoot,
     string PackageRoot, string StateRoot, GameDefinition Game, PlanFacts Facts,
-    IReadOnlyList<ResourceOwner>? ExistingOwners = null);
+    IReadOnlyList<ResourceOwner>? ExistingOwners = null, string? VanillaCacheRoot = null);
 
 public sealed record PlannedModpackSource(
     string Name, string Version, OperationPlan Plan, PlanExecutionContext ExecutionContext);
@@ -101,13 +101,15 @@ public sealed class ModpackSourceInstaller
             var generated = RecipeGenerator.GenerateModpackPackage(item.Source, name, version, sourceRef,
                 sha256, size, archiveEntries, context.Game, recipeId, item.Repo, item.Tag, item.AssetName);
             var planner = new PlannerContext(context.InstallationId, context.ProfileId, gameRoot, itemProfileRoot,
-                itemStagingRoot, itemPackageRoot, context.Game, context.Facts, context.ExistingOwners);
+                itemStagingRoot, itemPackageRoot, context.Game, context.Facts, context.ExistingOwners,
+                VanillaCacheRoot: context.VanillaCacheRoot);
             var plan = OperationPlanner.Plan(generated.Recipe, planner,
                 generated.Ownership.ToDictionary(owner => owner.StepId, owner => owner.Ownership));
             // PAK-146 review: a package provisions from the verified cache only, never by a fetch.
             var execution = new PlanExecutionContext(gameRoot, itemProfileRoot, itemStagingRoot,
                 itemPackageRoot, context.Game, recipeId, context.ProfileId, context.StateRoot,
-                InstallationId: plan.InstallationRef, ProvisionPolicy: PlanExecutionContext.CacheOnlyProvision);
+                InstallationId: plan.InstallationRef, ProvisionPolicy: PlanExecutionContext.CacheOnlyProvision,
+                VanillaCacheRoot: context.VanillaCacheRoot);
             planned.Add(new PlannedModpackSource(name, version, plan, execution));
         }
         return new ModpackSourceInstallPlan(planned);

@@ -965,28 +965,6 @@ public partial class ModpackCatalogViewModel : ViewModelBase, IDisposable
         ShowPlan(plan);
         // The read is over: its progress closes before its answer opens a gate or a refusal.
         IsProgressOpen = false;
-        // PAK-146 fail-closed: a plan without the cached base is a preview the user may
-        // accept only when Phaket can actually fetch that build. Provisioning is disabled
-        // for now (see ModpackInstallService.ProvisionBaseAsync), so the preview would offer
-        // a consent to an action that cannot run; the honest answer is a readable refusal,
-        // and the pack stops being offered until another one is selected.
-        // Nothing is fetched here: preparing a preview only reads the installation.
-        if (!pendingPlan.CanInstall && pendingPlan.BaseFetchRequired && pendingPlan.CanFetch)
-        {
-            // A refusal taken before anything is read or written: the feature is off, so the
-            // panel says "Close" and the pack keeps that answer.
-            RefusePack("Catalog.InstallBaseFetchUnavailable", final: true);
-            IsFailureOpen = true;
-            return;
-        }
-        // PAK-146 review: a plan with a verified cache can only continue by preparing a package,
-        // and that is off in this build (PackageMaterializer). Shown as a plan with one "Close":
-        // asking again cannot repair it. The refused pack is then not offered for install again
-        // until another pack (or game) is selected (see CanInstallButton). The panel names the plan
-        // the page drew through its own key (never a raw code), and the words follow what the
-        // prepare actually did: a plan already carrying the service's own reason was stopped after
-        // reading, so the panel does not claim nothing was read or written.
-        if (RefusePackageOnlyPlan()) return;
         // PAK-146: a plan without the cached base is a preview the user may accept to fetch
         // that build; a preview of a base Phaket cannot fetch is a readable failure.
         if (!pendingPlan.CanInstall && !pendingPlan.CanFetch)
@@ -1064,26 +1042,6 @@ public partial class ModpackCatalogViewModel : ViewModelBase, IDisposable
         }
     }
 
-    // PAK-148: a plan this build can only finish by preparing a package is refused here, before
-    // its confirmation and before any install. The sentence is the same fact in both cases - the
-    // feature is off, so the plan's installs are not offered - and it never claims the pack was
-    // not read: the "InstallPackageUnavailable" words own what a run may have staged. Asking again
-    // cannot prepare anything either way: the plan was read already, so the panel offers "Close".
-    // A plan that was read (IsUntouched false) names its own reason in the panel, exactly as the
-    // panel that stops over its own mods does. The engine's raw code is never a detail: it names no
-    // key a user could read, and a final answer is "Close" only, so nothing there could retry it.
-    private bool RefusePackageOnlyPlan()
-    {
-        if (pendingPlan is not { } plan || !IsPackagePreparationOnly(plan)) return false;
-        bool untouched = IsUntouched(plan);
-        // The engine's own refusal is the panel's key itself, never a second "reason" line under it.
-        var reason = !untouched && plan.BlockReason != PackageMaterializer.DisabledCode
-            && IsPanelReason(plan.BlockReason) ? plan.BlockReason : null;
-        RefusePack("Catalog.InstallPackageUnavailable", reason, final: true);
-        IsFailureOpen = true;
-        return true;
-    }
-
     // A reason the panel can draw: a key, either the page's own ("Catalog.") or Core's (mapped by
     // MapInstallError to a key the panel has). Anything else would be drawn as raw text.
     private static bool IsPanelReason(string? reason) =>
@@ -1100,21 +1058,6 @@ public partial class ModpackCatalogViewModel : ViewModelBase, IDisposable
     private static ModpackMod? FirstNexusItemWithoutArchive(ModpackDefinition pack) =>
         pack.Items.FirstOrDefault(item => item.Enabled && item.Source == "nexus" &&
             !NexusManualViewModel.IsValidArchive(item.ManualPath));
-
-    // A plan this build can only carry out by preparing a package is refused with the package
-    // words and its install is no longer offered. The fact is the package tree itself: every plan
-    // ModpackInstallService finalizes names one (also a plan blocked over its own mods, which the
-    // service already read and staged before it answered), while a plan the service refused
-    // outright (empty, mismatched, missing game, unverified or missing base) has the plain
-    // constructor. A plan blocked over its own mods still answered only AFTER reading the catalog
-    // and the pack's archives, so the panel then uses that plan's own reason (see IsUntouched)
-    // instead of claiming nothing was read or written. The engine's own refusal
-    // (PACKAGE_MATERIALIZATION_DISABLED) names no tree at all: it stops before planning, so the code
-    // itself is the fact - otherwise the page would localise it as a missing key.
-    // shortcut: mirrors ModpackInstallService's package-only decision; drop it with the re-enable.
-    private static bool IsPackagePreparationOnly(ModpackInstallPlan plan) =>
-        !plan.BaseFetchRequired && (plan.PackageGameRoot is not null && plan.VanillaCacheDirectory is not null
-            || plan.BlockReason == PackageMaterializer.DisabledCode);
 
     // A plan says it has nothing left to prepare only when every step it carries is the fixed
     // reading list ("Catalog.Prepare" is the one entry a host may add for its own work). A plan the

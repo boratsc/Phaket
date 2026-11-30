@@ -217,21 +217,6 @@ public sealed class Pak146ProvisionReceiptPreflightTests : IDisposable
     }
 
     [Fact]
-    public void No_receipt_for_an_attempt_the_executor_refuses_before_the_journal()
-    {
-        var receipts = new Receipts();
-        var preparation = Preparation(ProvisionRecipe());
-
-        var outcome = Service(receipts).ExecuteAsync(preparation, planAccepted: true).GetAwaiter().GetResult();
-
-        Assert.False(outcome.Success);
-        Assert.Equal(PackageMaterializer.DisabledCode, outcome.ErrorCode);
-        Assert.Empty(receipts.Items);
-        Assert.False(File.Exists(Path.Combine(Profile, "journal.json")), "the refusal came before the journal");
-        Assert.False(Directory.Exists(Path.Combine(Game, "BepInEx")), "no game file was written");
-    }
-
-    [Fact]
     public void A_plan_the_executor_runs_still_sends_its_receipt()
     {
         var receipts = new Receipts();
@@ -242,82 +227,6 @@ public sealed class Pak146ProvisionReceiptPreflightTests : IDisposable
         Assert.True(outcome.Success);
         Assert.Equal("installed", Assert.Single(receipts.Items).Result);
         Assert.True(Directory.Exists(Path.Combine(Game, "BepInEx", "plugins")));
-    }
-
-    // The plans of one preparation are one transaction: plan 1 runs, plan 2 is refused. Before the
-    // attempt-wide check, plan 1 had already completed, been registered and rolled back (uninstall
-    // + registry removal) for plan 2's refusal. Now nothing of the attempt runs.
-    [Fact]
-    public void An_attempt_with_a_refused_plan_writes_nothing_and_sends_no_receipt()
-    {
-        var receipts = new Receipts();
-        var preparation = Preparation(PlainRecipe(), ProvisionRecipe());
-
-        var outcome = Service(receipts).ExecuteAsync(preparation, planAccepted: true).GetAwaiter().GetResult();
-
-        Assert.False(outcome.Success);
-        Assert.Equal(PackageMaterializer.DisabledCode, outcome.ErrorCode);
-        Assert.Empty(receipts.Items);
-        Assert.False(Directory.Exists(Path.Combine(Game, "BepInEx")), "plan 1 never wrote");
-        Assert.Empty(Directory.GetFiles(Profile, "journal.json", SearchOption.AllDirectories));
-    }
-
-    // A plan checked as refused is refused before any write; what the freeze guarantees is that
-    // the check and the run (the same frozen copies) cannot disagree. The earlier entries stay.
-    [Fact]
-    public void A_plan_checked_as_grown_is_refused_and_the_earlier_entries_stay()
-    {
-        var receipts = new Receipts();
-        var preparation = Preparation(PlainRecipe(), SecondPlainRecipe());
-        var provision = OperationPlanner.Plan(ProvisionRecipe(), new PlannerContext("i", "p", Game, Profile,
-            Path.Combine(root, "staging"), Path.Combine(root, "packages"), AmongUs,
-            new PlanFacts(OperatingSystem.IsWindows() ? "windows" : "linux", "steam", "2026.8.18",
-                OperationCatalog.Capabilities, _ => false, Arch: "x86"))).Operations[0];
-        var operations = new List<PlannedOperation>(preparation.Plans[1].Operations);
-        operations.Add(provision);
-        var grown = preparation with
-        {
-            Plans = [preparation.Plans[0], preparation.Plans[1] with { Operations = operations }],
-        };
-
-        var outcome = Service(receipts).ExecuteAsync(grown, planAccepted: true).GetAwaiter().GetResult();
-
-        Assert.False(outcome.Success);
-        Assert.Equal(PackageMaterializer.DisabledCode, outcome.ErrorCode);
-        Assert.Empty(receipts.Items);
-        Assert.False(Directory.Exists(Path.Combine(Game, "BepInEx")), "plan 1 never wrote");
-        Assert.False(File.Exists(Path.Combine(root, "installs.json")));
-    }
-
-    // The refused attempt runs at index 0: the attempt-wide preflight is not what saves plan 1
-    // there (plan 1 is plain), yet nothing of it runs — the refusal of plan 2 came before the
-    // loop. A journal from an earlier, Completed install stays exactly as it was (state and
-    // entries) and its registry row and profile entry stay too.
-    [Fact]
-    public void A_refused_attempt_leaves_the_earlier_install_journal_registry_and_profile_intact()
-    {
-        var receipts = new Receipts();
-        var service = Service(receipts);
-        Assert.True(service.ExecuteAsync(Preparation(PlainRecipe()), planAccepted: true).GetAwaiter().GetResult().Success);
-        var journalPath = Path.Combine(Profile, "0000", "journal.json");
-        var journalBefore = File.ReadAllText(journalPath);
-        var registryPath = Path.Combine(root, "installs.json");
-        var registryBefore = File.ReadAllText(registryPath);
-        var profileBefore = string.Join('\n', new ProfileStore(Path.Combine(root, "profiles"))
-            .Active("among-us")!.Mods.Select(mod => mod.Name + "@" + mod.Version));
-        Assert.NotEqual("", profileBefore);
-
-        var outcome = Service(new Receipts()).ExecuteAsync(Preparation(ProvisionRecipe(), PlainRecipe()), planAccepted: true)
-            .GetAwaiter().GetResult();
-
-        Assert.False(outcome.Success);
-        Assert.Equal(PackageMaterializer.DisabledCode, outcome.ErrorCode);
-        Assert.Equal(journalBefore, File.ReadAllText(journalPath));
-        Assert.Equal(registryBefore, File.ReadAllText(registryPath));
-        // The profile row of the earlier install is still there (the file may be re-serialized).
-        Assert.Equal(profileBefore, string.Join('\n', new ProfileStore(Path.Combine(root, "profiles"))
-            .Active("among-us")!.Mods.Select(mod => mod.Name + "@" + mod.Version)));
-        Assert.True(Directory.Exists(Path.Combine(Game, "BepInEx", "plugins")), "the earlier install is still on disk");
     }
 
     // A plan refused only INSIDE the loop, after Approve overwrote an earlier Completed journal at

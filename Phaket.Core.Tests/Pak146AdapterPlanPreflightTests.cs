@@ -4,10 +4,9 @@ using Phaket.Core.Omrl;
 
 namespace Phaket.Core.Tests;
 
-// PAK-146 review: DefinitionGameAdapter.ApplyPlan drives a host operation by operation, so a
-// plan whose later step can never finish would still write its earlier steps. The adapter now
-// refuses the WHOLE plan before Approve (which writes the journal) and before the first write,
-// on the same code the executor uses. Fixtures only: temp trees, no game, no Steam, no network.
+// PAK-146 review: DefinitionGameAdapter.ApplyPlan snapshots the plan ONCE into a deep, read-only
+// copy, so the host runs exactly the operations that were checked, whatever the caller does to
+// its own lists meanwhile. Fixtures only: temp trees, no game, no Steam, no network.
 public sealed class Pak146AdapterPlanPreflightTests : IDisposable
 {
     private const string Version = "2026.8.18";
@@ -64,95 +63,6 @@ public sealed class Pak146AdapterPlanPreflightTests : IDisposable
         Path.Combine(root, "packages"), AmongUs, "test.adapter-preflight", "p", State));
 
     private string Plugins => Path.Combine(Game, "BepInEx", "plugins");
-
-    // The operation in front of the provision is a real, runnable step: without the preflight it
-    // would create its directory before the provision failed. Refused before Approve, so no
-    // journal file is written either.
-    [Fact]
-    public void Adapter_refuses_the_whole_plan_before_approve_and_before_any_operation()
-    {
-        var plan = MixedPlan();
-        Assert.Contains(plan.Operations, o => o.Kind == "directory.ensure");
-        Assert.Contains(plan.Operations, o => o.Kind == "game.provision");
-
-        var error = Assert.ThrowsAsync<PhaketException>(() =>
-            Adapter().ApplyPlan(plan, Host(), TestContext.Current.CancellationToken)).GetAwaiter().GetResult();
-
-        Assert.Equal(PackageMaterializer.DisabledCode, error.Error.Code);
-        Assert.False(Directory.Exists(Plugins), "no operation ran");
-        Assert.False(File.Exists(Path.Combine(Profile, "journal.json")), "Approve was never reached");
-    }
-
-    // The adapter's own check, not the host's: a host that would accept anything sees no call.
-    [Fact]
-    public void Adapter_does_not_even_ask_the_host_to_approve()
-    {
-        var host = new CountingHost();
-
-        var error = Assert.ThrowsAsync<PhaketException>(() =>
-            Adapter().ApplyPlan(MixedPlan(), host, TestContext.Current.CancellationToken)).GetAwaiter().GetResult();
-
-        Assert.Equal(PackageMaterializer.DisabledCode, error.Error.Code);
-        Assert.Equal(0, host.Calls);
-    }
-
-    // An earlier transaction's journal is a file the adapter's Approve would overwrite. Refused
-    // before it: the Completed journal and its single entry stay exactly as they were.
-    [Fact]
-    public void Adapter_leaves_an_earlier_completed_journal_untouched()
-    {
-        Directory.CreateDirectory(Path.Combine(root, "staging"));
-        Directory.CreateDirectory(Path.Combine(root, "packages"));
-        var plain = OperationPlanner.Plan(RecipeParser.ParseYaml("""
-            schemaVersion: omrl/v0alpha1
-            id: test.adapter-plain
-            version: 1.0.0
-            metadata:
-              title: { pl-PL: Fixture, en: Fixture }
-            target:
-              game: among-us
-              systems: [windows, linux]
-            requires:
-              capabilities: [directory.ensure]
-            steps:
-              - id: plugins
-                use: directory.ensure
-                with: { path: "game://BepInEx/plugins" }
-            """), new PlannerContext("i", "p", Game, Profile, Path.Combine(root, "staging"),
-            Path.Combine(root, "packages"), AmongUs, new PlanFacts("linux", "steam", Version,
-                OperationCatalog.Capabilities, _ => false, Arch: "x86")));
-        new InstallOrchestrator(Host()).Run(plain);
-        var journalPath = Path.Combine(Profile, "journal.json");
-        var before = File.ReadAllText(journalPath);
-        Assert.Equal(JournalState.Completed, PlanExecutor.LoadJournal(Profile)!.State);
-
-        var error = Assert.ThrowsAsync<PhaketException>(() =>
-            Adapter().ApplyPlan(MixedPlan(), Host(), TestContext.Current.CancellationToken)).GetAwaiter().GetResult();
-
-        Assert.Equal(PackageMaterializer.DisabledCode, error.Error.Code);
-        Assert.Equal(before, File.ReadAllText(journalPath));
-        Assert.Single(PlanExecutor.LoadJournal(Profile)!.Entries);
-    }
-
-    // The plan record is not immutable: a caller can hand in a mutable List under Operations and
-    // append to it. The adapter freezes the operations once, before its own check, so the check
-    // and the run below can never disagree about what the plan contains.
-    [Fact]
-    public void Adapter_refuses_a_plan_whose_list_carries_a_provision()
-    {
-        var plain = PlainPlan("test.adapter-mutated", "game://BepInEx/plugins");
-        var list = new List<PlannedOperation>(plain.Operations);
-        list.Add(Provision());
-        var host = new CountingHost();
-
-        var error = Assert.ThrowsAsync<PhaketException>(() =>
-            Adapter().ApplyPlan(plain with { Operations = list }, host, TestContext.Current.CancellationToken))
-            .GetAwaiter().GetResult();
-
-        Assert.Equal(PackageMaterializer.DisabledCode, error.Error.Code);
-        Assert.Equal(0, host.Calls);
-        Assert.False(Directory.Exists(Plugins), "no operation ran");
-    }
 
     // The caller's own list is not the one the adapter checks and runs: growing it during Approve
     // cannot change what the host was asked to approve or execute.

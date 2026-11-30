@@ -187,7 +187,7 @@ public sealed class Pak97CompatibilityPlanTests
         return game;
     }
 
-    [Fact(Skip = MaterializationOff.Reason)]
+    [Fact]
     public async Task Not_working_pair_blocks_the_plan()
     {
         var (service, root) = Fixture("5", [new("13", "5", "NW")]);
@@ -207,7 +207,7 @@ public sealed class Pak97CompatibilityPlanTests
         finally { Directory.Delete(root, true); }
     }
 
-    [Fact(Skip = MaterializationOff.Reason)]
+    [Fact]
     public async Task Untested_pair_reaches_the_plan_warnings()
     {
         var (service, root) = Fixture("5", [new("13", "5", "NT")]);
@@ -232,7 +232,7 @@ public sealed class Pak97CompatibilityPlanTests
         Assert.Equal(expected, text);
     }
 
-    [Theory(Skip = MaterializationOff.Reason)]
+    [Theory]
     [InlineData("F")]
     [InlineData("W")]
     public async Task Favourable_pair_leaves_the_plan_silent(string status)
@@ -249,7 +249,7 @@ public sealed class Pak97CompatibilityPlanTests
         finally { Directory.Delete(root, true); }
     }
 
-    [Fact(Skip = MaterializationOff.Reason)]
+    [Fact]
     public async Task Pair_absent_from_the_matrix_leaves_the_plan_silent()
     {
         // The plan's dll is external id 6; the matrix only names 5, so the pair is unknown,
@@ -266,7 +266,7 @@ public sealed class Pak97CompatibilityPlanTests
         finally { Directory.Delete(root, true); }
     }
 
-    [Fact(Skip = MaterializationOff.Reason)]
+    [Fact]
     public async Task Pair_with_a_missing_side_leaves_the_plan_silent()
     {
         // Only the dll is in the composition: a full×dll pair cannot be evaluated, so even

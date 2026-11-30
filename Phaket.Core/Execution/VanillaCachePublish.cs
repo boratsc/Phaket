@@ -29,9 +29,8 @@ public static class VanillaCachePublish
             // The second check narrows the window to the rename itself. Past it the target exists:
             // a plain Directory.Move onto an existing directory fails there, and on a file it fails
             // too unless the caller enforces overwrite, so no existing entry is ever replaced.
-            if (Path.Exists(destination)) return false;
-            Directory.Move(Path.GetFullPath(stagingDirectory), destination);
-            return true;
+            // renameat2(RENAME_NOREPLACE): an entry that appeared meanwhile is refused by the kernel.
+            return PackageMaterializer.TryRenameNoReplace(Path.GetFullPath(stagingDirectory), destination);
         }
         catch (IOException) { return false; }
         catch (UnauthorizedAccessException) { return false; }

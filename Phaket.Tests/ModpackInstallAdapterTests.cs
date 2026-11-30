@@ -198,7 +198,7 @@ public sealed class ModpackInstallAdapterTests
         public Task<ModpackDefinition?> GetAsync(string slug, CancellationToken cancellationToken = default) => Task.FromResult<ModpackDefinition?>(pack);
     }
 
-    [Fact(Skip = MaterializationOff.Reason)]
+    [Fact]
     public async Task Public_github_is_resolved_and_installed_through_core_transaction()
     {
         var root = TestAccounts.TempPath();
@@ -226,17 +226,17 @@ public sealed class ModpackInstallAdapterTests
             Assert.Equal("v1.0.0", Assert.Single(plan.SourcePlan!.Items).Version);
             Assert.Equal(1, packageTransport.Requests);
             var installed = await service.InstallAsync(game, pack, plan, cancellationToken: TestContext.Current.CancellationToken);
-            // PAK-146 review: the resolution and the download still happen; the run is then refused
-            // by the disabled materialization (nothing is created in the package tree).
-            Assert.False(installed.Success);
-            Assert.Equal(PackageMaterializer.DisabledCode, installed.Error);
-            Assert.False(Directory.Exists(plan.PackageGameRoot));
-            Assert.False(File.Exists(Path.Combine(plan.PackageGameRoot!, "BepInEx", "plugins", "GitHub_Mod", "mod.dll")));
+            // PAK-146 (re-enabled): the mod lands in the package tree beside the game; the game folder
+            // keeps only its own vanilla files.
+            Assert.True(installed.Success, installed.Error);
+            Assert.Equal("github fixture", File.ReadAllText(Path.Combine(plan.PackageGameRoot!, "BepInEx", "plugins", "GitHub_Mod", "mod.dll")));
+            Assert.True(File.Exists(Path.Combine(plan.PackageGameRoot!, "Among Us.exe")));
+            Assert.False(Directory.Exists(Path.Combine(gameRoot, "BepInEx")));
         }
         finally { if (Directory.Exists(root)) Directory.Delete(root, true); }
     }
 
-    [AvaloniaFact(Skip = MaterializationOff.Reason)]
+    [AvaloniaFact]
     public async Task Public_nexus_without_local_archive_is_blocked_with_manual_path_message()
     {
         var root = TestAccounts.TempPath();
@@ -279,7 +279,7 @@ public sealed class ModpackInstallAdapterTests
         finally { if (Directory.Exists(root)) Directory.Delete(root, true); }
     }
 
-    [Fact(Skip = MaterializationOff.Reason)]
+    [Fact]
     public async Task Server_supplied_manual_path_never_reaches_the_installer_and_stale_cache_is_cleaned()
     {
         var root = TestAccounts.TempPath();
@@ -365,7 +365,7 @@ public sealed class ModpackInstallAdapterTests
             Task.FromException<HttpResponseMessage>(new HttpRequestException("offline"));
     }
 
-    [Fact(Skip = MaterializationOff.Reason)]
+    [Fact]
     public async Task Github_host_and_bad_hash_fail_before_any_game_files_are_written()
     {
         var root = TestAccounts.TempPath();
@@ -410,7 +410,7 @@ public sealed class ModpackInstallAdapterTests
         finally { if (Directory.Exists(root)) Directory.Delete(root, true); }
     }
 
-    [Fact(Skip = MaterializationOff.Reason)]
+    [Fact]
     public async Task Failure_on_second_core_source_rolls_back_first_step_and_restores_profile_state()
     {
         var root = TestAccounts.TempPath();
@@ -457,21 +457,20 @@ public sealed class ModpackInstallAdapterTests
 
             var result = await service.InstallAsync(game, pack, plan, cancellationToken: TestContext.Current.CancellationToken);
 
-            // PAK-146 review: the plan is a valid one, so the run stops at the disabled package-tree
-            // materialization, before the source plan it was built to fail in. The rollback contract
-            // asserted below is the one that matters either way: whatever the failure, it deletes
-            // nothing, and the ledgers, profiles and registry never see a half-installed package.
+            // The second source fails mid-run: the rollback deletes the package tree this run built,
+            // and the ledgers, profiles and registry never see a half-installed package.
             Assert.False(result.Success);
-            Assert.Equal(PackageMaterializer.DisabledCode, result.Error);
             Assert.False(Directory.Exists(plan.PackageGameRoot!), "a failed run leaves no package tree");
             Assert.False(Directory.Exists(plan.PackageStateRoot!), "a failed run leaves no package state");
             Assert.Equal(oldActive, new ProfileStore(root).For("among-us").ActiveProfileId);
             Assert.Equal(originalProfiles, new ProfileStore(root).For("among-us").Profiles.Select(profile => profile.Id));
             Assert.Empty(new InstallRegistry(Path.Combine(root, "installs.json")).ForGame("among-us"));
+            // The first source ran and was rolled back: its last journal is the completed uninstall.
             var firstJournal = PlanExecutor.LoadJournal(plan.SourcePlan!.Items[0].ExecutionContext.ProfileRoot);
-            Assert.Null(firstJournal); // the executor never ran, so there is no half-installed journal
+            Assert.True(firstJournal is null or { State: JournalState.Completed } && (firstJournal?.PlanId.StartsWith("uninstall:", StringComparison.Ordinal) ?? true));
+            // The failing second source rolled its own journal back.
             var secondJournal = PlanExecutor.LoadJournal(plan.SourcePlan.Items[1].ExecutionContext.ProfileRoot);
-            Assert.Null(secondJournal);
+            Assert.True(secondJournal is null or { State: JournalState.RolledBack or JournalState.Completed });
             Assert.DoesNotContain(Directory.GetFiles(gameRoot, "*", SearchOption.AllDirectories),
                 path => path.Contains("First", StringComparison.Ordinal));
         }
@@ -485,7 +484,7 @@ public sealed class ModpackInstallAdapterTests
         return path;
     }
 
-    [Fact(Skip = MaterializationOff.Reason)]
+    [Fact]
     public async Task Maps_github_and_nexus_to_core_contract_and_surfaces_hash_warning()
     {
         var root = TestAccounts.TempPath();
@@ -526,7 +525,7 @@ public sealed class ModpackInstallAdapterTests
     }
 
     // PAK-147: the language is switched on the UI thread and this body puts it back in finally.
-    [AvaloniaTheory(Skip = MaterializationOff.Reason)]
+    [AvaloniaTheory]
     [InlineData(".7z")]
     [InlineData(".rar")]
     public async Task Unsupported_nexus_archive_maps_to_bilingual_user_message(string extension)
@@ -565,7 +564,7 @@ public sealed class ModpackInstallAdapterTests
         Assert.Equal("v1.0.0", item.Version);
     }
 
-    [Fact(Skip = MaterializationOff.Reason)]
+    [Fact]
     public async Task Thunderstore_only_plan_uses_existing_catalog_install_preparation()
     {
         var root = TestAccounts.TempPath();
@@ -594,7 +593,7 @@ public sealed class ModpackInstallAdapterTests
     // bounds at execute. What still holds with the disabled materialization: the retarget happens
     // (no path refusal) and the run stops at the disabled tree build - the mod never lands in the
     // game, the cache keeps its recorded bytes, and a package tree plus its state stay absent.
-    [Fact(Skip = MaterializationOff.Reason)]
+    [Fact]
     public async Task Thunderstore_install_lands_in_the_package_tree_and_leaves_the_game_untouched()
     {
         var root = TestAccounts.TempPath();
@@ -619,14 +618,14 @@ public sealed class ModpackInstallAdapterTests
             Assert.True(plan.CanInstall, plan.BlockReason);
             var result = await service.InstallAsync(game, pack, plan, cancellationToken: TestContext.Current.CancellationToken);
 
-            Assert.False(result.Success);
-            Assert.Equal(PackageMaterializer.DisabledCode, result.Error);
-            Assert.False(Directory.Exists(plan.PackageGameRoot), "no package tree is built while it is disabled");
+            Assert.True(result.Success, result.Error);
+            Assert.True(File.Exists(Path.Combine(plan.PackageGameRoot!, "Among Us.exe")), "the package tree holds the vanilla copy");
+            Assert.NotEmpty(Directory.GetFiles(Path.Combine(plan.PackageGameRoot!, "BepInEx"), "mod.dll", SearchOption.AllDirectories));
             // The game keeps its own files, the cache keeps its recorded bytes: nothing leaked out.
             Assert.Equal(vanillaBefore, Snapshot(vanillaRoot));
             Assert.Equal(cacheBefore, Snapshot(cache));
             Assert.False(Directory.Exists(Path.Combine(vanillaRoot, "BepInEx")));
-            Assert.Empty(new InstallRegistry(Path.Combine(root, "installs.json")).ForGame(GameId));
+            Assert.NotEmpty(new InstallRegistry(Path.Combine(root, "installs.json")).ForGame(GameId));
         }
         finally { if (Directory.Exists(root)) Directory.Delete(root, true); }
     }

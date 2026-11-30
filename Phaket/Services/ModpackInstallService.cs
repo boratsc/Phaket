@@ -176,36 +176,21 @@ public sealed class ModpackInstallService : IModpackInstallService
         // is still missing, so accepting it fetches one build, never "latest".
         var installed = InstalledVersionFor(pack.GameId, selected);
         if (installed is null) return Block("Catalog.InstallBaseUnverified");
-        // PAK-146 review: every plan this build answers runs into the disabled materialization
-        // (InstallAsync/ProvisionBaseAsync), so preparation refuses it here, before any directory
-        // (packages/staging/modpack-profiles) is created and before the pack's archives are
-        // downloaded. The base is looked up first (a read, as before): a cached one is refused.
-        // A missing one keeps the preview below, whose page gate answers "downloading is off" and
-        // writes nothing either: the absent-cache branch stays the single place a preview is built.
-        // shortcut: drop this gate together with InstallAsync's DisabledCode refusal below.
-        var cached = CacheEntry(pack.GameId, selected.Store, installed);
-        if (cached is not null)
-        {
-            // The failure key the page derives from this code is "Catalog.InstallPackageUnavailable".
-            // shortcut: drop this refusal with InstallAsync's DisabledCode one; the
-            // PackageMaterializer.Matches check in the kept (disabled) body below is what it replays.
-            if (!PackageMaterializer.Matches(vanillaRoot, cached.CacheDirectory, cancellationToken,
-                    game.Definition.WritableAreas, buildId: installed.BuildId,
-                    store: cached.Marker.Store, version: cached.Marker.Version, manifestId: cached.Marker.ManifestId))
-                return Block("Catalog.InstallBaseUnverified");
-            return new(vanillaRoot, [], [], BlockReason: PackageMaterializer.DisabledCode);
-        }
+        // A cached base continues into the full plan below (it re-verifies the entry against this
+        // installation's build first); a missing one is a preview whose acceptance fetches it.
         packageId = NewPackageId();
         packageRoot = PackageRoot(appDataRoot, pack.GameId, packageId);
         packageState = PackageStateRoot(appDataRoot, pack.GameId, packageId);
         if (!PackageTargetFree(packageRoot, packageState)) return Block("Catalog.InstallTargetExists");
-        // No cache entry (the gate above answered every cached one): the install is a preview.
-        // Nothing is fetched and nothing is planned against a tree that does not exist; the host
-        // asks, then InstallAsync provisions this exact build and plans against the verified
-        // result. A store that cannot be fetched has a readable reason instead of a silent dead end.
-        return PreparePreview(game, pack, vanillaRoot, packageId, packageRoot, packageState,
-            selected, installed);
-#pragma warning disable CS0162, CS0168 // the full plan below is unreachable until materialization is re-enabled
+        var cached = CacheEntry(pack.GameId, selected.Store, installed);
+        if (cached is null)
+        {
+            // Nothing is fetched and nothing is planned against a tree that does not exist; the host
+            // asks, then InstallAsync provisions this exact build and plans against the verified
+            // result. A store that cannot be fetched has a readable reason instead of a silent dead end.
+            return PreparePreview(game, pack, vanillaRoot, packageId, packageRoot, packageState,
+                selected, installed);
+        }
         string cacheDirectory;
         string baseVersion;
         FetchPin? fetchPin = null;
@@ -313,7 +298,7 @@ public sealed class ModpackInstallService : IModpackInstallService
                 // name that tree), so nothing is rendered into the cache and no retargeting is needed.
                 sourceContext = new ModpackSourceInstallContext("install-" + profileId, profileId,
                     packageRoot, installerProfileRoot, stagingRoot, packagesRoot, packageState,
-                    game.Definition, facts);
+                    game.Definition, facts, VanillaCacheRoot: CacheRoot);
                 sourcePlan = await sourceInstaller.PrepareAsync(sourceItems, sourceContext, cancellationToken);
                 if (!sourcePlan.CanInstall) return Block("Catalog.InstallPlanEmpty");
                 warnings.AddRange(sourcePlan.Warnings);
@@ -333,7 +318,6 @@ public sealed class ModpackInstallService : IModpackInstallService
             BaseVersion: baseVersion, PackageStateRoot: packageState,
             BaseStore: selected.Store, BaseManifestId: fetchPin?.ManifestId,
             BaseDepotId: fetchPin?.DepotId);
-#pragma warning restore CS0162, CS0168
     }
 
     // The plan's own write list, after the fixed reading/downloading steps.
@@ -437,7 +421,7 @@ public sealed class ModpackInstallService : IModpackInstallService
         // uses the plan's reason to tell a refusal taken before any read (no block) from one that
         // came after reading (its own words).
         if (plan.PackageGameRoot is not null && plan.VanillaCacheDirectory is not null && !plan.CanInstall)
-            return new(false, plan.ProfileId ?? "", plan.BlockReason ?? PackageMaterializer.DisabledCode);
+            return new(false, plan.ProfileId ?? "", plan.BlockReason ?? "Catalog.InstallPlanFailed");
         if (!plan.CanInstall || plan.ProfileId is null) return new(false, "", plan.BlockReason ?? "Catalog.InstallPlanFailed");
         if (plan.PackageGameRoot is null || plan.VanillaCacheDirectory is null || plan.PackageId is null
             || plan.PackageStateRoot is null
@@ -458,17 +442,6 @@ public sealed class ModpackInstallService : IModpackInstallService
         if (!ProvisionIsCached(plan.VanillaCacheDirectory, pack.GameId, plan.Preparations.SelectMany(preparation => preparation.Plans)
                 .Concat(plan.SourcePlan?.Items.Select(item => item.Plan) ?? [])))
             return new(false, plan.ProfileId, "Catalog.InstallBaseFetchUnavailable");
-        // PAK-146 review: materializing the base into the package tree is temporarily disabled
-        // (PackageMaterializer, same decision). Refused here with its own code, after the read-only
-        // checks above and before the Steam prompt, the restore point, the profiles and the
-        // registry: this run creates no package tree, so it has nothing to delete afterwards
-        // either. The verified cache is still READ by the checks above; a plan rebuilt over some
-        // other cache directory gets the same answer (nothing is written). The code is the
-        // materializer's own, so the page says "preparing packages is off" and never blames the
-        // base download, which may well be cached already.
-        // shortcut: drop this refusal together with PackageMaterializer.MaterializeAsync's.
-        return new(false, plan.ProfileId, PackageMaterializer.DisabledCode);
-#pragma warning disable CS0162 // the run below is kept for the re-enable of materialization
         // PAK-105: a full package may provision its vanilla through DepotDownloader, which
         // asks for a Steam Guard code or a mobile confirmation. The dialog lives on the UI
         // thread, so the context is captured before the worker starts (as in the catalog
@@ -481,34 +454,63 @@ public sealed class ModpackInstallService : IModpackInstallService
         var profileId = plan.ProfileId;
         // The executor is synchronous and can wait on the user, so it must not run on the UI thread.
         return await Task.Run(() => InstallCoreAsync(game, pack, plan, profileId, prompt, mobile, progress, cancellationToken), cancellationToken);
-#pragma warning restore CS0162
     }
 
-    // PAK-146 fail-closed: automatic base provisioning is temporarily disabled. The former path
-    // promoted a freshly fetched tree into the shared cache with VanillaCache.Promote, a recursive
-    // delete followed by a rename; under the cache lock and a staging directory it could be turned
-    // into a write outside the cache root through a swapped symlink (the lock, staging and cleanup
-    // path are not yet opened with no-follow directory handles). Until that boundary is implemented,
-    // any request to provision a base is refused before the lock, the staging directory, the
-    // provider and the Steam prompt: no file is created, read for writing, or deleted here.
-    // A verified cache present on disk is still usable through the ordinary PrepareAsync path.
-    // shortcut: provisioning off until no-follow/open-by-handle lands; re-enable behind it.
-    private Task<ModpackInstallResult> ProvisionBaseAsync(GameCatalogItem game, ModpackDefinition pack,
+    // PAK-146: accepting a preview fetches the ONE pinned build it named into the shared vanilla
+    // cache (official tooling only: DepotDownloader for Steam), never into the game folder. The
+    // fetch fills a staging tree under the key's lock; publication is a no-replace rename, so an
+    // entry that exists by then is kept byte-identical and this fetch is dropped. The verified
+    // entry is then planned against like any cached base: the full plan is a separate consent.
+    private async Task<ModpackInstallResult> ProvisionBaseAsync(GameCatalogItem game, ModpackDefinition pack,
         ModpackInstallPlan preview, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        // The preview must be *this* installation's one pinned build before the refusal names the
-        // right reason: a tampered or unverifiable plan is "unverified", everything else is the
-        // temporarily disabled provisioning (a pure check, still no lock, staging, provider or prompt).
-        var verified = preview.BaseFetchRequired && game.SelectedInstallation is { } selected
-            && preview.BaseStore == selected.Store
-            && InstalledVersionFor(pack.GameId, selected) is { } installed
-            && installed.Version == preview.BaseVersion
-            && PinOf(selected, installed) is { } pin
-            && pin.ManifestId == preview.BaseManifestId && pin.DepotId == preview.BaseDepotId;
-        return Task.FromResult(verified
-            ? new ModpackInstallResult(false, "", PackageMaterializer.DisabledCode, ModpackInstallStage.None)
-            : new ModpackInstallResult(false, "", "Catalog.InstallBaseUnverified", ModpackInstallStage.None));
+        // The preview must still be *this* installation's one pinned build.
+        if (!preview.BaseFetchRequired || game.SelectedInstallation is not { } selected
+            || preview.BaseStore != selected.Store
+            || InstalledVersionFor(pack.GameId, selected) is not { } installed
+            || installed.Version != preview.BaseVersion
+            || PinOf(selected, installed) is not { } pin
+            || pin.ManifestId != preview.BaseManifestId || pin.DepotId != preview.BaseDepotId)
+            return new(false, "", "Catalog.InstallBaseUnverified", ModpackInstallStage.None);
+        var store = selected.Store;
+        var version = installed.Version;
+        var ui = SynchronizationContext.Current;
+        var prompt = steamPrompt ?? ((p, ct) => SteamPromptViewModel.Shared.RequestAsync(p, ct, ui));
+        var source = BaseGameSourceOverride ?? new ToolBaseGameSource(steamCredentials: steamCredentials,
+            steamPrompt: prompt, mobileConfirmation: SteamPromptViewModel.MobileConfirmationSink());
+        var failure = await Task.Run(async () =>
+        {
+            var cacheDir = VanillaCache.DirectoryFor(CacheRoot, pack.GameId, store, version);
+            using var gate = VanillaCache.Lock(VanillaCache.LockPath(CacheRoot, pack.GameId, store, version));
+            // Another run may have fetched it while this one waited for the lock.
+            if (CacheEntry(pack.GameId, store, installed) is not null) return null;
+            var staging = VanillaCache.StagingDirectoryFor(CacheRoot, pack.GameId, store, version);
+            try
+            {
+                Directory.CreateDirectory(staging);
+                var prepared = await source.TryPrepareAsync(store, version, pin.ManifestId, staging, cancellationToken, pin.DepotId);
+                if (!prepared.Success) return prepared.ErrorCode ?? "Catalog.InstallBaseFetchFailed";
+                VanillaCache.WriteMarker(staging, new VanillaCacheMarker(store, version, pin.ManifestId, "host-runner", DateTimeOffset.UtcNow));
+                // Only a fetch that is exactly this installation's build is published: an incomplete
+                // or different tree would otherwise be trusted as "the cached base" from now on.
+                if (!PackageMaterializer.Matches(selected.RootPath, staging, cancellationToken, game.Definition.WritableAreas,
+                        buildId: installed.BuildId, store: store, version: version, manifestId: pin.ManifestId))
+                    return "Catalog.InstallBaseUnverified";
+                if (!VanillaCachePublish.TryPublish(staging, cacheDir, CacheRoot)) return "Catalog.InstallBaseUnverified";
+                return null;
+            }
+            finally
+            {
+                if (Directory.Exists(staging) && new DirectoryInfo(staging).LinkTarget is null)
+                    Directory.Delete(staging, recursive: true);
+            }
+        }, cancellationToken);
+        if (failure is not null) return new(false, "", failure, ModpackInstallStage.None);
+        // The verified entry answers now: the full plan over it is the next question.
+        var plan = await PrepareAsync(game, pack, cancellationToken);
+        return new(plan.CanInstall || plan.BlockReason is null, plan.ProfileId ?? "", plan.BlockReason,
+            ModpackInstallStage.Fetched, plan);
     }
 
     private async Task<ModpackInstallResult> InstallCoreAsync(GameCatalogItem game, ModpackDefinition pack,
@@ -538,6 +540,7 @@ public sealed class ModpackInstallService : IModpackInstallService
         // The executor runs inside the package tree; inside the read-only cache it would render
         // the protected base, so the tree is materialized here, first, and nothing else runs there.
         if (!SamePath(root, expectedRoot) || !SamePath(stateRoot, expectedState)
+            || plan.PackageStateRoot is not { } plannedState || !SamePath(plannedState, expectedState)
             || !PackageTargetFree(expectedRoot, expectedState)
             || !Directory.Exists(plan.VanillaCacheDirectory!)
             || !CacheIntact(plan.VanillaCacheDirectory!)
@@ -545,9 +548,10 @@ public sealed class ModpackInstallService : IModpackInstallService
             return new(false, profileId, "Catalog.InstallBaseUnverified");
         var registry = new InstallRegistry(Path.Combine(appDataRoot, "installs.json"));
         var registered = new List<(string RecipeId, string GameRoot, PlanExecutionContext Context)>();
-        // PAK-146 review: no rollback in this file deletes a directory. The ownership of a name
-        // cannot be proven by a path check, a marker, a GUID or a re-validation, so cleanup is off
-        // until a handle-based delete exists.
+        // The package tree and its state are removed by a failed run only when this run itself put
+        // the tree there: the name was free, the materializer promoted it with a no-replace rename,
+        // and it is still a plain directory under Phaket's own packages folder (see RemoveOwnTree).
+        bool materialized = false;
         // The rules a pack only ever gains through a package: without them the recipe engine
         // refuses writes into a modloader folder an in-place install created.
         var definition = WithPackageWritableAreas(game.Definition);
@@ -560,6 +564,7 @@ public sealed class ModpackInstallService : IModpackInstallService
             // swapped link could turn into a foreign write.
             progress?.Report(0);
             await PackageMaterializer.MaterializeAsync(plan.VanillaCacheDirectory, root, null, cancellationToken);
+            materialized = true;
             var profile = new GameProfile
             {
                 Id = profileId,
@@ -672,16 +677,19 @@ public sealed class ModpackInstallService : IModpackInstallService
         catch (OperationCanceledException)
         {
             RollbackRegistered(registered, profiles, pack.GameId, profileId, previousProfile, root);
+            if (materialized) RemoveOwnTree(pack.GameId, root, stateRoot);
             throw;
         }
         catch (PhaketException ex)
         {
             RollbackRegistered(registered, profiles, pack.GameId, profileId, previousProfile, root);
+            if (materialized) RemoveOwnTree(pack.GameId, root, stateRoot);
             return new(false, profileId, MapCoreError(ex.Error.Code));
         }
         catch (Exception)
         {
             RollbackRegistered(registered, profiles, pack.GameId, profileId, previousProfile, root);
+            if (materialized) RemoveOwnTree(pack.GameId, root, stateRoot);
             return new(false, profileId, "Catalog.InstallFailed");
         }
         finally
@@ -689,6 +697,40 @@ public sealed class ModpackInstallService : IModpackInstallService
             if (previousProfile is not null && profiles.For(pack.GameId).Profiles.Any(p => p.Id == previousProfile))
                 profiles.SetActive(pack.GameId, previousProfile);
         }
+    }
+
+    // A failed run's own package tree and state: removed only while each is a plain directory (no
+    // link on its path, none at its name) directly under this game's packages folder. A recursive
+    // delete removes links inside, never their targets. Anything else is left as it is.
+    private void RemoveOwnTree(string gameId, string root, string stateRoot)
+    {
+        var packages = Path.GetFullPath(Path.Combine(appDataRoot, "state", "packages", gameId));
+        foreach (var tree in new[] { root, stateRoot })
+        {
+            try
+            {
+                var full = Path.GetFullPath(tree);
+                if (!SamePath(Path.GetDirectoryName(full) ?? "", packages) || !Directory.Exists(full)) continue;
+                var info = new DirectoryInfo(full);
+                if (info.LinkTarget is not null || !IsPlainPath(full)) continue;
+                Directory.Delete(full, recursive: true);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                System.Diagnostics.Trace.TraceError("Package tree cleanup failed: {0}", ex);
+            }
+        }
+    }
+
+    private static bool IsPlainPath(string path)
+    {
+        var current = Path.GetPathRoot(path) ?? "";
+        foreach (var segment in path[current.Length..].Split(Path.DirectorySeparatorChar, StringSplitOptions.RemoveEmptyEntries))
+        {
+            current = Path.Combine(current, segment);
+            if (Path.Exists(current) && new DirectoryInfo(current).LinkTarget is not null) return false;
+        }
+        return true;
     }
 
     // PAK-146 review: the rollback's own proof. Test sets it; production passes nothing.

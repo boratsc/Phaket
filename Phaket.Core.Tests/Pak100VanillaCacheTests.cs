@@ -165,64 +165,51 @@ public sealed class Pak100VanillaCacheTests
             Path.Combine(fixture.Root, "profiles", package), Path.Combine(fixture.Root, "staging", package),
             fixture.Package(package), AmongUs, Fixture.Facts(version), VanillaCacheRoot: fixture.Cache));
 
-    // PAK-146 review: a provision is refused before the cache, the lock and the source, so a run
-    // never fetches a plan it cannot finish. What still holds is the PLANNING half: the missing
-    // entry is what makes the plan ask for a download, and nothing was laid into either game root.
+    // The first package fetches the pinned build once; the second of the same game+version is a
+    // cache hit that reaches no source, and neither game root receives Phaket metadata.
     [Fact]
     public void SecondPackageOfTheSameGameAndVersionReusesTheSharedCache()
     {
         using var fixture = new Fixture();
         fixture.PackageFor(Fixture.Recipe("2026.8.18"), "game-b");
         Assert.True(Plan(fixture, "2026.8.18", "game-b").RequiresDownload);
-        AssertRefusedProvision(() => fixture.Fetch("game-a", "2026.8.18"));
-        // No run fetched: the cache holds no marker and no content the planner would trust, so
-        // the next plan still asks for the download (an empty key answers nothing).
-        Assert.Empty(Markers(fixture.Cache));
-        Assert.Equal(0, fixture.Source.Calls);
-        Assert.True(Plan(fixture, "2026.8.18", "game-b").RequiresDownload);
+        Assert.Equal(JournalState.Completed, fixture.Fetch("game-a", "2026.8.18").State);
+        Assert.False(Plan(fixture, "2026.8.18", "game-b").RequiresDownload);
 
-        AssertRefusedProvision(() => fixture.ProvisionCacheOnly("game-b", "2026.8.18"));
-        Assert.Equal(0, fixture.Source.Calls);
-        Assert.False(Directory.Exists(Path.Combine(fixture.Root, "pkgs", "game-b", "vanilla")));
-        // The fixture's own "game-a" byte and nothing else: no game file, no metadata.
+        Assert.Equal(JournalState.Completed, fixture.ProvisionCacheOnly("game-b", "2026.8.18").State);
+        Assert.Equal(1, fixture.Source.Calls); // the second package reached no source at all
+        Assert.True(File.Exists(Path.Combine(fixture.Root, "game-b", "Among Us.exe")));
         foreach (var game in new[] { "game-a", "game-b" })
         {
             Assert.False(File.Exists(Path.Combine(fixture.Root, game, VanillaCache.MarkerFileName)));
             Assert.False(File.Exists(Path.Combine(fixture.Root, game, VanillaCache.HashFileName)));
-            Assert.False(File.Exists(Path.Combine(fixture.Root, game, "Among Us_Data", "sharedassets0.assets")));
         }
-        // The refusal is the provision's own: no game.provision entry was journaled, so nothing
-        // records a write list a later rollback would act on.
-        var journal = PlanExecutor.LoadJournal(Path.Combine(fixture.Root, "profiles", "game-b"));
-        Assert.DoesNotContain(journal?.Entries ?? [], entry => entry.Intent.Kind == "game.provision");
+        var journal = PlanExecutor.LoadJournal(Path.Combine(fixture.Root, "profiles", "game-b"))!;
+        var plannedWrites = journal.Entries.SelectMany(entry => entry.CreatedFiles ?? []).ToArray();
+        Assert.Contains(plannedWrites, path => Path.GetFileName(path) == "Among Us.exe");
+        Assert.DoesNotContain(plannedWrites, path => Path.GetFileName(path) is VanillaCache.MarkerFileName or VanillaCache.HashFileName);
+        Assert.Equal(VanillaCache.ComputeTreeHash(fixture.Entry("2026.8.18")), VanillaCache.ReadTreeHash(fixture.Entry("2026.8.18")));
     }
 
-    // PAK-146 review: the provision itself is refused while CopyOne is (PlanExecutor.CopyVanilla),
-    // so what a fetch run can still prove is the cache half: its own entry, its own version label,
-    // no file laid into the game root. The copy of a verified entry is PackageMaterializer territory.
-    // Every version keeps its own entry path; a refused run creates neither.
+    // Every version keeps its own entry: the cached one answers nothing for another version.
     [Fact]
     public void DifferentVersionsAreDifferentEntries()
     {
         using var fixture = new Fixture();
         Assert.NotEqual(fixture.Entry("2026.8.18"), fixture.Entry("2026.9.29"));
         fixture.PackageFor(Fixture.Recipe("2026.8.18"), "game-a");
-        AssertRefusedProvision(() => fixture.Fetch("game-a", "2026.8.18"));
-        // The other version has its own key: the refused run's empty key for 2026.8.18 answers
-        // nothing for it (no marker, no content), so the plan still asks for a download.
+        Assert.Equal(JournalState.Completed, fixture.Fetch("game-a", "2026.8.18").State);
         fixture.PackageFor(Fixture.Recipe("2026.9.29"), "game-b");
         Assert.True(Plan(fixture, "2026.9.29", "game-b").RequiresDownload);
 
-        AssertRefusedProvision(() => fixture.Fetch("game-b", "2026.9.29"));
-        // Refused at the provision: no version reaches a source, so no key holds a marker.
-        Assert.Equal(0, fixture.Source.Calls);
-        Assert.Empty(Markers(fixture.Cache));
-        Assert.Equal("sandbox", File.ReadAllText(Path.Combine(fixture.Root, "game-b", "Among Us.exe")));
+        Assert.Equal(JournalState.Completed, fixture.Fetch("game-b", "2026.9.29").State);
+        Assert.Equal(2, fixture.Source.Calls);
+        Assert.True(Directory.Exists(fixture.Entry("2026.9.29")));
     }
 
-    // A damaged entry reads as "not cached", so the planner asks for a download again — and the
-    // run is still refused (the provision cannot be finished), so no fetch replaces it and the
-    // user's tree stays byte-identical. Nothing is silently corrected and nothing is lost.
+    // A damaged entry reads as "not cached", so the planner asks for a download again; the fetch
+    // runs but its publication never replaces the occupied key, so the run is refused, the damaged
+    // tree stays byte-identical (nothing silently corrected, nothing lost) and no game file lands.
     [Fact]
     public void CorruptedEntryIsRefusedAndFetchedAgain()
     {
@@ -232,22 +219,17 @@ public sealed class Pak100VanillaCacheTests
         var entryBefore = Snapshot(fixture.Entry("2026.8.18"));
         fixture.PackageFor(Fixture.Recipe("2026.8.18"), "game-b");
 
-        // The cache exists and its marker matches, only the content changed: it must read as
-        // "not cached" so the plan asks for the download instead of shipping the tampered vanilla.
         Assert.True(Plan(fixture, "2026.8.18", "game-b").RequiresDownload);
         var error = Assert.Throws<PhaketException>(() => fixture.Fetch("game-b", "2026.8.18"));
-        Assert.Equal(PackageMaterializer.DisabledCode, error.Error.Code);
 
-        Assert.Equal(0, fixture.Source.Calls);
+        Assert.Equal(ErrorCodes.ValidationFailed, error.Error.Code);
         Assert.Equal(entryBefore, Snapshot(fixture.Entry("2026.8.18")));
         Assert.Equal("tampered", File.ReadAllText(Path.Combine(fixture.Entry("2026.8.18"), "Among Us.exe")));
-        // No game file was laid down in the game root of a tree nobody trusts.
         Assert.False(Directory.Exists(Path.Combine(fixture.Root, "game-b", "BepInEx")));
     }
 
-    // PAK-146 review: two packages of the same game+version, cache entry filled by the host, both
-    // refused at the provision with the materializer's code: neither reaches a source, neither
-    // writes into its game root, and the shared entry is not fetched, replaced or mutated.
+    // Two packages of the same game+version provision from one verified entry at the same time:
+    // neither reaches a source and the shared entry is not fetched, replaced or mutated.
     [Fact]
     public async Task ParallelPackagesReuseTheSharedEntryWithoutAFetch()
     {
@@ -257,16 +239,15 @@ public sealed class Pak100VanillaCacheTests
         Assert.False(Plan(fixture, "2026.8.18", "game-b").RequiresDownload);
         var entry = fixture.Entry("2026.8.18");
         var before = Snapshot(entry);
-        var refusals = await Task.WhenAll(
-            Task.Run(() => Assert.Throws<PhaketException>(() => fixture.ProvisionCacheOnly("game-a", "2026.8.18"))),
-            Task.Run(() => Assert.Throws<PhaketException>(() => fixture.ProvisionCacheOnly("game-b", "2026.8.18"))));
+        var journals = await Task.WhenAll(
+            Task.Run(() => fixture.ProvisionCacheOnly("game-a", "2026.8.18")),
+            Task.Run(() => fixture.ProvisionCacheOnly("game-b", "2026.8.18")));
 
-        Assert.All(refusals, refusal => Assert.Equal(PackageMaterializer.DisabledCode, refusal.Error.Code));
+        Assert.All(journals, journal => Assert.Equal(JournalState.Completed, journal.State));
         Assert.Equal(0, fixture.Source.Calls);
         Assert.Equal(before, Snapshot(entry));
-        Assert.Empty(Directory.GetDirectories(Path.Combine(fixture.Cache, "among-us", "steam", "2026.8.18"), "*.partial-*"));
-        Assert.False(Directory.Exists(Path.Combine(fixture.Root, "game-a", "Among Us.exe")));
-        Assert.False(Directory.Exists(Path.Combine(fixture.Root, "game-b", "Among Us.exe")));
+        Assert.True(File.Exists(Path.Combine(fixture.Root, "game-a", "Among Us.exe")));
+        Assert.True(File.Exists(Path.Combine(fixture.Root, "game-b", "Among Us.exe")));
     }
 
     // PAK-146 review: an installation that sits inside the vanilla cache, or a cache nested inside
@@ -292,8 +273,7 @@ public sealed class Pak100VanillaCacheTests
 
         // PAK-146 review: with the copy refused, the provision gate answers before the overlap
         // guard; the vector still shows the run stops and neither tree is mutated.
-        Assert.Equal(PackageMaterializer.DisabledCode,
-            ProvisionRefused(fixture, game, fixture.Cache, "inside-cache").Error.Code);
+        AssertGuardRefusal(ProvisionRefused(fixture, game, fixture.Cache, "inside-cache"));
 
         // Nothing was fetched, nothing deleted, no file added or changed under either tree.
         Assert.Equal(0, fixture.Source.Calls);
@@ -324,7 +304,7 @@ public sealed class Pak100VanillaCacheTests
         var error = ProvisionRefused(fixture, game, nestedCache, "nested");
         // PAK-146 review: with the copy refused, the provision gate answers before the overlap
         // guard for every state; the vector still shows the run stops and nothing is mutated.
-        Assert.Equal(PackageMaterializer.DisabledCode, error.Error.Code);
+        AssertGuardRefusal(error);
         Assert.Equal(0, fixture.Source.Calls);
         // The whole installation — user file included — is byte-identical: no fetch, no promotion.
         Assert.Equal(before, Snapshot(game));
@@ -354,7 +334,7 @@ public sealed class Pak100VanillaCacheTests
         // The provision gate answers first for a trusted entry too (CopyOne is refused), so the
         // code is that one and not a boundary error - and the game tree (entry included) stays.
         var error = ProvisionRefused(fixture, game, linkCache, "linked");
-        Assert.Equal(PackageMaterializer.DisabledCode, error.Error.Code);
+        AssertGuardRefusal(error);
         Assert.Equal(0, fixture.Source.Calls);
         Assert.Equal(before, Snapshot(game));
     }
@@ -394,7 +374,7 @@ public sealed class Pak100VanillaCacheTests
         // PAK-146 review: with the copy refused, a plan is refused at the gate before the overlap
         // guard runs, so this vector can no longer reach it; the overlap assertion is that the
         // user's file and the tree are untouched either way.
-        Assert.Equal(PackageMaterializer.DisabledCode, error.Error.Code);
+        AssertGuardRefusal(error);
         Assert.Equal(0, fixture.Source.Calls);
         Assert.Equal(before, Snapshot(real));
         Assert.Equal("the user's own file", File.ReadAllText(Path.Combine(nested, "user-save.dat")));
@@ -424,7 +404,7 @@ public sealed class Pak100VanillaCacheTests
         var error = ProvisionRefused(fixture, game, cache, "trusted-" + linkOn);
         // PAK-146 review: the provision gate answers before the overlap guard while the copy is
         // refused; the entry is still never deleted and the user's file untouched.
-        Assert.Equal(PackageMaterializer.DisabledCode, error.Error.Code);
+        AssertGuardRefusal(error);
         Assert.Equal(0, fixture.Source.Calls);
         Assert.Equal(before, Snapshot(real)); // the entry itself is kept, never deleted
     }
@@ -449,7 +429,7 @@ public sealed class Pak100VanillaCacheTests
         // Hosts render a localized failure; what matters is that the run ends instead of shipping.
         // PAK-146 review: the provision is refused before any cache decision (no source is reached
         // at all); the damaged entry is left byte-identical.
-        Assert.Equal(PackageMaterializer.DisabledCode, error.Error.Code);
+        AssertGuardRefusal(error);
         Assert.Equal(0, fixture.Source.Calls);
         Assert.Equal(before, Snapshot(entry));
         Assert.Equal(gameBefore, Snapshot(game));
@@ -481,29 +461,21 @@ public sealed class Pak100VanillaCacheTests
 
         // With the copy refused, the provision gate answers before the overlap guard runs; what
         // this vector can still show is that the run stops and the game subtree stays untouched.
-        Assert.Equal(PackageMaterializer.DisabledCode, ProvisionRefused(fixture, game, cacheRoot, "linked-in").Error.Code);
+        AssertGuardRefusal(ProvisionRefused(fixture, game, cacheRoot, "linked-in"));
         Assert.Equal(0, fixture.Source.Calls);
         Assert.Equal(before, Snapshot(game));
     }
 
-    // The same shape without a link — a plain directory in the chain — must stay accepted: the
-    // guard may not turn into "any path is suspicious". PAK-146 review: the copy itself is
-    // refused (CopyOne/Disabled), so what is asserted is that the refusal is THAT one and not a
-    // boundary error, with no fetch (a provision is refused before the cache) and the game root
-    // untouched.
+    // The same shape without a link - a plain directory in the chain - must stay accepted: the
+    // guard may not turn into "any path is suspicious".
     [Fact]
     public void OrdinaryDisjointTreesStillProvision()
     {
         using var fixture = new Fixture();
-        var game = Path.GetFullPath(Path.Combine(fixture.Root, "game-a"));
-        var gameBefore = Snapshot(game);
-        AssertRefusedProvision(() => fixture.Fetch("game-a", "2026.8.18"));
-        fixture.FillCache("2026.8.18");
-        var entryBefore = Snapshot(fixture.Entry("2026.8.18"));
-        AssertRefusedProvision(() => fixture.ProvisionCacheOnly("game-a", "2026.8.18"));
-        Assert.Equal(0, fixture.Source.Calls);
-        Assert.Equal(gameBefore, Snapshot(game));
-        Assert.Equal(entryBefore, Snapshot(fixture.Entry("2026.8.18")));
+        Assert.Equal(JournalState.Completed, fixture.Fetch("game-a", "2026.8.18").State);
+        Assert.Equal(1, fixture.Source.Calls);
+        Assert.True(File.Exists(Path.Combine(fixture.Root, "game-a", "Among Us.exe")));
+        Assert.NotNull(VanillaCache.ReadMarker(fixture.Entry("2026.8.18")));
     }
 
     // Creates the directories and the link; false where links are unavailable (Windows without
@@ -523,11 +495,10 @@ public sealed class Pak100VanillaCacheTests
         }
     }
 
-    // PAK-146 review: a provision plan that reaches the copy is refused by PackageMaterializer
-    // (CopyOne, fail-closed) with its own code - not a boundary error, not a silent success. The
-    // refusal happens before the cache: a fetch run no longer fills its entry.
-    private static void AssertRefusedProvision(Func<ExecutionJournal> run) =>
-        Assert.Equal(PackageMaterializer.DisabledCode, Assert.Throws<PhaketException>(run).Error.Code);
+    // The executor's own guards refuse an overlap, a link or an untrusted entry with a boundary
+    // code - never the old "disabled" answer and never a silent success.
+    private static void AssertGuardRefusal(PhaketException error) =>
+        Assert.Contains(error.Error.Code, new[] { ErrorCodes.ArtifactMissing, ErrorCodes.PathOutOfBounds, ErrorCodes.ValidationFailed });
 
     // Runs the shipped provision recipe against one game root + cache root and returns the refusal.
     // Any other outcome (a silent success or a different error) fails the caller's assertions.
