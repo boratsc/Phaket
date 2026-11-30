@@ -219,16 +219,24 @@ jobs:
         with:
           path: assets
           pattern: phaket-*
-          merge-multiple: true
+
+      # Każdy artefakt w swoim katalogu (merge-multiple spłaszczyłby oba systemy i nadpisał SHA256SUMS.txt).
+      - name: Lay out assets per OS
+        run: |
+          mv assets/phaket-win-x64-* assets/win-x64
+          mv assets/phaket-linux-x64-* assets/linux-x64
 
       - name: Draft GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "v${{ inputs.version }}" \
-            --draft --title "Phaket ${{ inputs.version }}" \
-            --notes "Kanał: ${{ inputs.channel }}. Sumy kontrolne: SHA256SUMS.txt. Instalator: $STUB_URL (Windows, zawsze stabilny kanał), paczka portable w załącznikach." \
-            assets/*
+          # Nazwy załączników release muszą być unikalne: sumy kontrolne dostają przyrostek systemu.
+          mv assets/win-x64/SHA256SUMS.txt assets/win-x64/SHA256SUMS-win.txt
+          mv assets/linux-x64/SHA256SUMS.txt assets/linux-x64/SHA256SUMS-linux.txt
+          gh release create "v${{ inputs.version }}" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --draft --prerelease=${{ inputs.channel == 'beta' }} --title "Phaket ${{ inputs.version }}" \
+            --notes "Kanał: ${{ inputs.channel }}. Sumy kontrolne: SHA256SUMS-win.txt i SHA256SUMS-linux.txt. Instalator: $STUB_URL (Windows, zawsze stabilny kanał), paczka portable w załącznikach." \
+            assets/win-x64/* assets/linux-x64/*
 
   # Tylko pełne wydanie dotyka serwera: github-draft zostawia draft GitHub bez deployu.
   deploy:
@@ -241,7 +249,12 @@ jobs:
         with:
           path: assets
           pattern: phaket-*
-          merge-multiple: true
+
+      # Każdy artefakt w swoim katalogu (merge-multiple spłaszczyłby oba systemy i nadpisał SHA256SUMS.txt).
+      - name: Lay out assets per OS
+        run: |
+          mv assets/phaket-win-x64-* assets/win-x64
+          mv assets/phaket-linux-x64-* assets/linux-x64
 
       # Serwer ogłasza downloadBaseUrl = <baza>/<kanał>/<os>/, a server-deploy.py kopiuje paczki
       # właśnie tam; baza musi być korzeniem /releases/, który serwuje nginx.
@@ -265,6 +278,11 @@ jobs:
 
       # KOMPLET przed jakimkolwiek rsync: manifesty obu systemów muszą powstać i wskazywać wyłącznie
       # pliki obecne w artefaktach. Brak pliku Linux nie może wysłać Windows na serwer.
+      # Na serwer jadą tylko paczki Velopacka, stub instalatora i AppImage; pliki vpk (RELEASES,
+      # releases.*.json, assets.*.json) i Portable.zip zostają w GitHub Release.
+      - name: Keep only feed files
+        run: find assets -mindepth 2 -maxdepth 2 -type f ! -name '*.nupkg' ! -name Phaket-Setup.exe ! -name Phaket.AppImage ! -name SHA256SUMS.txt -print -delete
+
       - name: Build manifests and check the file set
         env:
           CHANNEL: ${{ inputs.channel }}
@@ -329,4 +347,4 @@ jobs:
       - name: Publish GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release edit "v${{ inputs.version }}" --draft=false
+        run: gh release edit "v${{ inputs.version }}" --repo "$GITHUB_REPOSITORY" --draft=false

@@ -10,6 +10,7 @@ using Phaket.Core.Tests;
 using Phaket.Services;
 using Phaket.ViewModels;
 using Velopack.Exceptions;
+using Velopack;
 using Avalonia.Media.Imaging;
 
 namespace Phaket.Tests;
@@ -77,10 +78,14 @@ public sealed class UpdatesTests
             {"success":true,"channel":"release","os":"win","latestVersion":"0.2.0",
              "downloadBaseUrl":"https://phaket.app/releases/",
              "manifest":{"Releases":[{"Version":"0.2.0","File":"Phaket-0.2.0-full.nupkg","SHA256":"AA","Size":7}]},
-             "releases":[{"Version":"0.2.0","File":"Phaket-0.2.0-full.nupkg","SHA256":"AA","Size":7}]}
+             "releases":[{"Version":"0.2.0","File":"Phaket-0.2.0-full.nupkg","SHA256":"AA","Size":7},
+                         {"Version":"0.2.0","File":"Phaket-Setup.exe","SHA256":"BB","Size":9},
+                         {"Version":"0.2.0","File":"Phaket.AppImage","SHA256":"CC","Size":9}]}
             """;
 
+        // Setup.exe i AppImage są dla stubu i pobrań ręcznych, nie są paczkami Velopacka.
         var asset = Assert.Single(ServerFeedSource.Parse(json).Assets);
+        Assert.Equal(VelopackAssetType.Full, asset.Type);
 
         Assert.Equal("0.2.0", asset.Version.ToString());
         Assert.Equal("https://phaket.app/releases/Phaket-0.2.0-full.nupkg", asset.FileName);

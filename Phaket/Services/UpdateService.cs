@@ -314,9 +314,12 @@ internal sealed class ServerFeedSource(string manifestUrl) : Velopack.Sources.IU
         foreach (var release in root.GetProperty("releases").EnumerateArray())
         {
             var file = release.GetProperty("File").GetString() ?? "";
+            // Feed niesie też Phaket-Setup.exe (stub instalatora) i AppImage; Velopack aktualizuje tylko z .nupkg.
+            if (!file.EndsWith(".nupkg", StringComparison.OrdinalIgnoreCase)) continue;
             assets.Add(new VelopackAsset
             {
                 PackageId = "Phaket",
+                Type = file.EndsWith("-delta.nupkg", StringComparison.OrdinalIgnoreCase) ? VelopackAssetType.Delta : VelopackAssetType.Full,
                 Version = SemanticVersion.Parse(release.GetProperty("Version").GetString() ?? throw new InvalidDataException("Version")),
                 FileName = file.StartsWith("https://", StringComparison.OrdinalIgnoreCase) ? file : baseUrl + file,
                 SHA256 = release.TryGetProperty("SHA256", out var sha) ? sha.GetString() : null,
