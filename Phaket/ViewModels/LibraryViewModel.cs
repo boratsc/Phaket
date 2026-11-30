@@ -347,9 +347,14 @@ public partial class LibraryViewModel : ViewModelBase
             }
             item.SteamOwned = true;
             steamGames[item] = game;
-            // Steam's public CDN has 2:3 library art for most games, no key needed.
+            // The Steam client already keeps the library art on disk; otherwise Steam's public CDN, no key needed.
             var art = $"https://shared.steamstatic.com/store_item_assets/steam/apps/{Uri.EscapeDataString(game.AppId)}/";
-            LoadArt(item, art + "library_600x900_2x.jpg", art + "library_hero.jpg");
+            if (!item.HasCover && game.CoverPath.Length > 0 && File.Exists(game.CoverPath))
+            {
+                item.Cover = game.CoverPath;
+                item.Hero = Path.Combine(Path.GetDirectoryName(game.CoverPath)!, "library_hero.jpg") is var hero && File.Exists(hero) ? hero : game.CoverPath;
+            }
+            else LoadArt(item, art + "library_600x900_2x.jpg", art + "library_hero.jpg");
         }
         OnSearchTextChanged(SearchText);
     }
