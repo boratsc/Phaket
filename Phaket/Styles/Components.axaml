@@ -1,9 +1,10 @@
 <Styles xmlns="https://github.com/avaloniaui"
-        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:mi="using:Material.Icons.Avalonia">
   <Style Selector="Window">
     <Setter Property="Background" Value="{DynamicResource AppBackgroundBrush}" />
     <Setter Property="Foreground" Value="{DynamicResource InkBrush}" />
-    <Setter Property="FontFamily" Value="Segoe UI, Inter, system-ui, sans-serif" />
+    <Setter Property="FontFamily" Value="{StaticResource BodyFont}" />
     <Setter Property="FontSize" Value="14" />
   </Style>
   <Style Selector="TextBlock">
@@ -17,7 +18,8 @@
   </Style>
   <Style Selector="TextBlock.pageTitle">
     <Setter Property="FontSize" Value="30" />
-    <Setter Property="FontWeight" Value="Bold" />
+    <Setter Property="FontFamily" Value="{StaticResource DisplayFont}" />
+    <Setter Property="FontWeight" Value="ExtraBold" />
     <Setter Property="Foreground" Value="{DynamicResource InkBrush}" />
   </Style>
   <Style Selector="TextBlock.sectionTitle">
@@ -46,22 +48,29 @@
   </Style>
   <Style Selector="Button.primary">
     <Setter Property="Background" Value="{DynamicResource GoldBrush}" />
-    <Setter Property="Foreground" Value="#171108" />
+    <Setter Property="Foreground" Value="{DynamicResource OnGoldBrush}" />
     <Setter Property="BorderBrush" Value="{DynamicResource GoldBrush}" />
   </Style>
   <Style Selector="Button.primary:pointerover">
-    <Setter Property="Background" Value="#FFC14E" />
+    <Setter Property="Background" Value="{DynamicResource GoldTextBrush}" />
+  </Style>
+  <Style Selector="Button.primary:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource GoldTextBrush}" />
+    <Setter Property="Foreground" Value="{DynamicResource OnGoldBrush}" />
   </Style>
   <Style Selector="Button.nav">
-    <Setter Property="MinHeight" Value="38" />
-    <Setter Property="Padding" Value="10,7" />
-    <Setter Property="Margin" Value="5,1" />
+    <Setter Property="MinHeight" Value="44" />
+    <Setter Property="Padding" Value="12,0" />
+    <Setter Property="Margin" Value="0,2" />
+    <Setter Property="CornerRadius" Value="12" />
+    <Setter Property="HorizontalAlignment" Value="Stretch" />
     <Setter Property="HorizontalContentAlignment" Value="Left" />
+    <Setter Property="VerticalContentAlignment" Value="Center" />
     <Setter Property="Background" Value="Transparent" />
-    <Setter Property="Foreground" Value="{DynamicResource MutedBrush}" />
+    <Setter Property="Foreground" Value="{DynamicResource InkBrush}" />
     <Setter Property="BorderThickness" Value="0" />
-    <Setter Property="FontSize" Value="13" />
-    <Setter Property="FontWeight" Value="Medium" />
+    <Setter Property="FontSize" Value="15" />
+    <Setter Property="FontWeight" Value="SemiBold" />
   </Style>
   <Style Selector="Button.nav:pointerover">
     <Setter Property="Background" Value="{DynamicResource HoverBrush}" />
@@ -70,9 +79,16 @@
   <Style Selector="Button.nav.active">
     <Setter Property="Background" Value="{DynamicResource SoftBrush}" />
     <Setter Property="Foreground" Value="{DynamicResource GoldTextBrush}" />
-    <Setter Property="BorderBrush" Value="#66F7AE27" />
-    <Setter Property="BorderThickness" Value="1" />
-    <Setter Property="FontWeight" Value="SemiBold" />
+    <Setter Property="FontWeight" Value="Bold" />
+  </Style>
+  <Style Selector="Button.nav.active /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource SoftBrush}" />
+    <Setter Property="Foreground" Value="{DynamicResource GoldTextBrush}" />
+  </Style>
+  <Style Selector="Button.nav.active TextBlock">
+    <Setter Property="Foreground" Value="{DynamicResource GoldTextBrush}" />
+  </Style><Style Selector="Button.nav.active mi|MaterialIcon">
+    <Setter Property="Foreground" Value="{DynamicResource GoldTextBrush}" />
   </Style>
   <Style Selector="Button.nav.active Border.navMarker">
     <Setter Property="Opacity" Value="1" />
@@ -269,5 +285,170 @@
     <Setter Property="BorderThickness" Value="0,1,0,0" />
     <Setter Property="Padding" Value="0" />
     <Setter Property="MinHeight" Value="40" />
+  </Style>
+  <!-- PAK-150 design system: button sizes XL/LG/MD/SM (64/52/42/34, radius 16/14/12/10). Combine
+       with a colour class: primary (amber), secondary (raised), soft (amber tint), danger. -->
+  <Style Selector="Button.xl">
+    <Setter Property="MinHeight" Value="64" />
+    <Setter Property="Padding" Value="32,0" />
+    <Setter Property="CornerRadius" Value="16" />
+    <Setter Property="FontSize" Value="22" />
+    <Setter Property="FontFamily" Value="{StaticResource DisplayFont}" />
+    <Setter Property="FontWeight" Value="ExtraBold" />
+    <Setter Property="VerticalContentAlignment" Value="Center" />
+    <Setter Property="HorizontalContentAlignment" Value="Center" />
+  </Style>
+  <Style Selector="Button.lg">
+    <Setter Property="MinHeight" Value="52" />
+    <Setter Property="Padding" Value="22,0" />
+    <Setter Property="CornerRadius" Value="14" />
+    <Setter Property="FontSize" Value="17" />
+    <Setter Property="FontWeight" Value="Bold" />
+    <Setter Property="VerticalContentAlignment" Value="Center" />
+    <Setter Property="HorizontalContentAlignment" Value="Center" />
+  </Style>
+  <Style Selector="Button.md">
+    <Setter Property="MinHeight" Value="42" />
+    <Setter Property="Padding" Value="16,0" />
+    <Setter Property="CornerRadius" Value="12" />
+    <Setter Property="FontSize" Value="14" />
+    <Setter Property="FontWeight" Value="Bold" />
+    <Setter Property="VerticalContentAlignment" Value="Center" />
+  </Style>
+  <Style Selector="Button.sm">
+    <Setter Property="MinHeight" Value="34" />
+    <Setter Property="Padding" Value="12,0" />
+    <Setter Property="CornerRadius" Value="10" />
+    <Setter Property="FontSize" Value="13" />
+    <Setter Property="FontWeight" Value="Bold" />
+    <Setter Property="VerticalContentAlignment" Value="Center" />
+  </Style>
+  <Style Selector="Button.secondary">
+    <Setter Property="Background" Value="{DynamicResource RaisedBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource LineBrush}" />
+    <Setter Property="Foreground" Value="{DynamicResource InkBrush}" />
+  </Style>
+  <Style Selector="Button.soft">
+    <Setter Property="Background" Value="{DynamicResource SoftBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource SoftBrush}" />
+    <Setter Property="Foreground" Value="{DynamicResource GoldTextBrush}" />
+  </Style>
+  <Style Selector="Button.danger">
+    <Setter Property="Background" Value="{DynamicResource ErrorBackgroundBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource ErrorBackgroundBrush}" />
+    <Setter Property="Foreground" Value="{DynamicResource ErrorBrush}" />
+  </Style>
+
+  <!-- Typography: Outfit 800 for display headings, Plus Jakarta Sans for the rest. -->
+  <Style Selector="TextBlock.h1">
+    <Setter Property="FontFamily" Value="{StaticResource DisplayFont}" />
+    <Setter Property="FontWeight" Value="ExtraBold" />
+    <Setter Property="FontSize" Value="44" />
+  </Style>
+  <Style Selector="TextBlock.h2">
+    <Setter Property="FontFamily" Value="{StaticResource DisplayFont}" />
+    <Setter Property="FontWeight" Value="ExtraBold" />
+    <Setter Property="FontSize" Value="30" />
+  </Style>
+  <Style Selector="TextBlock.h3">
+    <Setter Property="FontFamily" Value="{StaticResource DisplayFont}" />
+    <Setter Property="FontWeight" Value="ExtraBold" />
+    <Setter Property="FontSize" Value="22" />
+  </Style>
+  <Style Selector="TextBlock.h4">
+    <Setter Property="FontFamily" Value="{StaticResource DisplayFont}" />
+    <Setter Property="FontWeight" Value="ExtraBold" />
+    <Setter Property="FontSize" Value="17" />
+  </Style>
+  <Style Selector="TextBlock.label">
+    <Setter Property="FontSize" Value="11" />
+    <Setter Property="FontWeight" Value="ExtraBold" />
+    <Setter Property="LetterSpacing" Value="1.2" />
+    <Setter Property="Foreground" Value="{DynamicResource QuietBrush}" />
+  </Style>
+  <Style Selector="TextBlock.small">
+    <Setter Property="FontSize" Value="12" />
+    <Setter Property="Foreground" Value="{DynamicResource MutedBrush}" />
+  </Style>
+
+  <!-- Status pills and dots: ready (success), update (amber), required (info), creator. -->
+  <Style Selector="Border.statusPill">
+    <Setter Property="CornerRadius" Value="10" />
+    <Setter Property="Padding" Value="9,4" />
+    <Setter Property="Background" Value="{DynamicResource RaisedBrush}" />
+  </Style>
+  <Style Selector="Border.statusPill.ready"><Setter Property="Background" Value="{DynamicResource SuccessBackgroundBrush}" /></Style>
+  <Style Selector="Border.statusPill.ready TextBlock"><Setter Property="Foreground" Value="{DynamicResource SuccessBrush}" /></Style><Style Selector="Border.statusPill.ready mi|MaterialIcon"><Setter Property="Foreground" Value="{DynamicResource SuccessBrush}" /></Style>
+  <Style Selector="Border.statusPill.update"><Setter Property="Background" Value="{DynamicResource SoftBrush}" /></Style>
+  <Style Selector="Border.statusPill.update TextBlock"><Setter Property="Foreground" Value="{DynamicResource GoldTextBrush}" /></Style><Style Selector="Border.statusPill.update mi|MaterialIcon"><Setter Property="Foreground" Value="{DynamicResource GoldTextBrush}" /></Style>
+  <Style Selector="Border.statusPill.dark"><Setter Property="Background" Value="#CC0E0F11" /></Style>
+  <Style Selector="Border.statusPill TextBlock">
+    <Setter Property="FontSize" Value="12" />
+    <Setter Property="FontWeight" Value="Bold" />
+  </Style>
+  <Style Selector="Ellipse.statusDot">
+    <Setter Property="Width" Value="8" />
+    <Setter Property="Height" Value="8" />
+    <Setter Property="Fill" Value="{DynamicResource QuietBrush}" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+  </Style>
+  <Style Selector="Ellipse.statusDot.ready"><Setter Property="Fill" Value="{DynamicResource SuccessBrush}" /></Style>
+  <Style Selector="Ellipse.statusDot.update"><Setter Property="Fill" Value="{DynamicResource GoldBrush}" /></Style>
+
+  <!-- Filter chips (Wszystkie / Z modami / Bez modów). -->
+  <Style Selector="Button.chip">
+    <Setter Property="MinHeight" Value="32" />
+    <Setter Property="Padding" Value="12,0" />
+    <Setter Property="CornerRadius" Value="16" />
+    <Setter Property="FontSize" Value="13" />
+    <Setter Property="FontWeight" Value="Bold" />
+    <Setter Property="VerticalContentAlignment" Value="Center" />
+    <Setter Property="Background" Value="{DynamicResource RaisedBrush}" />
+    <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="Foreground" Value="{DynamicResource InkBrush}" />
+  </Style>
+  <Style Selector="Button.chip.active">
+    <Setter Property="Background" Value="{DynamicResource InkBrush}" />
+    <Setter Property="Foreground" Value="{DynamicResource AppBackgroundBrush}" />
+  </Style>
+  <Style Selector="Button.chip.active /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource InkBrush}" />
+    <Setter Property="Foreground" Value="{DynamicResource AppBackgroundBrush}" />
+  </Style>
+
+  <!-- Plain clickable rows (sidebar games, player card): no chrome until hovered. -->
+  <Style Selector="Button.row">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="CornerRadius" Value="12" />
+    <Setter Property="Padding" Value="8,6" />
+    <Setter Property="HorizontalAlignment" Value="Stretch" />
+    <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+    <Setter Property="FontWeight" Value="Normal" />
+  </Style>
+  <Style Selector="Button.row:pointerover">
+    <Setter Property="Background" Value="{DynamicResource HoverBrush}" />
+  </Style>
+
+  <!-- A game cover (2:3) in the library grid; the selected one gets the amber frame. -->
+  <Style Selector="Button.cover">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="Padding" Value="0" />
+    <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+    <Setter Property="VerticalContentAlignment" Value="Stretch" />
+  </Style>
+  <Style Selector="Button.cover:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="Transparent" />
+  </Style>
+  <Style Selector="Border.coverFrame">
+    <Setter Property="CornerRadius" Value="14" />
+    <Setter Property="ClipToBounds" Value="True" />
+    <Setter Property="BorderThickness" Value="2" />
+    <Setter Property="BorderBrush" Value="Transparent" />
+    <Setter Property="Background" Value="{DynamicResource RaisedBrush}" />
+  </Style>
+  <Style Selector="Button.cover:pointerover Border.coverFrame, Button.cover.selected Border.coverFrame">
+    <Setter Property="BorderBrush" Value="{DynamicResource GoldBrush}" />
   </Style>
 </Styles>

@@ -84,8 +84,26 @@ public partial class GameCatalogItem : ViewModelBase
         _ => LocalizationService.Instance["Library.State.NotDetected"]
     };
     public string SelectedBuild => SelectedInstallation?.BuildId ?? "—";
-    [ObservableProperty] private string profileName = "Profil domyślny";
-    [ObservableProperty] private int modCount;
+    [ObservableProperty] private string profileName = "";
+    // The library's current cover (the hero shows it); set by LibraryViewModel.
+    [ObservableProperty] private bool isSelected;
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(PlayerStatusKey), nameof(IsReadyToPlay), nameof(NeedsAttention), nameof(HasMods), nameof(ModsBadgeKey), nameof(ModsBadge))]
+    private int modCount;
+
+    // PAK-150: one status a player understands, shown by the sidebar and the library covers.
+    // Ready = installed with an active package of mods; amber = something to do before playing.
+    public string PlayerStatusKey => UnsupportedOwned ? "Ui.Library.Unsupported"
+        : IsInstalled ? (ModCount > 0 ? "Library.Status.Ready" : "Library.Status.NoMods")
+        : OwnedNotInstalled ? "Library.Status.Install"
+        : "Library.Status.NotFound";
+    public bool IsReadyToPlay => IsInstalled && !UnsupportedOwned && ModCount > 0;
+    public bool NeedsAttention => !UnsupportedOwned && OwnedNotInstalled;
+    public bool HasMods => ModCount > 0;
+    // The cover badge: "N modów" with the Polish plural forms, or "Bez modów".
+    public string ModsBadgeKey => ModCount == 0 ? "Library.Status.NoMods" : ModCount == 1 ? "Library.ModsBadge.One"
+        : ModCount % 10 is >= 2 and <= 4 && ModCount % 100 is < 12 or > 14 ? "Library.ModsBadge.Few" : "Library.ModsBadge.Many";
+    public string ModsBadge => string.Format(LocalizationService.Instance[ModsBadgeKey], ModCount);
     // PAK-144: true when the modded installation has a version pin recorded.
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(PinLabel))]
@@ -137,6 +155,9 @@ public partial class GameCatalogItem : ViewModelBase
         OnPropertyChanged(nameof(UnsupportedOwned));
         OnPropertyChanged(nameof(NotDetected));
         OnPropertyChanged(nameof(StatusKey));
+        OnPropertyChanged(nameof(PlayerStatusKey));
+        OnPropertyChanged(nameof(IsReadyToPlay));
+        OnPropertyChanged(nameof(NeedsAttention));
     }
 }
 
@@ -162,6 +183,9 @@ public partial class GameViewModel : ViewModelBase
     private readonly string appDataRoot;
     private readonly PackageSessionState? packageSession;
     private string? lastBackup;
+
+    // PAK-150: compatibility and the dependency graph are creator tools (Settings → Creator mode).
+    public bool CreatorMode { get; init; }
 
     // Seams for PAK-145/146-B tests; the app leaves them at their defaults.
     internal IReadOnlyList<string>? SteamRoots { get; set; }
@@ -189,7 +213,7 @@ public partial class GameViewModel : ViewModelBase
         this.openGraph = openGraph ?? (() => { });
         this.openReport = openReport ?? (() => { });
         var profile = store.Active(game.Definition.Slug);
-        Game.ProfileName = profile?.Name ?? "Profil domyślny";
+        Game.ProfileName = profile?.Name ?? "";
         Game.ModCount = profile?.Mods.Count(m => m.Enabled) ?? 0;
         // PAK-141: the copies of this game's saves, right where the game's other actions are.
         SaveBackups = SaveBackupsViewModel.ForGame(this.appDataRoot, game.Definition.Slug);

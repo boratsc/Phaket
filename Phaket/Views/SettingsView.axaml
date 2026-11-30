@@ -3,6 +3,7 @@
              xmlns:vm="using:Phaket.ViewModels"
              xmlns:services="using:Phaket.Services"
              xmlns:controls="using:Phaket.Controls"
+             xmlns:mi="using:Material.Icons.Avalonia"
              x:Class="Phaket.Views.SettingsView"
              x:DataType="vm:SettingsViewModel">
   <UserControl.DataTemplates>
@@ -70,6 +71,20 @@
                     Command="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).ToggleThemeCommand}"
                     Content="{Binding [Shell.Theme], Source={x:Static services:LocalizationService.Instance}}"
                     AutomationProperties.Name="{Binding [Shell.Theme], Source={x:Static services:LocalizationService.Instance}}" />
+          </Grid>
+        </Border>
+        <Border Classes="card">
+          <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+            <StackPanel Spacing="5">
+              <StackPanel Orientation="Horizontal" Spacing="8">
+                <mi:MaterialIcon Kind="CodeTags" Width="18" Height="18" Foreground="{DynamicResource CreatorBrush}" VerticalAlignment="Center" />
+                <TextBlock Classes="sectionTitle" Text="{Binding [Settings.CreatorMode], Source={x:Static services:LocalizationService.Instance}}" />
+              </StackPanel>
+              <TextBlock Classes="muted" Text="{Binding [Settings.CreatorModeHint], Source={x:Static services:LocalizationService.Instance}}" TextWrapping="Wrap" />
+            </StackPanel>
+            <ToggleSwitch Grid.Column="1" VerticalAlignment="Center" IsChecked="{Binding CreatorMode}" OnContent="" OffContent=""
+                          AutomationProperties.AutomationId="settings.creatorMode"
+                          AutomationProperties.Name="{Binding [Settings.CreatorMode], Source={x:Static services:LocalizationService.Instance}}" />
           </Grid>
         </Border>
         <Border Classes="card" IsVisible="{Binding Onboarding, Converter={x:Static ObjectConverters.IsNotNull}}">

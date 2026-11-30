@@ -50,9 +50,11 @@ public class UxFirstRunTests : IDisposable
         var vm = TestAccounts.ViewModel();
         Assert.True(vm.HasGame);
         var window = Show(new MainWindow(vm));
-        var picker = window.FindControl<ComboBox>("GamePicker")!;
+        // PAK-150: the sidebar's "Your games" list replaces the picker; a game context tab is open.
+        var picker = window.FindControl<ItemsControl>("GameList")!;
+        vm.NavigateCommand.Execute("catalog");
 
-        // This is what the picker's two-way binding does while the library list is rebuilt.
+        // What a rebuilt library list does to the selection.
         vm.SelectedGame = null;
         Dispatcher.UIThread.RunJobs();
 
@@ -77,20 +79,20 @@ public class UxFirstRunTests : IDisposable
         Dispatcher.UIThread.RunJobs();
 
         Assert.False(vm.HasGames);
-        Assert.False(window.FindControl<ComboBox>("GamePicker")!.IsEffectivelyVisible);
+        // PAK-150: "Add game" sits in the sidebar under the player's games, always reachable.
         var addGame = window.GetVisualDescendants().OfType<Button>()
             .Single(button => Equals(button.Command, vm.Library.AddFolderCommand));
         Assert.True(addGame.IsEffectivelyVisible);
-        Assert.Equal(LocalizationService.Instance["Library.AddGame"], addGame.Content);
+        Assert.Equal(LocalizationService.Instance["Library.AddGame"], Avalonia.Automation.AutomationProperties.GetName(addGame));
         Assert.Contains(window.GetVisualDescendants().OfType<TextBlock>(),
-            text => text.Text == LocalizationService.Instance["Shell.NoGamesInLibrary"] && text.IsEffectivelyVisible);
+            text => text.Text == LocalizationService.Instance["Library.Empty"] && text.IsEffectivelyVisible);
 
         vm.Library.Games.Add(game);
         Dispatcher.UIThread.RunJobs();
 
         Assert.True(vm.HasGames);
         Assert.Same(game, vm.SelectedGame);
-        Assert.IsType<ModpackCatalogViewModel>(vm.CurrentPage);
+        Assert.IsType<LibraryViewModel>(vm.CurrentPage);
     }
 
     [AvaloniaFact]
@@ -119,12 +121,12 @@ public class UxFirstRunTests : IDisposable
         var game = vm.SelectedGame!;
 
         vm.NavigateCommand.Execute("library");
-        Assert.Equal([new BreadcrumbItem(loc["Nav.Library"], null, true)], vm.Breadcrumb);
+        Assert.Equal([new BreadcrumbItem(loc["Nav.Games"], null, true)], vm.Breadcrumb);
 
         vm.NavigateCommand.Execute("catalog");
         Assert.Equal(
         [
-            new BreadcrumbItem(loc["Nav.Library"], "library", false),
+            new BreadcrumbItem(loc["Nav.Games"], "library", false),
             new BreadcrumbItem(game.Title, "catalog", false),
             new BreadcrumbItem(loc["Catalog.Title"], null, true)
         ], vm.Breadcrumb);
@@ -136,14 +138,14 @@ public class UxFirstRunTests : IDisposable
         Dispatcher.UIThread.RunJobs();
         Assert.Equal(
         [
-            new BreadcrumbItem(loc["Nav.Library"], "library", false),
+            new BreadcrumbItem(loc["Nav.Games"], "library", false),
             new BreadcrumbItem(game.Title, null, true)
         ], vm.Breadcrumb);
 
         vm.NavigateCommand.Execute("mods");
         Assert.Equal(
         [
-            new BreadcrumbItem(loc["Nav.Library"], "library", false),
+            new BreadcrumbItem(loc["Nav.Games"], "library", false),
             new BreadcrumbItem(game.Title, "catalog", false),
             new BreadcrumbItem(loc["Game.Mods"], null, true)
         ], vm.Breadcrumb);
@@ -239,8 +241,11 @@ public class UxFirstRunTests : IDisposable
         var vm = TestAccounts.ViewModel();
         var games = vm.Library.Games.ToArray();
         var window = Show(new MainWindow(vm));
+        vm.NavigateCommand.Execute("catalog");
 
         vm.Library.Games.Clear();
+        // The removed picker's two-way binding used to clear the selection here; the state is set directly.
+        vm.SelectedGame = null;
         Dispatcher.UIThread.RunJobs();
         Assert.False(vm.HasGame);
         Assert.IsType<SelectGameViewModel>(vm.CurrentPage);

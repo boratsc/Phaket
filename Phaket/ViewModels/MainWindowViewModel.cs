@@ -11,7 +11,7 @@ public sealed record BreadcrumbItem(string Label, string? Target, bool IsCurrent
 public partial class MainWindowViewModel : ViewModelBase, IDisposable
 {
     [ObservableProperty] private ViewModelBase currentPage;
-    [ObservableProperty] private string activeNav = "catalog";
+    [ObservableProperty] private string activeNav = "library";
     [ObservableProperty] private GameCatalogItem? selectedGame;
     [ObservableProperty] private bool isNarrowSidebar;
     [ObservableProperty] private bool isIconSidebar;
@@ -56,6 +56,7 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable
     private readonly ICommunitiesApiClient communitiesApi;
     private readonly PropertyChangedEventHandler localizationChanged;
     private readonly PropertyChangedEventHandler nickChanged;
+    private readonly PropertyChangedEventHandler creatorChanged;
     private GameCatalogItem? currentGame;
     private string currentContextTab = "catalog";
     private ViewModelBase previousPage;
@@ -74,6 +75,7 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable
         this.communitiesApi = communitiesApi ?? new CommunitiesApiClient(endpoint, signer);
         Accounts = new AccountsViewModel(accounts);
         Library = new LibraryViewModel(OpenGame, accounts, () => Navigate("account"));
+        Library.OpenPackages = () => Navigate("catalog");
         RecipeStudio = new RecipeStudioViewModel();
         Settings = settings;
         Settings.Onboarding = Onboarding;
@@ -94,14 +96,24 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable
         EnsureModpackCatalog();
         // With no game in the library the context tabs have nothing to show, so the shell
         // starts on the prompt page instead of an empty catalog.
-        currentPage = HasGame ? ModpackCatalog! : EnsureSelectGame();
+        // PAK-150: the player's home is Games (the library with its hero), whatever the library holds.
+        currentPage = Library;
         Discover = new DiscoverViewModel(currentGame, this.modpackApi, this.communitiesApi);
         Communities = new CommunitiesViewModel(currentGame, this.appDataRoot, this.communitiesApi, this.modpackApi);
         Downloads = new DownloadsViewModel(this.appDataRoot, currentGame, ModpackCatalog!);
         previousPage = currentPage;
         Accounts.DeviceIdentity.PropertyChanged += nickChanged = (_, e) =>
         {
-            if (e.PropertyName == nameof(DeviceIdentityViewModel.Nick)) OnPropertyChanged(nameof(AvatarInitials));
+            if (e.PropertyName != nameof(DeviceIdentityViewModel.Nick)) return;
+            OnPropertyChanged(nameof(AvatarInitials));
+            OnPropertyChanged(nameof(PlayerName));
+        };
+        Settings.PropertyChanged += creatorChanged = (_, e) =>
+        {
+            if (e.PropertyName != nameof(SettingsViewModel.CreatorMode)) return;
+            OnPropertyChanged(nameof(CreatorMode));
+            // A creator page left open when the mode is switched off goes back to Games.
+            if (!CreatorMode && ActiveNav is "studio" or "compatibility" or "help") Navigate("library");
         };
         LocalizationService.Instance.PropertyChanged += localizationChanged = (_, _) =>
         {
@@ -110,6 +122,7 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable
             OnPropertyChanged(nameof(BreadcrumbLibrary));
             OnPropertyChanged(nameof(BreadcrumbView));
             OnPropertyChanged(nameof(PlatformName));
+            OnPropertyChanged(nameof(PlayerName));
         };
         initializing = false;
     }
@@ -118,6 +131,7 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable
     {
         LocalizationService.Instance.PropertyChanged -= localizationChanged;
         Accounts.DeviceIdentity.PropertyChanged -= nickChanged;
+        Settings.PropertyChanged -= creatorChanged;
         // Order matters: the downloads page watches the catalog and Settings.Tools the shared
         // language service, so it is detached before either of them goes away.
         Downloads.Dispose();
@@ -144,7 +158,11 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable
     public string AppVersion => string.Join(".", typeof(MainWindowViewModel).Assembly.GetName().Version?.ToString(3) ?? "0.0.0");
     public string AppCodename { get; } = "Czeladzki Saturn";
     public string VersionText => $"phaket {AppVersion}";
-    public string BreadcrumbLibrary => LocalizationService.Instance["Nav.Library"];
+    public string BreadcrumbLibrary => LocalizationService.Instance["Nav.Games"];
+    // PAK-150: Recipe Studio, compatibility, the graph and diagnostics show only in creator mode.
+    public bool CreatorMode => Settings.CreatorMode;
+    public string PlayerName => string.IsNullOrWhiteSpace(Accounts.DeviceIdentity.Nick)
+        ? LocalizationService.Instance["Shell.Player"] : Accounts.DeviceIdentity.Nick!;
     public string BreadcrumbView => LocalizationService.Instance[ActiveNav switch
     {
         "catalog" => "Catalog.Title",
@@ -152,14 +170,14 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable
         "compatibility" => "Compat.Title",
         "help" => "Nav.Guides",
         "mods" => "Game.Mods",
-        "library" => "Nav.Library",
+        "library" => "Nav.Games",
         "discover" => "Discover.Title",
-        "communities" => "Communities.Title",
+        "communities" => "Nav.Chat",
         "downloads" => "Downloads.Title",
         "studio" => "Nav.RecipeStudio",
         "settings" => "Nav.Settings",
         "account" => "Account.Nav",
-        _ => "Nav.Library"
+        _ => "Nav.Games"
     }];
     public bool IsGameContext => ActiveNav is "catalog" or "profiles" or "compatibility" or "help";
 
@@ -261,7 +279,7 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable
         currentGame = game;
         SelectedGame = game;
         Game = new GameViewModel(game, () => Navigate("library"), OpenMods, OpenProfiles, OpenBackup, OpenCompatibility, OpenInstall, OpenBuilds, OpenShare, OpenGraph, OpenReport,
-            packageSession: packageSession);
+            packageSession: packageSession) { CreatorMode = CreatorMode };
         CurrentPage = Game;
         ActiveNav = "library";
         OnPropertyChanged(nameof(Game));
@@ -434,11 +452,22 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable
                 else { CurrentPage = Library; ActiveNav = "library"; }
                 break;
             case "game": ShowContextTab("catalog"); break;
-            case "library": CurrentPage = Library; ActiveNav = "library"; break;
+            case "library" or "games": CurrentPage = Library; ActiveNav = "library"; break;
             default: CurrentPage = Library; ActiveNav = "library"; break;
         }
         OnPropertyChanged(nameof(IsGameContext));
         OnPropertyChanged(nameof(BreadcrumbView));
+    }
+
+    // A game picked in the sidebar: its page when Phaket can open it, otherwise the library with
+    // that game in the hero (where installing it is offered).
+    [RelayCommand]
+    private void OpenSidebarGame(GameCatalogItem? game)
+    {
+        if (game is null) return;
+        Library.SelectedGame = game;
+        if (game.CanOpenGame) OpenGame(game);
+        else Navigate("library");
     }
 
     [RelayCommand]

@@ -444,7 +444,8 @@ public class RenderTests
             var card = ModalCard(window);
             var origin = card.TranslatePoint(new Point(0, 0), window)!.Value;
             Save(window, "44-modpack-add-shell.png");
-            Assert.True(origin.Y >= 62 && origin.Y + card.Bounds.Height <= 767,
+            // PAK-150 shell: a 56 px title bar and no status bar, so the page runs to the window's bottom.
+            Assert.True(origin.Y >= 56 && origin.Y + card.Bounds.Height <= 800,
                 $"dialog poza obszarem strony (y={origin.Y}, wysokość={card.Bounds.Height})");
         }
         finally

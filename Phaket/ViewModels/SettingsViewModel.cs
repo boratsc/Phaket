@@ -118,6 +118,10 @@ public partial class SettingsViewModel : ViewModelBase, IDisposable
     private bool updateBusy;
 
     public ObservableCollection<string> Languages { get; } = [];
+    // PAK-150: Recipe Studio, compatibility, the dependency graph and diagnostics are tools for
+    // creators; the player's app hides them until this switch (settings.json "creatorMode") is on.
+    [ObservableProperty] private bool creatorMode;
+    partial void OnCreatorModeChanged(bool value) => Save();
     [ObservableProperty] private string selectedSection = "general";
     public bool IsGeneralSection => SelectedSection == "general";
     public bool IsCatalogSection => SelectedSection == "catalog";
@@ -849,6 +853,11 @@ public partial class SettingsViewModel : ViewModelBase, IDisposable
                     SelectedLanguage = value;
                     LocalizationService.Instance.CurrentLanguage = value;
                 }
+                if (doc.RootElement.TryGetProperty("creatorMode", out var creator)
+                    && creator.ValueKind is System.Text.Json.JsonValueKind.True)
+#pragma warning disable MVVMTK0034 // read at startup: the field, so loading does not write settings back
+                    creatorMode = true;
+#pragma warning restore MVVMTK0034
                 if (doc.RootElement.TryGetProperty("nexusClientId", out var clientId)
                     && clientId.GetString() is { Length: > 0 } stored)
                     NexusClientId = stored;
@@ -865,6 +874,7 @@ public partial class SettingsViewModel : ViewModelBase, IDisposable
         node["language"] = SelectedLanguage;
         node["catalogEndpoint"] = persistedEndpoint;
         node["nexusClientId"] = NexusClientId.Trim();
+        node["creatorMode"] = CreatorMode;
         if (toolPins.Count > 0)
         {
             if (node["tools"] is not System.Text.Json.Nodes.JsonObject toolsNode) node["tools"] = toolsNode = [];

@@ -2,38 +2,45 @@
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
   <ResourceDictionary.ThemeDictionaries>
     <ResourceDictionary x:Key="Dark">
-      <SolidColorBrush x:Key="AppBackgroundBrush" Color="#101113" />
-      <SolidColorBrush x:Key="SidebarBackgroundBrush" Color="#151618" />
-      <SolidColorBrush x:Key="SurfaceBrush" Color="#1A1C1F" />
-      <SolidColorBrush x:Key="RaisedBrush" Color="#202226" />
-      <SolidColorBrush x:Key="HoverBrush" Color="#27292E" />
-      <SolidColorBrush x:Key="LineBrush" Color="#313338" />
-      <SolidColorBrush x:Key="InkBrush" Color="#F4F4F4" />
-      <SolidColorBrush x:Key="MutedBrush" Color="#A3A6AC" />
-      <SolidColorBrush x:Key="QuietBrush" Color="#878B93" />
-      <SolidColorBrush x:Key="GoldBrush" Color="#F7AE27" />
-      <SolidColorBrush x:Key="GoldTextBrush" Color="#FFBC4D" />
-      <SolidColorBrush x:Key="SoftBrush" Color="#302619" />
-      <SolidColorBrush x:Key="SuccessBrush" Color="#67D099" />
-      <SolidColorBrush x:Key="SuccessBackgroundBrush" Color="#1D3028" />
-      <SolidColorBrush x:Key="WarningBrush" Color="#FFCA72" />
-      <SolidColorBrush x:Key="WarningBackgroundBrush" Color="#34291C" />
+      <!-- PAK-150 palette (Penpot "Phaket — makiety UI 2026", design system board). -->
+      <SolidColorBrush x:Key="AppBackgroundBrush" Color="#0E0F11" />
+      <SolidColorBrush x:Key="SidebarBackgroundBrush" Color="#131417" />
+      <SolidColorBrush x:Key="SurfaceBrush" Color="#1A1B1F" />
+      <SolidColorBrush x:Key="RaisedBrush" Color="#222328" />
+      <SolidColorBrush x:Key="HoverBrush" Color="#2A2B31" />
+      <SolidColorBrush x:Key="LineBrush" Color="#2C2E34" />
+      <SolidColorBrush x:Key="InkBrush" Color="#F5F3EF" />
+      <SolidColorBrush x:Key="MutedBrush" Color="#A9A6A1" />
+      <SolidColorBrush x:Key="QuietBrush" Color="#77757A" />
+      <SolidColorBrush x:Key="GoldBrush" Color="#FFB224" />
+      <SolidColorBrush x:Key="GoldTextBrush" Color="#FFC94D" />
+      <SolidColorBrush x:Key="SoftBrush" Color="#3A2A10" />
+      <SolidColorBrush x:Key="OnGoldBrush" Color="#1A1204" />
+      <SolidColorBrush x:Key="SuccessBrush" Color="#4ADE80" />
+      <SolidColorBrush x:Key="SuccessBackgroundBrush" Color="#15301F" />
+      <SolidColorBrush x:Key="ErrorBrush" Color="#F87171" />
+      <SolidColorBrush x:Key="ErrorBackgroundBrush" Color="#3A1717" />
+      <SolidColorBrush x:Key="InfoBrush" Color="#7CB7FF" />
+      <SolidColorBrush x:Key="InfoBackgroundBrush" Color="#16263A" />
+      <SolidColorBrush x:Key="CreatorBrush" Color="#B794F6" />
+      <SolidColorBrush x:Key="CreatorBackgroundBrush" Color="#2A1F3D" />
+      <SolidColorBrush x:Key="WarningBrush" Color="#FFC94D" />
+      <SolidColorBrush x:Key="WarningBackgroundBrush" Color="#3A2A10" />
       <SolidColorBrush x:Key="ShadowBrush" Color="#AA08090C" />
 
       <!-- Compatibility resources retained for the PoC views that D1 will replace. -->
-      <SolidColorBrush x:Key="BgBrush" Color="#101113" />
-      <SolidColorBrush x:Key="SidebarBrush" Color="#151618" />
-      <SolidColorBrush x:Key="SurfaceRaisedBrush" Color="#202226" />
-      <SolidColorBrush x:Key="BorderBrush" Color="#313338" />
-      <SolidColorBrush x:Key="TextBrush" Color="#F4F4F4" />
-      <SolidColorBrush x:Key="AmberBrush" Color="#F7AE27" />
-      <SolidColorBrush x:Key="AmberHoverBrush" Color="#FFBC4D" />
-      <SolidColorBrush x:Key="ErrorBrush" Color="#F07878" />
+      <SolidColorBrush x:Key="BgBrush" Color="#0E0F11" />
+      <SolidColorBrush x:Key="SidebarBrush" Color="#131417" />
+      <SolidColorBrush x:Key="SurfaceRaisedBrush" Color="#222328" />
+      <SolidColorBrush x:Key="BorderBrush" Color="#2C2E34" />
+      <SolidColorBrush x:Key="TextBrush" Color="#F5F3EF" />
+      <SolidColorBrush x:Key="AmberBrush" Color="#FFB224" />
+      <SolidColorBrush x:Key="AmberHoverBrush" Color="#FFC94D" />
       <LinearGradientBrush x:Key="AmberGradient" StartPoint="0%,0%" EndPoint="100%,100%">
-        <GradientStop Color="#FFBC4D" Offset="0" /><GradientStop Color="#F7AE27" Offset="1" />
+        <GradientStop Color="#FFC94D" Offset="0" /><GradientStop Color="#FFB224" Offset="1" />
       </LinearGradientBrush>
       <LinearGradientBrush x:Key="NavActiveGradient" StartPoint="0%,0%" EndPoint="100%,0%">
-        <GradientStop Color="#302619" Offset="0" /><GradientStop Color="#302619" Offset="1" />
+        <GradientStop Color="#3A2A10" Offset="0" /><GradientStop Color="#3A2A10" Offset="1" />
       </LinearGradientBrush>
     </ResourceDictionary>
     <ResourceDictionary x:Key="Light">
@@ -54,6 +61,12 @@
       <SolidColorBrush x:Key="WarningBrush" Color="#784600" />
       <SolidColorBrush x:Key="WarningBackgroundBrush" Color="#F8EAD5" />
       <SolidColorBrush x:Key="ShadowBrush" Color="#4008090C" />
+      <SolidColorBrush x:Key="OnGoldBrush" Color="#1A1204" />
+      <SolidColorBrush x:Key="ErrorBackgroundBrush" Color="#F9E1E1" />
+      <SolidColorBrush x:Key="InfoBrush" Color="#1F5FAD" />
+      <SolidColorBrush x:Key="InfoBackgroundBrush" Color="#E2EEFB" />
+      <SolidColorBrush x:Key="CreatorBrush" Color="#6B3FB8" />
+      <SolidColorBrush x:Key="CreatorBackgroundBrush" Color="#EEE6FA" />
 
       <SolidColorBrush x:Key="BgBrush" Color="#F5F4F0" />
       <SolidColorBrush x:Key="SidebarBrush" Color="#EEECE6" />
@@ -71,4 +84,8 @@
       </LinearGradientBrush>
     </ResourceDictionary>
   </ResourceDictionary.ThemeDictionaries>
+  <!-- PAK-150 typography: Outfit 800 for headings, Plus Jakarta Sans for text (SIL OFL 1.1,
+       Assets/fonts). Inter stays the fallback for glyphs these two do not carry. -->
+  <FontFamily x:Key="DisplayFont">avares://Phaket/Assets/fonts#Outfit, avares://Avalonia.Fonts.Inter/Assets#Inter, sans-serif</FontFamily>
+  <FontFamily x:Key="BodyFont">avares://Phaket/Assets/fonts#Plus Jakarta Sans, avares://Avalonia.Fonts.Inter/Assets#Inter, system-ui, sans-serif</FontFamily>
 </ResourceDictionary>

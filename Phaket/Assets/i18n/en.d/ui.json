@@ -4,7 +4,7 @@
   "Ui.Library.Launcher": "Launcher",
   "Ui.Library.Version": "Game version",
   "Ui.Library.SelectPrompt": "Select a game to view its installation and available actions.",
-  "Ui.Library.OpenGame": "Open game details",
+  "Ui.Library.OpenGame": "Game details",
   "Ui.Library.ActiveProfile": "Active profile",
   "Ui.Library.Unsupported": "Unsupported",
   "Ui.Game.Subtitle": "Review installations, game version, and launch settings.",

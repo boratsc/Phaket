@@ -30,222 +30,198 @@
     <DataTemplate DataType="{x:Type vm:SelectGameViewModel}"><views:EmptyStateView /></DataTemplate>
     <DataTemplate DataType="{x:Type vm:SaveBackupsViewModel}"><views:SaveBackupsView /></DataTemplate>
   </Window.DataTemplates>
-  <Grid RowDefinitions="62,*,33" ColumnDefinitions="231,*" Background="{DynamicResource AppBackgroundBrush}" x:Name="ShellRoot">
+  <Grid ColumnDefinitions="240,*" Background="{DynamicResource AppBackgroundBrush}" x:Name="ShellRoot">
     <Grid.Styles>
-      <Style Selector="Grid#ShellRoot Button.nav Border.navMarker"><Setter Property="Opacity" Value="0" /></Style>
-      <Style Selector="Grid#ShellRoot Button.nav.active Border.navMarker"><Setter Property="Opacity" Value="1" /></Style>
-      <Style Selector="Grid#ShellRoot.sidebarIcon Button.nav TextBlock"><Setter Property="IsVisible" Value="False" /></Style>
+      <Style Selector="Grid#ShellRoot.sidebarIcon TextBlock.navText"><Setter Property="IsVisible" Value="False" /></Style>
+      <Style Selector="Grid#ShellRoot.sidebarIcon :is(Control).sideText"><Setter Property="IsVisible" Value="False" /></Style>
       <Style Selector="Grid#ShellRoot.sidebarIcon Button.nav"><Setter Property="HorizontalContentAlignment" Value="Center" /></Style>
-      <Style Selector="Grid#ShellRoot.sidebarIcon Button.nav StackPanel"><Setter Property="Spacing" Value="0" /></Style>
-      <Style Selector="Grid#ShellRoot.sidebarIcon Border.navMarker"><Setter Property="IsVisible" Value="False" /></Style>
-      <Style Selector="Grid#ShellRoot.sidebarIcon TextBlock.appHeader"><Setter Property="IsVisible" Value="False" /></Style>
-      <Style Selector="Grid#ShellRoot.sidebarIcon StackPanel.footerText"><Setter Property="IsVisible" Value="False" /></Style>
-      <Style Selector="Grid#ShellRoot.sidebarIcon Border.gamePicker"><Setter Property="IsVisible" Value="False" /></Style>
-      <Style Selector="Grid#ShellRoot.sidebarNarrow Border.gamePicker"><Setter Property="Padding" Value="2" /></Style>
-      <Style Selector="Grid#ShellRoot.sidebarNarrow Border.gamePicker TextBlock"><Setter Property="IsVisible" Value="False" /></Style>
-      <Style Selector="Grid#ShellRoot.sidebarNarrow ComboBox"><Setter Property="MinWidth" Value="38" /></Style>
-      <Style Selector="Grid#ShellRoot.sidebarIcon Border#FooterMark"><Setter Property="HorizontalAlignment" Value="Center" /></Style>
     </Grid.Styles>
-    <!-- Global topbar -->
-    <Border Grid.Row="0" Grid.ColumnSpan="2" Background="{DynamicResource SidebarBackgroundBrush}"
-            BorderBrush="{DynamicResource LineBrush}" BorderThickness="0,0,0,1">
-      <Grid ColumnDefinitions="231,*,Auto" x:Name="TopbarGrid">
-        <Grid.Styles>
-          <Style Selector="Grid#TopbarGrid /template/ Border#DragRegion"><Setter Property="Cursor" Value="SizeAll" /></Style>
-        </Grid.Styles>
-        <Border Grid.Column="0" BorderBrush="{DynamicResource LineBrush}" BorderThickness="0,0,1,0"
-                PointerPressed="OnDragRegionPointerPressed" x:Name="DragRegion">
-          <StackPanel Orientation="Horizontal" Spacing="9" Margin="21,0" VerticalAlignment="Center">
-            <Border Width="34" Height="34" CornerRadius="9" Background="{DynamicResource SoftBrush}"
-                    BorderBrush="#44F7AE27" BorderThickness="1" AutomationProperties.Name="Phaket">
-              <Image Source="avares://Phaket/Assets/brand/phaket-lioness-metallic-34.png" Width="34" Height="34" Stretch="Uniform" />
-            </Border>
-            <Image Source="avares://Phaket/Assets/brand/phaket-wordmark.png" Width="75" Height="25" Stretch="Uniform"
-                   AutomationProperties.Name="Phaket" VerticalAlignment="Center" />
+
+    <!-- PAK-150 sidebar: logo, three sections, the player's games, the player card. -->
+    <Border x:Name="SidebarPanel" Grid.Column="0" Background="{DynamicResource SidebarBackgroundBrush}"
+            BorderBrush="{DynamicResource LineBrush}" BorderThickness="0,0,1,0">
+      <Grid RowDefinitions="Auto,Auto,*,Auto">
+        <Border Grid.Row="0" Background="Transparent" PointerPressed="OnDragRegionPointerPressed" x:Name="DragRegion" Padding="20,18,20,14">
+          <StackPanel Orientation="Horizontal" Spacing="10" AutomationProperties.Name="Phaket">
+            <Image Source="avares://Phaket/Assets/brand/phaket-lioness-metallic-34.png" Width="30" Height="30" Stretch="Uniform" />
+            <TextBlock Classes="sideText" Text="Phaket" FontFamily="{StaticResource DisplayFont}" FontWeight="ExtraBold" FontSize="22" VerticalAlignment="Center" />
           </StackPanel>
         </Border>
-        <ItemsControl Grid.Column="1" x:Name="BreadcrumbBar" ItemsSource="{Binding Breadcrumb}"
-                      VerticalAlignment="Center" Margin="24,0"
-                      AutomationProperties.Name="{Binding [Shell.Breadcrumb], Source={x:Static services:LocalizationService.Instance}}">
-          <ItemsControl.ItemsPanel>
-            <ItemsPanelTemplate><StackPanel Orientation="Horizontal" Spacing="12" /></ItemsPanelTemplate>
-          </ItemsControl.ItemsPanel>
-          <ItemsControl.ItemTemplate>
-            <DataTemplate x:DataType="vm:BreadcrumbItem">
-              <StackPanel Orientation="Horizontal" Spacing="12">
-                <Button Classes="icon breadcrumb" Classes.currentBreadcrumb="{Binding IsCurrent}"
-                        Content="{Binding Label}" CommandParameter="{Binding Target}"
-                        Command="{Binding $parent[ItemsControl].((vm:MainWindowViewModel)DataContext).NavigateBreadcrumbCommand}"
-                        AutomationProperties.Name="{Binding Label}" />
-                <mi:MaterialIcon Kind="ChevronRight" Width="14" Height="14" Foreground="{DynamicResource QuietBrush}"
-                                 VerticalAlignment="Center" IsVisible="{Binding !IsCurrent}" AutomationProperties.AccessibilityView="Raw" />
-              </StackPanel>
-            </DataTemplate>
-          </ItemsControl.ItemTemplate>
-        </ItemsControl>
-        <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center" Margin="0,0,12,0">
-          <Button Classes="icon topbarAction" Command="{Binding OpenTopbarPanelCommand}" CommandParameter="chat"
-                  AutomationProperties.Name="{Binding [Shell.ChatTitle], Source={x:Static services:LocalizationService.Instance}}">
-            <Grid><mi:MaterialIcon Kind="MessageTextOutline" Width="18" Height="18" />
-              <Border Width="13" Height="13" CornerRadius="7" Background="{DynamicResource GoldBrush}" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,-3,-3,0">
-                <TextBlock Text="0" FontSize="8" FontWeight="Bold" Foreground="#171108" HorizontalAlignment="Center" VerticalAlignment="Center" />
-              </Border>
-            </Grid>
+        <StackPanel Grid.Row="1" Margin="12,4,12,0">
+          <Button Classes="nav" Classes.active="{Binding ActiveNav, Converter={x:Static services:StringEqualsConverter.Instance}, ConverterParameter=library}"
+                  Command="{Binding NavigateCommand}" CommandParameter="library" AutomationProperties.Name="{Binding [Nav.Games], Source={x:Static services:LocalizationService.Instance}}">
+            <StackPanel Orientation="Horizontal" Spacing="12">
+              <mi:MaterialIcon Kind="GamepadVariantOutline" Width="20" Height="20" />
+              <TextBlock Classes="navText" Text="{Binding [Nav.Games], Source={x:Static services:LocalizationService.Instance}}" VerticalAlignment="Center" />
+            </StackPanel>
           </Button>
-          <Button Classes="icon topbarAction" Command="{Binding OpenTopbarPanelCommand}" CommandParameter="notifications"
-                  AutomationProperties.Name="{Binding [Shell.NotificationsTitle], Source={x:Static services:LocalizationService.Instance}}">
-            <Grid><mi:MaterialIcon Kind="BellOutline" Width="18" Height="18" />
-              <Border Width="13" Height="13" CornerRadius="7" Background="{DynamicResource GoldBrush}" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,-3,-3,0">
-                <TextBlock Text="0" FontSize="8" FontWeight="Bold" Foreground="#171108" HorizontalAlignment="Center" VerticalAlignment="Center" />
-              </Border>
-            </Grid>
+          <Button Classes="nav" Classes.active="{Binding ActiveNav, Converter={x:Static services:StringEqualsConverter.Instance}, ConverterParameter=discover}"
+                  Command="{Binding NavigateCommand}" CommandParameter="discover" AutomationProperties.Name="{Binding [Discover.Title], Source={x:Static services:LocalizationService.Instance}}">
+            <StackPanel Orientation="Horizontal" Spacing="12">
+              <mi:MaterialIcon Kind="CompassOutline" Width="20" Height="20" />
+              <TextBlock Classes="navText" Text="{Binding [Discover.Title], Source={x:Static services:LocalizationService.Instance}}" VerticalAlignment="Center" />
+            </StackPanel>
           </Button>
-          <Button Classes="icon avatar" Command="{Binding NavigateCommand}" CommandParameter="account"
-                  AutomationProperties.Name="{Binding [Account.Nav], Source={x:Static services:LocalizationService.Instance}}">
-            <Border Width="36" Height="36" CornerRadius="18" Background="{DynamicResource SoftBrush}">
-              <TextBlock Text="{Binding AvatarInitials}" Foreground="{DynamicResource GoldTextBrush}" FontWeight="Bold" HorizontalAlignment="Center" VerticalAlignment="Center" AutomationProperties.AccessibilityView="Raw" />
-            </Border>
+          <Button Classes="nav" Classes.active="{Binding ActiveNav, Converter={x:Static services:StringEqualsConverter.Instance}, ConverterParameter=communities}"
+                  Command="{Binding NavigateCommand}" CommandParameter="communities" AutomationProperties.Name="{Binding [Nav.Chat], Source={x:Static services:LocalizationService.Instance}}">
+            <StackPanel Orientation="Horizontal" Spacing="12">
+              <mi:MaterialIcon Kind="MessageOutline" Width="20" Height="20" />
+              <TextBlock Classes="navText" Text="{Binding [Nav.Chat], Source={x:Static services:LocalizationService.Instance}}" VerticalAlignment="Center" />
+            </StackPanel>
           </Button>
-          <StackPanel Orientation="Horizontal" Spacing="0" Margin="6,0,0,0" x:Name="WindowControls" IsVisible="False">
-            <Button Classes="windowControl" Click="OnMinimizeClick" AutomationProperties.Name="{Binding [Shell.Minimize], Source={x:Static services:LocalizationService.Instance}}">
-              <mi:MaterialIcon Kind="WindowMinimize" Width="14" Height="14" />
-            </Button>
-            <Button Classes="windowControl" Click="OnToggleMaximizeClick" AutomationProperties.Name="{Binding [Shell.Maximize], Source={x:Static services:LocalizationService.Instance}}">
-              <mi:MaterialIcon Kind="WindowMaximize" Width="14" Height="14" />
-            </Button>
-            <Button Classes="windowControl closeControl" Click="OnCloseClick" AutomationProperties.Name="{Binding [Common.Close], Source={x:Static services:LocalizationService.Instance}}">
-              <mi:MaterialIcon Kind="WindowClose" Width="14" Height="14" />
-            </Button>
-          </StackPanel>
         </StackPanel>
-      </Grid>
-    </Border>
-
-    <!-- Navigation -->
-    <Border x:Name="SidebarPanel" Grid.Row="1" Grid.Column="0" Background="{DynamicResource SidebarBackgroundBrush}"
-            BorderBrush="{DynamicResource LineBrush}" BorderThickness="0,0,1,0">
-      <Grid RowDefinitions="*,Auto">
-        <!-- Decorative amber orbital arcs from the prototype; kept behind interactive content. -->
-        <Canvas Grid.RowSpan="2" Height="205" VerticalAlignment="Bottom" IsHitTestVisible="False" ClipToBounds="True" ZIndex="0">
-          <Path Data="M -40,220 C -17,156 14,112 52,90 C 99,61 169,66 212,98 C 246,124 272,165 301,182" Stroke="#44F7AE27" StrokeThickness="2" />
-          <Path Data="M -37,238 C -13,170 19,126 56,105 C 103,77 171,81 216,113 C 251,139 277,179 305,196" Stroke="#3CF7AE27" StrokeThickness="2" />
-          <Path Data="M -34,256 C -9,184 23,140 61,120 C 108,93 174,96 220,128 C 256,154 282,193 309,210" Stroke="#34F7AE27" StrokeThickness="2" />
-          <Path Data="M -30,274 C -5,198 28,154 66,135 C 113,109 177,111 224,143 C 261,169 287,207 313,224" Stroke="#2CF7AE27" StrokeThickness="2" />
-        </Canvas>
-        <ScrollViewer x:Name="SidebarScroll" Grid.Row="0" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-          <StackPanel Margin="8,12,8,12" Spacing="0">
-            <!-- The picker is always present: hiding it when no game is selected left no way to pick one. -->
-            <Border Classes="gamePicker" BorderBrush="{DynamicResource LineBrush}" BorderThickness="1" Background="{DynamicResource AppBackgroundBrush}"
-                    CornerRadius="9" Padding="8,8,8,6">
-              <StackPanel Spacing="6">
-                <TextBlock Text="{Binding [Shell.SelectedGame], Source={x:Static services:LocalizationService.Instance}}"
-                           FontSize="10" FontWeight="Bold" LetterSpacing="1.1" Foreground="{DynamicResource QuietBrush}" Margin="2,0,0,0" />
-                <ComboBox x:Name="GamePicker" ItemsSource="{Binding Library.Games}" SelectedItem="{Binding SelectedGame, Mode=TwoWay}"
-                          IsVisible="{Binding HasGames}" PlaceholderText="{Binding [Shell.GamePicker], Source={x:Static services:LocalizationService.Instance}}"
-                          MinHeight="42" AutomationProperties.Name="{Binding [Shell.GamePicker], Source={x:Static services:LocalizationService.Instance}}">
-                  <ComboBox.ItemTemplate>
-                    <DataTemplate x:DataType="vm:GameCatalogItem">
-                      <StackPanel Orientation="Horizontal" Spacing="8">
-                        <Border Width="28" Height="28" CornerRadius="6" Background="{DynamicResource SoftBrush}" ClipToBounds="True">
-                          <Image Source="{Binding Cover, Converter={x:Static services:AssetImageConverter.Instance}}" Stretch="UniformToFill" />
-                        </Border>
-                        <TextBlock Text="{Binding Title}" FontWeight="SemiBold" VerticalAlignment="Center" />
+        <ScrollViewer x:Name="SidebarScroll" Grid.Row="2" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+          <StackPanel Margin="12,20,12,12">
+            <TextBlock Classes="label sideText" Margin="12,0,0,8" Text="{Binding [Shell.YourGames], Source={x:Static services:LocalizationService.Instance}}" />
+            <ItemsControl x:Name="GameList" ItemsSource="{Binding Library.AllGames}"
+                          AutomationProperties.Name="{Binding [Shell.YourGames], Source={x:Static services:LocalizationService.Instance}}">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="vm:GameCatalogItem">
+                  <Button Classes="row" Command="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).OpenSidebarGameCommand}"
+                          CommandParameter="{Binding}" AutomationProperties.Name="{Binding Title}">
+                    <Grid ColumnDefinitions="32,*" ColumnSpacing="10">
+                      <Border Width="32" Height="32" CornerRadius="8" ClipToBounds="True" Background="{DynamicResource RaisedBrush}">
+                        <Grid>
+                          <Image Source="{Binding Cover, Converter={x:Static services:AssetImageConverter.Instance}}" Stretch="UniformToFill" IsVisible="{Binding HasCover}" />
+                          <mi:MaterialIcon Kind="GamepadVariant" Width="16" Height="16" Foreground="{DynamicResource MutedBrush}" IsVisible="{Binding !HasCover}" />
+                        </Grid>
+                      </Border>
+                      <StackPanel Classes="sideText" Grid.Column="1" VerticalAlignment="Center" Spacing="1">
+                        <TextBlock Text="{Binding Title}" FontSize="14" FontWeight="Bold" TextTrimming="CharacterEllipsis" />
+                        <StackPanel Orientation="Horizontal" Spacing="6">
+                          <Ellipse Classes="statusDot" Classes.ready="{Binding IsReadyToPlay}" Classes.update="{Binding NeedsAttention}" />
+                          <TextBlock Classes="small" Text="{Binding PlayerStatusKey, Converter={x:Static services:LocKeyConverter.Instance}}" TextTrimming="CharacterEllipsis" />
+                        </StackPanel>
                       </StackPanel>
-                    </DataTemplate>
-                  </ComboBox.ItemTemplate>
-                </ComboBox>
-                <StackPanel IsVisible="{Binding !HasGames}" Spacing="7" Margin="2,0,2,4">
-                  <TextBlock Classes="muted" FontSize="12" TextWrapping="Wrap"
-                             Text="{Binding [Shell.NoGamesInLibrary], Source={x:Static services:LocalizationService.Instance}}" />
-                  <Button Classes="secondary" Command="{Binding Library.AddFolderCommand}"
-                          Content="{Binding [Library.AddGame], Source={x:Static services:LocalizationService.Instance}}"
-                          AutomationProperties.Name="{Binding [Library.AddGame], Source={x:Static services:LocalizationService.Instance}}" />
-                </StackPanel>
-                <Button Classes="nav" Classes.active="{Binding ActiveNav, Converter={x:Static services:StringEqualsConverter.Instance}, ConverterParameter=catalog}"
-                        Command="{Binding NavigateCommand}" CommandParameter="catalog" AutomationProperties.Name="{Binding [Catalog.Title], Source={x:Static services:LocalizationService.Instance}}">
-                  <StackPanel Orientation="Horizontal" Spacing="10">
-                    <Border Classes="navMarker" Width="3" Height="19" CornerRadius="2" Background="{DynamicResource GoldBrush}" />
-                    <mi:MaterialIcon Kind="ViewGridOutline" Width="16" Height="16" />
-                    <TextBlock Text="{Binding [Catalog.Title], Source={x:Static services:LocalizationService.Instance}}" VerticalAlignment="Center" />
-                  </StackPanel>
-                </Button>
-                <Button Classes="nav" Classes.active="{Binding ActiveNav, Converter={x:Static services:StringEqualsConverter.Instance}, ConverterParameter=profiles}"
-                        Command="{Binding NavigateCommand}" CommandParameter="profiles" AutomationProperties.Name="{Binding [Nav.Profiles], Source={x:Static services:LocalizationService.Instance}}">
-                  <StackPanel Orientation="Horizontal" Spacing="10"><Border Classes="navMarker" Width="3" Height="19" CornerRadius="2" Background="{DynamicResource GoldBrush}" /><mi:MaterialIcon Kind="LayersOutline" Width="16" Height="16" /><TextBlock Text="{Binding [Nav.Profiles], Source={x:Static services:LocalizationService.Instance}}" VerticalAlignment="Center" /></StackPanel>
-                </Button>
-                <Button Classes="nav" Classes.active="{Binding ActiveNav, Converter={x:Static services:StringEqualsConverter.Instance}, ConverterParameter=compatibility}"
-                        Command="{Binding NavigateCommand}" CommandParameter="compatibility" AutomationProperties.Name="{Binding [Compat.Title], Source={x:Static services:LocalizationService.Instance}}">
-                  <StackPanel Orientation="Horizontal" Spacing="10"><Border Classes="navMarker" Width="3" Height="19" CornerRadius="2" Background="{DynamicResource GoldBrush}" /><mi:MaterialIcon Kind="ShieldCheckOutline" Width="16" Height="16" /><TextBlock Text="{Binding [Compat.Title], Source={x:Static services:LocalizationService.Instance}}" VerticalAlignment="Center" /></StackPanel>
-                </Button>
-                <Button Classes="nav" Classes.active="{Binding ActiveNav, Converter={x:Static services:StringEqualsConverter.Instance}, ConverterParameter=help}"
-                        Command="{Binding NavigateCommand}" CommandParameter="help" AutomationProperties.Name="{Binding [Nav.Guides], Source={x:Static services:LocalizationService.Instance}}">
-                  <StackPanel Orientation="Horizontal" Spacing="10"><Border Classes="navMarker" Width="3" Height="19" CornerRadius="2" Background="{DynamicResource GoldBrush}" /><mi:MaterialIcon Kind="BookOpenOutline" Width="16" Height="16" /><TextBlock Text="{Binding [Nav.Guides], Source={x:Static services:LocalizationService.Instance}}" VerticalAlignment="Center" /></StackPanel>
-                </Button>
+                    </Grid>
+                  </Button>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+            <Button Classes="row" Command="{Binding Library.AddFolderCommand}" Margin="0,4,0,0"
+                    AutomationProperties.Name="{Binding [Library.AddGame], Source={x:Static services:LocalizationService.Instance}}">
+              <StackPanel Orientation="Horizontal" Spacing="12" Margin="6,2">
+                <mi:MaterialIcon Kind="Plus" Width="18" Height="18" Foreground="{DynamicResource MutedBrush}" />
+                <TextBlock Classes="sideText" Text="{Binding [Library.AddGame], Source={x:Static services:LocalizationService.Instance}}" Foreground="{DynamicResource MutedBrush}" FontWeight="SemiBold" VerticalAlignment="Center" />
               </StackPanel>
-            </Border>
-            <TextBlock Classes="appHeader" Text="{Binding [Shell.Application], Source={x:Static services:LocalizationService.Instance}}"
-                       FontSize="10" FontWeight="Bold" LetterSpacing="1.1" Foreground="{DynamicResource QuietBrush}" Margin="9,19,0,7" />
-            <Button Classes="nav" Classes.active="{Binding ActiveNav, Converter={x:Static services:StringEqualsConverter.Instance}, ConverterParameter=library}"
-                    Command="{Binding NavigateCommand}" CommandParameter="library" AutomationProperties.Name="{Binding [Nav.Library], Source={x:Static services:LocalizationService.Instance}}">
-              <StackPanel Orientation="Horizontal" Spacing="10"><Border Classes="navMarker" Width="3" Height="19" CornerRadius="2" Background="{DynamicResource GoldBrush}" /><mi:MaterialIcon Kind="GamepadVariantOutline" Width="16" Height="16" /><TextBlock Text="{Binding [Nav.Library], Source={x:Static services:LocalizationService.Instance}}" VerticalAlignment="Center" /></StackPanel>
             </Button>
-            <Button Classes="nav" Classes.active="{Binding ActiveNav, Converter={x:Static services:StringEqualsConverter.Instance}, ConverterParameter=discover}"
-                    Command="{Binding NavigateCommand}" CommandParameter="discover" AutomationProperties.Name="{Binding [Discover.Title], Source={x:Static services:LocalizationService.Instance}}">
-              <StackPanel Orientation="Horizontal" Spacing="10"><Border Classes="navMarker" Width="3" Height="19" CornerRadius="2" Background="{DynamicResource GoldBrush}" /><mi:MaterialIcon Kind="CompassOutline" Width="16" Height="16" /><TextBlock Text="{Binding [Discover.Title], Source={x:Static services:LocalizationService.Instance}}" VerticalAlignment="Center" /></StackPanel>
-            </Button>
-            <Button Classes="nav" Classes.active="{Binding ActiveNav, Converter={x:Static services:StringEqualsConverter.Instance}, ConverterParameter=communities}"
-                    Command="{Binding NavigateCommand}" CommandParameter="communities" AutomationProperties.Name="{Binding [Communities.Title], Source={x:Static services:LocalizationService.Instance}}">
-              <StackPanel Orientation="Horizontal" Spacing="10"><Border Classes="navMarker" Width="3" Height="19" CornerRadius="2" Background="{DynamicResource GoldBrush}" /><mi:MaterialIcon Kind="AccountGroupOutline" Width="16" Height="16" /><TextBlock Text="{Binding [Communities.Title], Source={x:Static services:LocalizationService.Instance}}" VerticalAlignment="Center" /></StackPanel>
-            </Button>
-            <Button Classes="nav" Classes.active="{Binding ActiveNav, Converter={x:Static services:StringEqualsConverter.Instance}, ConverterParameter=downloads}"
-                    Command="{Binding NavigateCommand}" CommandParameter="downloads" AutomationProperties.Name="{Binding [Downloads.Title], Source={x:Static services:LocalizationService.Instance}}">
-              <StackPanel Orientation="Horizontal" Spacing="10"><Border Classes="navMarker" Width="3" Height="19" CornerRadius="2" Background="{DynamicResource GoldBrush}" /><mi:MaterialIcon Kind="DownloadOutline" Width="16" Height="16" /><TextBlock Text="{Binding [Downloads.Title], Source={x:Static services:LocalizationService.Instance}}" VerticalAlignment="Center" /><Border Width="16" Height="16" CornerRadius="5" Background="{DynamicResource SoftBrush}" Margin="0,0,0,0"><TextBlock Text="0" FontSize="9" Foreground="{DynamicResource GoldTextBrush}" HorizontalAlignment="Center" VerticalAlignment="Center" /></Border></StackPanel>
-            </Button>
-            <Button Classes="nav" Classes.active="{Binding ActiveNav, Converter={x:Static services:StringEqualsConverter.Instance}, ConverterParameter=studio}"
-                    Command="{Binding NavigateCommand}" CommandParameter="studio" AutomationProperties.Name="{Binding [Nav.RecipeStudio], Source={x:Static services:LocalizationService.Instance}}">
-              <StackPanel Orientation="Horizontal" Spacing="10"><Border Classes="navMarker" Width="3" Height="19" CornerRadius="2" Background="{DynamicResource GoldBrush}" /><mi:MaterialIcon Kind="FlaskOutline" Width="16" Height="16" /><TextBlock Text="{Binding [Nav.RecipeStudio], Source={x:Static services:LocalizationService.Instance}}" VerticalAlignment="Center" /></StackPanel>
-            </Button>
-            <Button Classes="nav" Classes.active="{Binding ActiveNav, Converter={x:Static services:StringEqualsConverter.Instance}, ConverterParameter=settings}"
-                    Command="{Binding NavigateCommand}" CommandParameter="settings" AutomationProperties.Name="{Binding [Nav.Settings], Source={x:Static services:LocalizationService.Instance}}">
-              <StackPanel Orientation="Horizontal" Spacing="10"><Border Classes="navMarker" Width="3" Height="19" CornerRadius="2" Background="{DynamicResource GoldBrush}" /><mi:MaterialIcon Kind="CogOutline" Width="16" Height="16" /><TextBlock Text="{Binding [Nav.Settings], Source={x:Static services:LocalizationService.Instance}}" VerticalAlignment="Center" /></StackPanel>
-            </Button>
+            <!-- Creator tools: hidden for players (Settings → Creator mode). -->
+            <StackPanel IsVisible="{Binding CreatorMode}" Margin="0,20,0,0">
+              <TextBlock Classes="label sideText" Margin="12,0,0,8" Foreground="{DynamicResource CreatorBrush}" Text="{Binding [Shell.CreatorTools], Source={x:Static services:LocalizationService.Instance}}" />
+              <Button Classes="nav" Classes.active="{Binding ActiveNav, Converter={x:Static services:StringEqualsConverter.Instance}, ConverterParameter=studio}"
+                  Command="{Binding NavigateCommand}" CommandParameter="studio" AutomationProperties.Name="{Binding [Nav.RecipeStudio], Source={x:Static services:LocalizationService.Instance}}">
+                <StackPanel Orientation="Horizontal" Spacing="12">
+                  <mi:MaterialIcon Kind="FlaskOutline" Width="20" Height="20" />
+                  <TextBlock Classes="navText" Text="{Binding [Nav.RecipeStudio], Source={x:Static services:LocalizationService.Instance}}" VerticalAlignment="Center" />
+                </StackPanel>
+              </Button>
+              <Button Classes="nav" Classes.active="{Binding ActiveNav, Converter={x:Static services:StringEqualsConverter.Instance}, ConverterParameter=compatibility}"
+                  Command="{Binding NavigateCommand}" CommandParameter="compatibility" AutomationProperties.Name="{Binding [Compat.Title], Source={x:Static services:LocalizationService.Instance}}">
+                <StackPanel Orientation="Horizontal" Spacing="12">
+                  <mi:MaterialIcon Kind="ShieldCheckOutline" Width="20" Height="20" />
+                  <TextBlock Classes="navText" Text="{Binding [Compat.Title], Source={x:Static services:LocalizationService.Instance}}" VerticalAlignment="Center" />
+                </StackPanel>
+              </Button>
+              <Button Classes="nav" Classes.active="{Binding ActiveNav, Converter={x:Static services:StringEqualsConverter.Instance}, ConverterParameter=help}"
+                  Command="{Binding NavigateCommand}" CommandParameter="help" AutomationProperties.Name="{Binding [Shell.Diagnostics], Source={x:Static services:LocalizationService.Instance}}">
+                <StackPanel Orientation="Horizontal" Spacing="12">
+                  <mi:MaterialIcon Kind="ToolboxOutline" Width="20" Height="20" />
+                  <TextBlock Classes="navText" Text="{Binding [Shell.Diagnostics], Source={x:Static services:LocalizationService.Instance}}" VerticalAlignment="Center" />
+                </StackPanel>
+              </Button>
+            </StackPanel>
           </StackPanel>
         </ScrollViewer>
-        <Border Grid.Row="1" BorderBrush="{DynamicResource LineBrush}" BorderThickness="0,1,0,0" Padding="18,10"
-                Background="{DynamicResource SidebarBackgroundBrush}">
-          <Grid ColumnDefinitions="28,*" ColumnSpacing="9">
-            <Border x:Name="FooterMark" Width="28" Height="28" CornerRadius="7" Background="{DynamicResource SoftBrush}" BorderBrush="#44F7AE27" BorderThickness="1">
-              <Image Source="avares://Phaket/Assets/brand/phaket-sygnet-28.png" Width="28" Height="28" Stretch="Uniform" />
-            </Border>
-            <StackPanel Classes="footerText" Grid.Column="1" VerticalAlignment="Center" Spacing="1">
-              <TextBlock Text="{Binding VersionText}" FontSize="12" FontWeight="SemiBold" />
-              <TextBlock Text="{Binding AppCodename}" FontSize="11" Foreground="{DynamicResource MutedBrush}" />
-            </StackPanel>
+        <!-- Player card: profile on the left, settings under the gear. -->
+        <Border Grid.Row="3" Margin="12" CornerRadius="14" Background="{DynamicResource SurfaceBrush}" Padding="6">
+          <Grid ColumnDefinitions="*,Auto">
+            <Button Classes="row" Command="{Binding NavigateCommand}" CommandParameter="account"
+                    AutomationProperties.Name="{Binding [Account.Nav], Source={x:Static services:LocalizationService.Instance}}">
+              <Grid ColumnDefinitions="36,*" ColumnSpacing="10">
+                <Border Width="36" Height="36" CornerRadius="18" Background="{DynamicResource CreatorBrush}">
+                  <TextBlock Text="{Binding AvatarInitials}" Foreground="#FFFFFF" FontWeight="ExtraBold" HorizontalAlignment="Center" VerticalAlignment="Center" AutomationProperties.AccessibilityView="Raw" />
+                </Border>
+                <StackPanel Classes="sideText" Grid.Column="1" VerticalAlignment="Center" Spacing="1">
+                  <TextBlock Text="{Binding PlayerName}" FontWeight="Bold" TextTrimming="CharacterEllipsis" />
+                  <TextBlock Classes="small" Text="{Binding [Shell.PlayerProfile], Source={x:Static services:LocalizationService.Instance}}" />
+                </StackPanel>
+              </Grid>
+            </Button>
+            <Button Grid.Column="1" Classes="icon sideText" Command="{Binding NavigateCommand}" CommandParameter="settings" VerticalAlignment="Center"
+                    AutomationProperties.Name="{Binding [Nav.Settings], Source={x:Static services:LocalizationService.Instance}}" ToolTip.Tip="{Binding [Nav.Settings], Source={x:Static services:LocalizationService.Instance}}">
+              <mi:MaterialIcon Kind="CogOutline" Width="20" Height="20" Foreground="{DynamicResource MutedBrush}" />
+            </Button>
           </Grid>
         </Border>
       </Grid>
     </Border>
 
-    <!-- Main content -->
-    <Grid Grid.Row="1" Grid.Column="1">
-      <!-- Pionowe marginesy poza ScrollViewerem: strony poznają realną wysokość widoku (modal centruje się w oknie). -->
-      <Grid Margin="0,24,0,26">
-        <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
-          <ContentControl Content="{Binding CurrentPage}" Margin="30,0,30,0" />
-        </ScrollViewer>
-      </Grid>
-      <Border IsVisible="{Binding IsTopbarPanelOpen}" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,8,20,0"
-              Width="300" Padding="16" CornerRadius="10" Background="{DynamicResource RaisedBrush}"
-              BorderBrush="{DynamicResource LineBrush}" BorderThickness="1" BoxShadow="0 12 30 0 #44000000">
-        <StackPanel Spacing="12">
-          <Grid ColumnDefinitions="*,Auto"><TextBlock Text="{Binding TopbarPanelTitle}" FontSize="18" FontWeight="SemiBold"/><Button Grid.Column="1" Classes="icon" Command="{Binding CloseTopbarPanelCommand}" AutomationProperties.Name="{Binding [Common.Close], Source={x:Static services:LocalizationService.Instance}}"><mi:MaterialIcon Kind="Close" Width="16" Height="16" /></Button></Grid>
-          <TextBlock Text="{Binding TopbarPanelMessage}" Classes="muted" TextWrapping="Wrap" />
-        </StackPanel>
+    <!-- Title bar over the content: breadcrumb, notifications, window controls. -->
+    <Grid Grid.Column="1" RowDefinitions="56,*">
+      <Border Grid.Row="0" Background="Transparent" PointerPressed="OnDragRegionPointerPressed">
+        <Grid ColumnDefinitions="*,Auto">
+          <ItemsControl Grid.Column="0" x:Name="BreadcrumbBar" ItemsSource="{Binding Breadcrumb}" VerticalAlignment="Center" Margin="28,0"
+                        AutomationProperties.Name="{Binding [Shell.Breadcrumb], Source={x:Static services:LocalizationService.Instance}}">
+            <ItemsControl.ItemsPanel>
+              <ItemsPanelTemplate><StackPanel Orientation="Horizontal" Spacing="8" /></ItemsPanelTemplate>
+            </ItemsControl.ItemsPanel>
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="vm:BreadcrumbItem">
+                <StackPanel Orientation="Horizontal" Spacing="8">
+                  <Button Classes="icon breadcrumb" Classes.currentBreadcrumb="{Binding IsCurrent}"
+                          Content="{Binding Label}" CommandParameter="{Binding Target}"
+                          Command="{Binding $parent[ItemsControl].((vm:MainWindowViewModel)DataContext).NavigateBreadcrumbCommand}"
+                          AutomationProperties.Name="{Binding Label}" />
+                  <mi:MaterialIcon Kind="ChevronRight" Width="14" Height="14" Foreground="{DynamicResource QuietBrush}"
+                                   VerticalAlignment="Center" IsVisible="{Binding !IsCurrent}" AutomationProperties.AccessibilityView="Raw" />
+                </StackPanel>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+          <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center" Margin="0,0,12,0">
+            <Button Classes="icon topbarAction" Command="{Binding OpenTopbarPanelCommand}" CommandParameter="notifications"
+                    AutomationProperties.Name="{Binding [Shell.NotificationsTitle], Source={x:Static services:LocalizationService.Instance}}">
+              <mi:MaterialIcon Kind="BellOutline" Width="20" Height="20" />
+            </Button>
+            <StackPanel Orientation="Horizontal" Spacing="0" x:Name="WindowControls" IsVisible="False">
+              <Border Width="1" Height="20" Background="{DynamicResource LineBrush}" Margin="6,0,8,0" VerticalAlignment="Center" />
+              <Button Classes="windowControl" Click="OnMinimizeClick" AutomationProperties.Name="{Binding [Shell.Minimize], Source={x:Static services:LocalizationService.Instance}}">
+                <mi:MaterialIcon Kind="WindowMinimize" Width="14" Height="14" />
+              </Button>
+              <Button Classes="windowControl" Click="OnToggleMaximizeClick" AutomationProperties.Name="{Binding [Shell.Maximize], Source={x:Static services:LocalizationService.Instance}}">
+                <mi:MaterialIcon Kind="WindowMaximize" Width="14" Height="14" />
+              </Button>
+              <Button Classes="windowControl closeControl" Click="OnCloseClick" AutomationProperties.Name="{Binding [Common.Close], Source={x:Static services:LocalizationService.Instance}}">
+                <mi:MaterialIcon Kind="WindowClose" Width="14" Height="14" />
+              </Button>
+            </StackPanel>
+          </StackPanel>
+        </Grid>
       </Border>
+
+      <!-- Main content -->
+      <Grid Grid.Row="1">
+        <!-- Pionowe marginesy poza ScrollViewerem: strony poznają realną wysokość widoku (modal centruje się w oknie). -->
+        <Grid Margin="0,4,0,24">
+          <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+            <ContentControl Content="{Binding CurrentPage}" Margin="32,0,32,0" />
+          </ScrollViewer>
+        </Grid>
+        <Border IsVisible="{Binding IsTopbarPanelOpen}" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,0,20,0"
+                Width="320" Padding="16" CornerRadius="14" Background="{DynamicResource RaisedBrush}"
+                BorderBrush="{DynamicResource LineBrush}" BorderThickness="1" BoxShadow="0 12 30 0 #44000000">
+          <StackPanel Spacing="12">
+            <Grid ColumnDefinitions="*,Auto"><TextBlock Classes="h4" Text="{Binding TopbarPanelTitle}" VerticalAlignment="Center" /><Button Grid.Column="1" Classes="icon" Command="{Binding CloseTopbarPanelCommand}" AutomationProperties.Name="{Binding [Common.Close], Source={x:Static services:LocalizationService.Instance}}"><mi:MaterialIcon Kind="Close" Width="16" Height="16" /></Button></Grid>
+            <TextBlock Text="{Binding TopbarPanelMessage}" Classes="muted" TextWrapping="Wrap" />
+            <Button Classes="secondary sm" HorizontalAlignment="Left" Command="{Binding NavigateCommand}" CommandParameter="downloads"
+                    Content="{Binding [Downloads.Title], Source={x:Static services:LocalizationService.Instance}}" />
+          </StackPanel>
+        </Border>
+      </Grid>
     </Grid>
 
     <!-- Steam password / Guard prompt for installs started deeper in the app (PAK-102). -->
-    <Grid Grid.RowSpan="3" Grid.ColumnSpan="2" ZIndex="20" IsVisible="{Binding SteamPrompt.HasDialog}"
+    <Grid Grid.ColumnSpan="2" ZIndex="20" IsVisible="{Binding SteamPrompt.HasDialog}"
           Background="#99000000">
       <Border Classes="card" Width="420" Padding="20" HorizontalAlignment="Center" VerticalAlignment="Center"
               Background="{DynamicResource RaisedBrush}" BorderBrush="{DynamicResource LineBrush}" BorderThickness="1"
@@ -255,7 +231,7 @@
     </Grid>
 
     <!-- Two-sided file conflict (PAK-142): asked before the install writes anything. -->
-    <Grid Grid.RowSpan="3" Grid.ColumnSpan="2" ZIndex="21" IsVisible="{Binding ConflictDecision.IsOpen}"
+    <Grid Grid.ColumnSpan="2" ZIndex="21" IsVisible="{Binding ConflictDecision.IsOpen}"
           Background="#99000000">
       <Border Classes="card" Width="520" MaxWidth="600" Padding="20" HorizontalAlignment="Center" VerticalAlignment="Center"
               Background="{DynamicResource RaisedBrush}" BorderBrush="{DynamicResource LineBrush}" BorderThickness="1"
@@ -264,25 +240,5 @@
       </Border>
     </Grid>
 
-    <!-- Status bar -->
-    <Border Grid.Row="2" Grid.ColumnSpan="2" Background="{DynamicResource SidebarBackgroundBrush}"
-            BorderBrush="{DynamicResource LineBrush}" BorderThickness="0,1,0,0">
-      <Grid ColumnDefinitions="Auto,Auto,Auto,*,Auto" Margin="16,0" ColumnSpacing="18">
-        <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-          <Ellipse Width="7" Height="7" Fill="{DynamicResource SuccessBrush}" VerticalAlignment="Center" />
-          <TextBlock Text="{Binding [Shell.Connected], Source={x:Static services:LocalizationService.Instance}}" FontSize="11" Foreground="{DynamicResource MutedBrush}" VerticalAlignment="Center" />
-        </StackPanel>
-        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-          <mi:MaterialIcon Kind="Monitor" Width="13" Height="13" Foreground="{DynamicResource QuietBrush}" />
-          <TextBlock Text="{Binding PlatformName}" FontSize="11" Foreground="{DynamicResource MutedBrush}" VerticalAlignment="Center" />
-        </StackPanel>
-        <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-          <mi:MaterialIcon Kind="DownloadOutline" Width="13" Height="13" Foreground="{DynamicResource QuietBrush}" />
-          <TextBlock Text="{Binding [Shell.UpdateCount], Source={x:Static services:LocalizationService.Instance}}" FontSize="11" Foreground="{DynamicResource MutedBrush}" VerticalAlignment="Center" />
-        </StackPanel>
-        <Button Grid.Column="4" Classes="icon diagnostic" Content="{Binding [Shell.Diagnostics], Source={x:Static services:LocalizationService.Instance}} ›"
-                Command="{Binding NavigateCommand}" CommandParameter="help" AutomationProperties.Name="{Binding [Shell.Diagnostics], Source={x:Static services:LocalizationService.Instance}}" />
-      </Grid>
-    </Border>
   </Grid>
 </Window>

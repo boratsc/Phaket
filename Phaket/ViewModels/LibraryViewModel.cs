@@ -81,13 +81,24 @@ public partial class LibraryViewModel : ViewModelBase
     public bool EpicSignedIn => epic.Current is not null;
     public bool CanOpenAccounts => openAccounts is not null;
 
+    // PAK-150: the hero's package tile opens the game's packages (the shell's catalog page).
+    public Action? OpenPackages { get; set; }
+
+    [RelayCommand]
+    private void OpenPackagesPage() => OpenPackages?.Invoke();
+
     [RelayCommand(CanExecute = nameof(CanOpenAccounts))]
     private void OpenAccounts() => openAccounts?.Invoke();
 
     public ObservableCollection<GameCatalogItem> Games { get; } = [];
     [ObservableProperty] private GameCatalogItem? selectedGame;
     public bool HasSelectedGame => SelectedGame is not null;
-    partial void OnSelectedGameChanged(GameCatalogItem? value) { OnPropertyChanged(nameof(HasSelectedGame)); RefreshPinStatus(); }
+    partial void OnSelectedGameChanged(GameCatalogItem? value)
+    {
+        foreach (var game in catalog) game.IsSelected = ReferenceEquals(game, value);
+        OnPropertyChanged(nameof(HasSelectedGame));
+        RefreshPinStatus();
+    }
 
     [ObservableProperty] private string searchText = "";
     [ObservableProperty] private string status = "";
@@ -108,17 +119,58 @@ public partial class LibraryViewModel : ViewModelBase
             catch { hero = cover; } // platform may be unavailable in plain unit tests
             var game = new GameCatalogItem(definition, cover, hero);
             catalog.Add(game);
-            Games.Add(game);
         }
+        RefreshActivePackages();
+        ApplyFilter();
         SelectedGame = Games.FirstOrDefault();
     }
 
-    partial void OnSearchTextChanged(string value)
+    partial void OnSearchTextChanged(string value) => ApplyFilter();
+
+    // PAK-150: the library's filter chips. "all", "mods" (an active package with mods), "nomods".
+    [ObservableProperty] private string filter = "all";
+    partial void OnFilterChanged(string value) => ApplyFilter();
+
+    [RelayCommand]
+    private void SetFilter(string? value) => Filter = value is "mods" or "nomods" ? value : "all";
+
+    // Every game of the library regardless of search and filter: the sidebar's "Your games".
+    public ObservableCollection<GameCatalogItem> AllGames { get; } = [];
+    public int AllCount => catalog.Count;
+    public int WithModsCount => catalog.Count(game => game.HasMods);
+    public int WithoutModsCount => catalog.Count(game => !game.HasMods);
+
+    private void ApplyFilter()
     {
+        AllGames.Clear();
+        foreach (var game in catalog) AllGames.Add(game);
         Games.Clear();
-        foreach (var game in catalog.Where(game => game.Title.Contains(value ?? "", StringComparison.CurrentCultureIgnoreCase)))
+        foreach (var game in catalog.Where(game => game.Title.Contains(SearchText ?? "", StringComparison.CurrentCultureIgnoreCase)
+                     && Filter switch { "mods" => game.HasMods, "nomods" => !game.HasMods, _ => true }))
             Games.Add(game);
         if (SelectedGame is null || !Games.Contains(SelectedGame)) SelectedGame = Games.FirstOrDefault();
+        OnPropertyChanged(nameof(AllCount));
+        OnPropertyChanged(nameof(WithModsCount));
+        OnPropertyChanged(nameof(WithoutModsCount));
+    }
+
+    // The active package (profile) per game, read the way the game page reads it. Without a
+    // profile file there is none: the store is not opened, because opening it seeds and saves one.
+    private void RefreshActivePackages()
+    {
+        try
+        {
+            var root = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "phaket");
+            if (!File.Exists(Path.Combine(root, "profiles.json"))) return;
+            var store = new ProfileStore(root);
+            foreach (var game in catalog.Where(game => game.IsSupported))
+            {
+                var profile = store.Active(game.Definition.Slug);
+                game.ProfileName = profile?.Name ?? "";
+                game.ModCount = profile?.Mods.Count(mod => mod.Enabled) ?? 0;
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException) { }
     }
 
     [RelayCommand]

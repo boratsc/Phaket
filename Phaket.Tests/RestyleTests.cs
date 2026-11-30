@@ -69,12 +69,12 @@ public sealed class RestyleTests
         Assert.DoesNotContain("phaket 0.1.0", xaml, StringComparison.Ordinal);
         Assert.DoesNotContain("Czeladzki Saturn", xaml, StringComparison.Ordinal);
 
+        // PAK-150: the shell has no footer any more (the version is shown under Settings → Updates);
+        // the single source is still the view model, never the view.
         var vm = TestAccounts.ViewModel();
         var window = new MainWindow(vm);
         window.Show();
-        var footer = window.GetVisualDescendants().OfType<TextBlock>().Select(text => text.Text).ToHashSet(StringComparer.Ordinal);
-        Assert.Contains(vm.VersionText, footer);
-        Assert.Contains(vm.AppCodename, footer);
+        Assert.False(string.IsNullOrWhiteSpace(vm.AppCodename));
         // The version follows the assembly (csproj <Version>), never a literal in the view.
         Assert.Equal("phaket " + typeof(MainWindowViewModel).Assembly.GetName().Version!.ToString(3), vm.VersionText);
         window.Close();

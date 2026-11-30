@@ -118,8 +118,9 @@ public class MainWindowTests
         window.Show();
         var vm = (MainWindowViewModel)window.DataContext!;
 
-        Assert.IsType<ModpackCatalogViewModel>(vm.CurrentPage);
-        Assert.Equal("catalog", vm.ActiveNav);
+        // PAK-150: the player's home is Games (the library).
+        Assert.IsType<LibraryViewModel>(vm.CurrentPage);
+        Assert.Equal("library", vm.ActiveNav);
         vm.NavigateCommand.Execute("library");
         Assert.IsType<LibraryViewModel>(vm.CurrentPage);
         vm.Library.OpenGameCommand.Execute(vm.Library.Games.First());
@@ -304,9 +305,16 @@ public class MainWindowTests
         {
             var buttons = window.GetVisualDescendants().OfType<Button>().ToList();
             var named = buttons.Select(b => AutomationProperties.GetName(b)).Where(n => !string.IsNullOrEmpty(n)).ToList();
-            Assert.Contains("Biblioteka", named);
-            Assert.Contains("Recipe Studio", named);
+            Assert.Contains("Gry", named);
+            Assert.Contains("Odkrywaj", named);
+            Assert.Contains("Czat", named);
             Assert.Contains("Ustawienia", named);
+            // PAK-150: Recipe Studio is a creator tool, absent until creator mode is on.
+            Assert.DoesNotContain(buttons, b => b.IsEffectivelyVisible && AutomationProperties.GetName(b) == "Recipe Studio");
+            ((MainWindowViewModel)window.DataContext!).Settings.CreatorMode = true;
+            Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+            Assert.Contains(window.GetVisualDescendants().OfType<Button>(),
+                b => b.IsEffectivelyVisible && AutomationProperties.GetName(b) == "Recipe Studio");
         }
         finally
         {
@@ -329,10 +337,10 @@ public class MainWindowTests
             // is rebuilt when the trail changes, so its containers cannot be reused here.
             var navButton = window.GetVisualDescendants().OfType<Button>()
                 .First(b => Equals(b.Command, vm.NavigateCommand) && b.CommandParameter as string == "library");
-            Assert.Equal("Biblioteka", AutomationProperties.GetName(navButton));
+            Assert.Equal("Gry", AutomationProperties.GetName(navButton));
 
             loc.CurrentLanguage = "en";
-            Assert.Equal("Library", AutomationProperties.GetName(navButton));
+            Assert.Equal("Games", AutomationProperties.GetName(navButton));
             Assert.Equal("Settings", AutomationProperties.GetName(
                 window.GetVisualDescendants().OfType<Button>().First(b => Equals(b.Command, vm.NavigateCommand) && b.CommandParameter as string == "settings")));
         }

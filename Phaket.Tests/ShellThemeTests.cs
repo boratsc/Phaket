@@ -23,18 +23,19 @@ public class ShellThemeTests
         try
         {
             Dispatcher.UIThread.RunJobs();
-            Assert.IsType<ModpackCatalogViewModel>(vm.CurrentPage);
-            // PAK-86: the picker stays reachable with a game selected and the breadcrumb
-            // reads "Biblioteka › <Gra> › <Widok>" with no placeholder or duplicate crumb.
-            Assert.True(window.FindControl<ComboBox>("GamePicker")!.IsEffectivelyVisible);
-            Assert.Equal(["Biblioteka", vm.GameName, "Katalog pakietów"],
+            // PAK-150: the shell opens on Games; the player's games stay reachable in the sidebar.
+            Assert.IsType<LibraryViewModel>(vm.CurrentPage);
+            Assert.True(window.FindControl<ItemsControl>("GameList")!.IsEffectivelyVisible);
+            Assert.Equal(["Gry"], vm.Breadcrumb.Select(crumb => crumb.Label).ToArray());
+            // PAK-86: a game context page reads "Gry › <Gra> › <Widok>" with no placeholder or duplicate.
+            vm.NavigateCommand.Execute("catalog");
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(["Gry", vm.GameName, "Katalog pakietów"],
                 vm.Breadcrumb.Select(crumb => crumb.Label).ToArray());
             using var initial = window.CaptureRenderedFrame();
             Assert.NotNull(initial);
             Directory.CreateDirectory(RenderArtifacts.Directory);
             initial.Save(RenderArtifacts.Path("40-version-bump.png"), PngBitmapEncoderOptions.Default);
-            Assert.Contains(window.GetVisualDescendants().OfType<TextBlock>(), text => text.Text == vm.VersionText);
-            Assert.Contains(window.GetVisualDescendants().OfType<TextBlock>(), text => text.Text == vm.AppCodename);
             // PAK-91: the footer reads the csproj version and a codename defined once in code.
             Assert.Equal("phaket " + typeof(MainWindowViewModel).Assembly.GetName().Version!.ToString(3), vm.VersionText);
             Assert.Matches(@"^phaket \d+\.\d+\.\d+$", vm.VersionText);

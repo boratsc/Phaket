@@ -23,6 +23,7 @@ Zależności stron trzecich:
 - Avalonia 12.1.6 — MIT
 - CommunityToolkit.Mvvm 8.4.2 — MIT
 - Material.Icons.Avalonia 3.0.2 — MIT
+- Outfit (Outfitio/Outfit-Fonts), Plus Jakarta Sans (tokotype/PlusJakartaSans) — SIL OFL 1.1; pliki fontów i licencje w Phaket/Assets/fonts
 - Microsoft.Data.Sqlite 11.0.0 — MIT
 - YamlDotNet 18.1.0 — MIT
 - JsonSchema.Net 9.7.0 / JsonPointer.Net 7.1.0 (json-everything) — kod źródłowy
@@ -56,6 +57,7 @@ Third-party dependencies:
 - Avalonia 12.1.6 — MIT
 - CommunityToolkit.Mvvm 8.4.2 — MIT
 - Material.Icons.Avalonia 3.0.2 — MIT
+- Outfit (Outfitio/Outfit-Fonts), Plus Jakarta Sans (tokotype/PlusJakartaSans) — SIL OFL 1.1; font files and licences in Phaket/Assets/fonts
 - Microsoft.Data.Sqlite 11.0.0 — MIT
 - YamlDotNet 18.1.0 — MIT
 - JsonSchema.Net 9.7.0 / JsonPointer.Net 7.1.0 (json-everything) — source code

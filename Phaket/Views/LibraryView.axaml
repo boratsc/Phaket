@@ -6,103 +6,105 @@
              xmlns:views="using:Phaket.Views"
              x:Class="Phaket.Views.LibraryView"
              x:DataType="vm:LibraryViewModel">
-  <DockPanel LastChildFill="True">
-    <Grid DockPanel.Dock="Top" ColumnDefinitions="*,Auto,Auto" ColumnSpacing="12" Margin="0,0,0,16">
-      <StackPanel Spacing="5">
-        <TextBlock Classes="pageTitle" Text="{Binding [Library.Title], Source={x:Static services:LocalizationService.Instance}}" AutomationProperties.HeadingLevel="1" />
-        <TextBlock Classes="pageSubtitle" Text="{Binding [Library.Subtitle], Source={x:Static services:LocalizationService.Instance}}" />
-      </StackPanel>
-      <Grid Grid.Column="1" Width="230" VerticalAlignment="Center">
-        <TextBox Classes="search" PlaceholderText="{Binding [Library.Search], Source={x:Static services:LocalizationService.Instance}}"
-                 Text="{Binding SearchText}" AutomationProperties.Name="{Binding [Library.Search], Source={x:Static services:LocalizationService.Instance}}" />
-        <mi:MaterialIcon Kind="Magnify" Width="17" Height="17" HorizontalAlignment="Left" VerticalAlignment="Center" Margin="11,0,0,0"
-                         Foreground="{DynamicResource QuietBrush}" IsHitTestVisible="False" AutomationProperties.AccessibilityView="Raw" />
-      </Grid>
-      <Button Grid.Column="2" Classes="outline" VerticalAlignment="Center" Command="{Binding AddFolderCommand}"
-              AutomationProperties.Name="{Binding [Library.AddGame], Source={x:Static services:LocalizationService.Instance}}">
-        <StackPanel Orientation="Horizontal" Spacing="8">
-          <mi:MaterialIcon Kind="Plus" Width="16" Height="16" />
-          <TextBlock Text="{Binding [Library.AddGame], Source={x:Static services:LocalizationService.Instance}}" />
-        </StackPanel>
-      </Button>
-    </Grid>
+  <UserControl.Styles>
+    <!-- The cover's own "Play" appears on hover; the selected cover keeps the amber frame. -->
+    <Style Selector="ListBox.covers ListBoxItem">
+      <Setter Property="Padding" Value="0" />
+      <Setter Property="Margin" Value="0,0,19,24" />
+      <Setter Property="Background" Value="Transparent" />
+    </Style>
+    <Style Selector="ListBox.covers ListBoxItem:pointerover /template/ ContentPresenter#PART_ContentPresenter, ListBox.covers ListBoxItem:selected /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="Transparent" />
+    </Style>
+    <Style Selector="ListBox.covers ListBoxItem:selected Border.coverFrame, ListBox.covers ListBoxItem:pointerover Border.coverFrame">
+      <Setter Property="BorderBrush" Value="{DynamicResource GoldBrush}" />
+    </Style>
+    <Style Selector="Button.chip.active TextBlock"><Setter Property="Foreground" Value="{DynamicResource AppBackgroundBrush}" /></Style>
+    <Style Selector="ListBox.covers ListBoxItem Button.coverPlay"><Setter Property="IsVisible" Value="False" /></Style>
+    <Style Selector="ListBox.covers ListBoxItem:pointerover Button.coverPlay"><Setter Property="IsVisible" Value="True" /></Style>
+  </UserControl.Styles>
+  <StackPanel Spacing="24" Margin="0,4,0,0">
+    <!-- A real failure stays on top; account hints and scan notes live under "For the curious". -->
+    <TextBlock Classes="muted" Text="{Binding Status}" TextWrapping="Wrap" IsVisible="{Binding EpicError}" />
 
-    <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Spacing="9" Margin="0,0,0,8" IsVisible="{Binding !EpicSignedIn}">
-      <mi:MaterialIcon Kind="InformationOutline" Width="16" Height="16" Foreground="{DynamicResource MutedBrush}" VerticalAlignment="Center" />
-      <TextBlock Classes="muted" VerticalAlignment="Center" Text="{Binding [Library.EpicSignInHint], Source={x:Static services:LocalizationService.Instance}}" TextWrapping="Wrap" />
-      <Button Classes="secondary" Command="{Binding OpenAccountsCommand}" Content="{Binding [Library.EpicSignIn], Source={x:Static services:LocalizationService.Instance}}" />
-    </StackPanel>
-    <TextBlock DockPanel.Dock="Top" Classes="muted" Text="{Binding Status}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
-    <SelectableTextBlock DockPanel.Dock="Top" Classes="muted" Text="{Binding SteamStatus}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
-
-    <Grid ColumnDefinitions="0.9*,1.35*" ColumnSpacing="14">
-      <Border Grid.Column="0" Classes="card listPane" Padding="12">
-        <Grid RowDefinitions="Auto,*" RowSpacing="8">
-          <Grid ColumnDefinitions="*,Auto" Margin="2,0,2,2">
-            <TextBlock Classes="sectionTitle" Text="{Binding [Ui.Library.MyGames], Source={x:Static services:LocalizationService.Instance}}" VerticalAlignment="Center" />
-            <Border Grid.Column="1" Classes="pill" Padding="7,3">
-              <TextBlock Text="{Binding Games.Count}" Classes="muted" FontSize="12" />
+    <!-- PAK-150 hero: the game in front, one amber "Play", the active package in one tile. -->
+    <Border Classes="detailPane" CornerRadius="20" Height="300" ClipToBounds="True" Background="{DynamicResource SurfaceBrush}" BorderThickness="0">
+      <Grid>
+        <Image Source="{Binding SelectedGame.Hero, Converter={x:Static services:AssetImageConverter.Instance}}" Stretch="UniformToFill"
+               IsVisible="{Binding SelectedGame.HasCover, FallbackValue=False}" />
+        <Rectangle IsHitTestVisible="False">
+          <Rectangle.Fill>
+            <LinearGradientBrush StartPoint="0%,0%" EndPoint="100%,0%">
+              <GradientStop Color="#F00E0F11" Offset="0" />
+              <GradientStop Color="#B30E0F11" Offset="0.45" />
+              <GradientStop Color="#330E0F11" Offset="1" />
+            </LinearGradientBrush>
+          </Rectangle.Fill>
+        </Rectangle>
+        <StackPanel IsVisible="{Binding HasSelectedGame}" Margin="32,0" VerticalAlignment="Center" Spacing="18">
+          <TextBlock Classes="h1" Text="{Binding SelectedGame.Title}" TextTrimming="CharacterEllipsis" AutomationProperties.HeadingLevel="1" />
+          <StackPanel Orientation="Horizontal" Spacing="16">
+            <Button Classes="row" Background="#CC1A1B1F" Padding="10,8" CornerRadius="12"
+                    IsVisible="{Binding SelectedGame.IsInstalled}"
+                    Command="{Binding OpenPackagesPageCommand}"
+                    AutomationProperties.Name="{Binding [Library.Hero.YourPackage], Source={x:Static services:LocalizationService.Instance}}">
+              <StackPanel Orientation="Horizontal" Spacing="10">
+                <Border Width="28" Height="28" CornerRadius="7" ClipToBounds="True" Background="{DynamicResource RaisedBrush}">
+                  <Image Source="{Binding SelectedGame.Cover, Converter={x:Static services:AssetImageConverter.Instance}}" Stretch="UniformToFill" />
+                </Border>
+                <StackPanel VerticalAlignment="Center">
+                  <TextBlock Classes="small" Text="{Binding [Library.Hero.YourPackage], Source={x:Static services:LocalizationService.Instance}}" />
+                  <TextBlock FontWeight="Bold" Text="{Binding SelectedGame.ProfileName}" IsVisible="{Binding SelectedGame.HasMods}" />
+                  <TextBlock FontWeight="Bold" Text="{Binding [Library.Hero.NoPackage], Source={x:Static services:LocalizationService.Instance}}" IsVisible="{Binding !SelectedGame.HasMods}" />
+                </StackPanel>
+                <mi:MaterialIcon Kind="ChevronDown" Width="18" Height="18" Foreground="{DynamicResource MutedBrush}" Margin="6,0,0,0" />
+              </StackPanel>
+            </Button>
+            <Border Classes="statusPill" Classes.ready="{Binding SelectedGame.IsReadyToPlay}" Classes.update="{Binding SelectedGame.NeedsAttention}" VerticalAlignment="Center">
+              <StackPanel Orientation="Horizontal" Spacing="6">
+                <mi:MaterialIcon Kind="CheckBold" Width="14" Height="14" IsVisible="{Binding SelectedGame.IsReadyToPlay}" />
+                <TextBlock Text="{Binding SelectedGame.PlayerStatusKey, Converter={x:Static services:LocKeyConverter.Instance}}" />
+              </StackPanel>
             </Border>
-          </Grid>
-          <Grid Grid.Row="1">
-            <ListBox Classes="plainList" ItemsSource="{Binding Games}" SelectedItem="{Binding SelectedGame}"
-                     AutomationProperties.Name="{Binding [Ui.Library.MyGames], Source={x:Static services:LocalizationService.Instance}}"
-                     AutomationProperties.HelpText="{Binding [Library.Search], Source={x:Static services:LocalizationService.Instance}}">
-              <ListBox.ItemTemplate>
-                <DataTemplate x:DataType="vm:GameCatalogItem">
-                  <Border Classes="selectableRow" Padding="8" AutomationProperties.Name="{Binding Title}">
-                    <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10">
-                      <Border Width="36" Height="36" CornerRadius="7" ClipToBounds="True" Background="{DynamicResource RaisedBrush}">
-                        <Grid>
-                          <Image Source="{Binding Cover, Converter={x:Static services:AssetImageConverter.Instance}}" Stretch="UniformToFill" IsVisible="{Binding HasCover}" />
-                          <mi:MaterialIcon Kind="GamepadVariant" Width="19" Height="19" Foreground="{DynamicResource MutedBrush}"
-                                           HorizontalAlignment="Center" VerticalAlignment="Center" IsVisible="{Binding !HasCover}" />
-                        </Grid>
-                      </Border>
-                      <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
-                        <TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
-                        <TextBlock Classes="muted" FontSize="12" TextTrimming="CharacterEllipsis">
-                          <Run Text="{Binding LauncherLabel}" />
-                          <Run Text=" · " />
-                          <Run Text="{Binding SelectedBuild}" />
-                        </TextBlock>
-                        <StackPanel Orientation="Horizontal" Spacing="5" IsVisible="{Binding UnsupportedOwned}"
-                                    AutomationProperties.Name="{Binding [Ui.Library.Unsupported], Source={x:Static services:LocalizationService.Instance}}">
-                          <mi:MaterialIcon Kind="AlertCircle" Width="13" Height="13" Foreground="{DynamicResource WarningBrush}" VerticalAlignment="Center"
-                                           AutomationProperties.AccessibilityView="Raw" />
-                          <TextBlock Classes="muted" FontSize="11" Text="{Binding [Ui.Library.Unsupported], Source={x:Static services:LocalizationService.Instance}}" />
-                        </StackPanel>
-                        <StackPanel Orientation="Horizontal" Spacing="5" IsVisible="{Binding SupportedOwnedNotInstalled}">
-                          <mi:MaterialIcon Kind="AlertCircle" Width="13" Height="13" Foreground="{DynamicResource WarningBrush}" VerticalAlignment="Center"
-                                           AutomationProperties.AccessibilityView="Raw" />
-                          <TextBlock Classes="muted" FontSize="11" Text="{Binding [Library.State.OwnedNotInstalled], Source={x:Static services:LocalizationService.Instance}}" />
-                        </StackPanel>
-                        <StackPanel Orientation="Horizontal" Spacing="5" IsVisible="{Binding IsVersionPinned}"
-                                    ToolTip.Tip="{Binding [Pin.BadgeHint], Source={x:Static services:LocalizationService.Instance}}"
-                                    AutomationProperties.Name="{Binding [Pin.Badge], Source={x:Static services:LocalizationService.Instance}}">
-                          <mi:MaterialIcon Kind="Pin" Width="13" Height="13" Foreground="{DynamicResource GoldTextBrush}" VerticalAlignment="Center"
-                                           AutomationProperties.AccessibilityView="Raw" />
-                          <TextBlock Classes="muted" FontSize="11" Text="{Binding [Ui.Library.PinBadge], Source={x:Static services:LocalizationService.Instance}}" />
-                        </StackPanel>
-                      </StackPanel>
-                    </Grid>
-                  </Border>
-                </DataTemplate>
-              </ListBox.ItemTemplate>
-            </ListBox>
-            <StackPanel IsVisible="{Binding Games.Count, Converter={x:Static services:CountToVisibilityConverter.Instance}}"
-                        HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="8" MaxWidth="260">
-              <mi:MaterialIcon Kind="GamepadVariant" Width="26" Height="26" Foreground="{DynamicResource MutedBrush}" HorizontalAlignment="Center" />
-              <TextBlock Text="{Binding [Library.Empty], Source={x:Static services:LocalizationService.Instance}}" Classes="muted" TextAlignment="Center" TextWrapping="Wrap" />
-            </StackPanel>
-          </Grid>
-        </Grid>
-      </Border>
+          </StackPanel>
+          <StackPanel Orientation="Horizontal" Spacing="16">
+            <Button Classes="primary xl" MinWidth="180" Command="{Binding PlayCommand}" CommandParameter="{Binding SelectedGame}"
+                    IsVisible="{Binding SelectedGame.CanOpenGame}"
+                    AutomationProperties.Name="{Binding [Library.Play], Source={x:Static services:LocalizationService.Instance}}">
+              <StackPanel Orientation="Horizontal" Spacing="12">
+                <mi:MaterialIcon Kind="Play" Width="26" Height="26" />
+                <TextBlock Text="{Binding [Library.Play], Source={x:Static services:LocalizationService.Instance}}" VerticalAlignment="Center" />
+              </StackPanel>
+            </Button>
+            <Button Classes="primary xl" IsVisible="{Binding SelectedGame.CanInstallEpic}"
+                    Command="{Binding PrepareGameInstallCommand}" CommandParameter="{Binding SelectedGame}"
+                    Content="{Binding [Library.Install], Source={x:Static services:LocalizationService.Instance}}" />
+            <Button Classes="primary xl" IsVisible="{Binding SelectedGame.CanInstallSteam}"
+                    Command="{Binding OpenSteamInstallCommand}" CommandParameter="{Binding SelectedGame}"
+                    Content="{Binding [SteamInstall.Title], Source={x:Static services:LocalizationService.Instance}}" />
+            <Button Classes="secondary lg" VerticalAlignment="Center" Background="#CC222328" Command="{Binding OpenGameCommand}" CommandParameter="{Binding SelectedGame}"
+                    IsVisible="{Binding SelectedGame.CanOpenGame}" AutomationProperties.Name="{Binding [Ui.Library.OpenGame], Source={x:Static services:LocalizationService.Instance}}">
+              <StackPanel Orientation="Horizontal" Spacing="10">
+                <mi:MaterialIcon Kind="TuneVariant" Width="20" Height="20" />
+                <TextBlock Text="{Binding [Ui.Library.OpenGame], Source={x:Static services:LocalizationService.Instance}}" VerticalAlignment="Center" />
+              </StackPanel>
+            </Button>
+          </StackPanel>
+          <StackPanel Orientation="Horizontal" Spacing="5" IsVisible="{Binding SelectedGame.EpicUnsupported}"
+                      AutomationProperties.Name="{Binding [Ui.Library.Unsupported], Source={x:Static services:LocalizationService.Instance}}">
+            <mi:MaterialIcon Kind="AlertCircle" Width="14" Height="14" Foreground="{DynamicResource WarningBrush}" VerticalAlignment="Center" AutomationProperties.AccessibilityView="Raw" />
+            <TextBlock Classes="muted" Text="{Binding [Ui.Library.Unsupported], Source={x:Static services:LocalizationService.Instance}}" />
+          </StackPanel>
+        </StackPanel>
+        <StackPanel IsVisible="{Binding !HasSelectedGame}" Margin="32,0" VerticalAlignment="Center" Spacing="8" MaxWidth="420" HorizontalAlignment="Left">
+          <TextBlock Classes="h2" Text="{Binding [Ui.Library.Configuration], Source={x:Static services:LocalizationService.Instance}}" />
+          <TextBlock Classes="muted" Text="{Binding [Ui.Library.SelectPrompt], Source={x:Static services:LocalizationService.Instance}}" TextWrapping="Wrap" />
+        </StackPanel>
+      </Grid>
+    </Border>
 
-      <Border Grid.Column="1" Classes="card detailPane" Padding="16">
-        <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-          <StackPanel Spacing="14">
-            <Border Classes="card" IsVisible="{Binding HasPinUpdateWarning}" Background="{DynamicResource WarningBackgroundBrush}"
+    <StackPanel Spacing="12" Margin="0,-12,0,0">
+    <Border Classes="card" IsVisible="{Binding HasPinUpdateWarning}" Background="{DynamicResource WarningBackgroundBrush}"
                     BorderBrush="{DynamicResource WarningBrush}"
                     AutomationProperties.Name="{Binding [Pin.UpdateTitle], Source={x:Static services:LocalizationService.Instance}}">
               <StackPanel Spacing="8">
@@ -121,233 +123,305 @@
                 </StackPanel>
               </StackPanel>
             </Border>
-            <StackPanel IsVisible="{Binding HasSelectedGame}" Spacing="14">
-              <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
-                <Border Width="64" Height="64" CornerRadius="9" ClipToBounds="True" Background="{DynamicResource RaisedBrush}">
-                  <Grid>
-                    <Image Source="{Binding SelectedGame.Cover, Converter={x:Static services:AssetImageConverter.Instance}}" Stretch="UniformToFill"
-                           IsVisible="{Binding SelectedGame.HasCover}" />
-                    <mi:MaterialIcon Kind="GamepadVariant" Width="28" Height="28" Foreground="{DynamicResource MutedBrush}"
-                                     HorizontalAlignment="Center" VerticalAlignment="Center" IsVisible="{Binding !SelectedGame.HasCover}" />
-                  </Grid>
-                </Border>
-                <StackPanel Grid.Column="1" Spacing="4" VerticalAlignment="Center">
-                  <TextBlock Classes="sectionTitle" FontSize="21" Text="{Binding SelectedGame.Title}" TextWrapping="Wrap" />
-                  <TextBlock Classes="muted" Text="{Binding SelectedGame.LauncherLabel}" />
-                </StackPanel>
-                <Button Grid.Column="2" Classes="icon" Command="{Binding OpenGameCommand}" CommandParameter="{Binding SelectedGame}"
-                        IsVisible="{Binding SelectedGame.CanOpenGame}"
-                        AutomationProperties.Name="{Binding [Ui.Library.OpenGame], Source={x:Static services:LocalizationService.Instance}}">
-                  <mi:MaterialIcon Kind="OpenInNew" Width="18" Height="18" />
-                </Button>
-              </Grid>
 
-              <Grid ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto,Auto" ColumnSpacing="12" RowSpacing="8">
-                <TextBlock Classes="muted" Text="{Binding [Ui.Library.Launcher], Source={x:Static services:LocalizationService.Instance}}" />
-                <TextBlock Grid.Column="1" Text="{Binding SelectedGame.LauncherLabel}" />
-                <TextBlock Grid.Row="1" Classes="muted" Text="{Binding [Ui.Library.Version], Source={x:Static services:LocalizationService.Instance}}" />
-                <TextBlock Grid.Row="1" Grid.Column="1" Text="{Binding SelectedGame.SelectedBuild}" />
-                <TextBlock Grid.Row="2" Classes="muted" Text="{Binding [Ui.Library.ActiveProfile], Source={x:Static services:LocalizationService.Instance}}" />
-                <StackPanel Grid.Row="2" Grid.Column="1" Orientation="Horizontal" Spacing="7">
-                  <mi:MaterialIcon Kind="Layers" Width="16" Height="16" Foreground="{DynamicResource MutedBrush}" />
-                  <TextBlock Text="{Binding SelectedGame.ProfileName}" />
-                  <TextBlock Classes="muted">
-                    <TextBlock.Text>
-                      <MultiBinding Converter="{x:Static services:PluralCountConverter.Instance}">
-                        <Binding Path="SelectedGame.ModCount" />
-                        <Binding Path="[Catalog.ModsCount.One]" Source="{x:Static services:LocalizationService.Instance}" />
-                        <Binding Path="[Catalog.ModsCount.Few]" Source="{x:Static services:LocalizationService.Instance}" />
-                        <Binding Path="[Catalog.ModsCount.Many]" Source="{x:Static services:LocalizationService.Instance}" />
-                      </MultiBinding>
-                    </TextBlock.Text>
-                  </TextBlock>
-                </StackPanel>
-              </Grid>
-
-              <StackPanel Orientation="Horizontal" Spacing="7" IsVisible="{Binding SelectedGame.IsInstalled}">
-                <mi:MaterialIcon Kind="CheckCircle" Width="16" Height="16" Foreground="{DynamicResource SuccessBrush}" />
-                <TextBlock Classes="muted" Text="{Binding [Library.State.Installed], Source={x:Static services:LocalizationService.Instance}}" />
-              </StackPanel>
-              <StackPanel Orientation="Horizontal" Spacing="7" IsVisible="{Binding SelectedGame.SupportedOwnedNotInstalled}">
-                <mi:MaterialIcon Kind="AlertCircle" Width="16" Height="16" Foreground="{DynamicResource WarningBrush}" />
-                <TextBlock Classes="muted" Text="{Binding [Library.State.OwnedNotInstalled], Source={x:Static services:LocalizationService.Instance}}" />
-              </StackPanel>
-              <StackPanel Orientation="Horizontal" Spacing="7" IsVisible="{Binding SelectedGame.NotDetected}">
-                <mi:MaterialIcon Kind="InformationOutline" Width="16" Height="16" Foreground="{DynamicResource MutedBrush}" />
-                <TextBlock Classes="muted" Text="{Binding [Library.State.NotDetected], Source={x:Static services:LocalizationService.Instance}}" />
-              </StackPanel>
-              <StackPanel Orientation="Horizontal" Spacing="5" IsVisible="{Binding SelectedGame.EpicUnsupported}"
-                          AutomationProperties.Name="{Binding [Ui.Library.Unsupported], Source={x:Static services:LocalizationService.Instance}}">
-                <mi:MaterialIcon Kind="AlertCircle" Width="13" Height="13" Foreground="{DynamicResource WarningBrush}" VerticalAlignment="Center"
-                                 AutomationProperties.AccessibilityView="Raw" />
-                <TextBlock Classes="muted" Text="{Binding [Ui.Library.Unsupported], Source={x:Static services:LocalizationService.Instance}}" />
-              </StackPanel>
-              <StackPanel Orientation="Horizontal" Spacing="8" IsVisible="{Binding SelectedGame.IsInstalled}">
-                <TextBlock Classes="muted" Text="{Binding [Game.Architecture], Source={x:Static services:LocalizationService.Instance}}" />
-                <TextBlock Text="{Binding SelectedGame.InstallationArchitecture}" />
-              </StackPanel>
-
-              <StackPanel Orientation="Horizontal" Spacing="8" IsVisible="{Binding SelectedGame.IsInstalled}">
-                <TextBlock Classes="muted" Text="{Binding [Library.Installation], Source={x:Static services:LocalizationService.Instance}}" />
-                <ComboBox ItemsSource="{Binding SelectedGame.AvailableInstallations}" SelectedItem="{Binding SelectedGame.SelectedInstallation}"
-                          HorizontalAlignment="Stretch" MinWidth="180"
-                          AutomationProperties.Name="{Binding [Game.SelectInstallation], Source={x:Static services:LocalizationService.Instance}}">
-                  <ComboBox.ItemTemplate>
-                    <DataTemplate x:DataType="vm:InstallationChoice"><TextBlock Text="{Binding Label}" TextWrapping="Wrap" /></DataTemplate>
-                  </ComboBox.ItemTemplate>
-                </ComboBox>
-              </StackPanel>
-
-              <StackPanel Orientation="Horizontal" Spacing="7" IsVisible="{Binding SelectedGame.IsVersionPinned}"
-                          ToolTip.Tip="{Binding [Pin.BadgeHint], Source={x:Static services:LocalizationService.Instance}}"
-                          AutomationProperties.Name="{Binding [Pin.Badge], Source={x:Static services:LocalizationService.Instance}}">
-                <mi:MaterialIcon Kind="Pin" Width="16" Height="16" Foreground="{DynamicResource GoldTextBrush}" AutomationProperties.AccessibilityView="Raw" />
-                <TextBlock Classes="muted" Text="{Binding [Ui.Library.PinBadge], Source={x:Static services:LocalizationService.Instance}}" />
-              </StackPanel>
-              <StackPanel Orientation="Horizontal" Spacing="8" IsVisible="{Binding SelectedGame.IsInstalled}"
-                          ToolTip.Tip="{Binding [Pin.NoModes], Source={x:Static services:LocalizationService.Instance}}">
-                <Button Classes="secondary" Command="{Binding TogglePinCommand}" CommandParameter="{Binding SelectedGame}"
-                        AutomationProperties.AutomationId="library.pin.toggle"
-                        Content="{Binding SelectedGame.PinLabel}" />
-              </StackPanel>
-
-              <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-                <Button Classes="primary" Command="{Binding PlayCommand}" CommandParameter="{Binding SelectedGame}"
-                        IsVisible="{Binding SelectedGame.CanOpenGame}"
-                        AutomationProperties.Name="{Binding [Library.Play], Source={x:Static services:LocalizationService.Instance}}">
-                  <StackPanel Orientation="Horizontal" Spacing="7">
-                    <mi:MaterialIcon Kind="Play" Width="16" Height="16" />
-                    <TextBlock Text="{Binding [Library.Play], Source={x:Static services:LocalizationService.Instance}}" />
-                  </StackPanel>
-                </Button>
-                <Button Classes="secondary" Command="{Binding OpenGameCommand}" CommandParameter="{Binding SelectedGame}"
-                        IsVisible="{Binding SelectedGame.CanOpenGame}" Content="{Binding [Ui.Library.OpenGame], Source={x:Static services:LocalizationService.Instance}}" />
-                <Button Classes="secondary" IsVisible="{Binding SelectedGame.CanInstallEpic}"
-                        Command="{Binding PrepareGameInstallCommand}" CommandParameter="{Binding SelectedGame}"
-                        Content="{Binding [Library.Install], Source={x:Static services:LocalizationService.Instance}}" />
-                <Button Classes="secondary" IsVisible="{Binding SelectedGame.CanInstallSteam}"
-                        Command="{Binding OpenSteamInstallCommand}" CommandParameter="{Binding SelectedGame}"
-                        Content="{Binding [SteamInstall.Title], Source={x:Static services:LocalizationService.Instance}}" />
-              </StackPanel>
-            </StackPanel>
-
-            <StackPanel IsVisible="{Binding !HasSelectedGame}" HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="8" MaxWidth="260">
-              <TextBlock Classes="sectionTitle" Text="{Binding [Ui.Library.Configuration], Source={x:Static services:LocalizationService.Instance}}" TextAlignment="Center" />
-              <TextBlock Classes="muted" Text="{Binding [Ui.Library.SelectPrompt], Source={x:Static services:LocalizationService.Instance}}" TextWrapping="Wrap" TextAlignment="Center" />
-            </StackPanel>
-
-            <StackPanel Spacing="7" IsVisible="{Binding ShowSteamSessionTools}"
-                        AutomationProperties.Name="{Binding [SteamInstall.SessionCleanup], Source={x:Static services:LocalizationService.Instance}}">
-              <TextBlock Text="{Binding SessionCleanupStatus}" TextWrapping="Wrap" Classes="muted" AutomationProperties.LiveSetting="Polite" />
-              <Expander Classes="disclosure">
-                <Expander.Header>
-                  <TextBlock Text="{Binding [SteamInstall.SessionCleanup], Source={x:Static services:LocalizationService.Instance}}" />
-                </Expander.Header>
-                <StackPanel Spacing="7" Margin="0,8,0,0">
-                  <Button HorizontalAlignment="Left" Command="{Binding ListDepotSessionsCommand}"
-                          Content="{Binding [SteamInstall.SessionCleanup], Source={x:Static services:LocalizationService.Instance}}" />
-                  <StackPanel Orientation="Horizontal" Spacing="8" IsVisible="{Binding ConfirmSessionCleanup}">
-                    <Button Command="{Binding ConfirmDepotSessionCleanupCommand}" Content="{Binding [SteamInstall.SessionConfirm], Source={x:Static services:LocalizationService.Instance}}" />
-                    <Button Command="{Binding CancelDepotSessionCleanupCommand}" Content="{Binding [Library.InstallCancel], Source={x:Static services:LocalizationService.Instance}}" />
-                  </StackPanel>
-                </StackPanel>
-              </Expander>
-            </StackPanel>
-
-            <ContentControl Content="{Binding SteamInstall}">
-              <ContentControl.ContentTemplate>
-                <DataTemplate x:DataType="vm:SteamInstallFlowViewModel">
-                  <Border Classes="card" Padding="12" MaxHeight="500">
-                    <Grid RowDefinitions="*,Auto" RowSpacing="8">
-                      <ScrollViewer>
-                        <StackPanel Spacing="8">
-                          <TextBlock FontSize="20" FontWeight="SemiBold" Text="{Binding [SteamInstall.Title], Source={x:Static services:LocalizationService.Instance}}" />
-                          <TextBlock Text="{Binding [SteamInstall.Build], Source={x:Static services:LocalizationService.Instance}}" />
-                          <ComboBox ItemsSource="{Binding BuildOptions}" SelectedItem="{Binding SelectedBuild}" IsEnabled="{Binding !Installing}"
-                                    HorizontalAlignment="Stretch" AutomationProperties.Name="{Binding [SteamInstall.Build], Source={x:Static services:LocalizationService.Instance}}">
-                            <ComboBox.ItemTemplate><DataTemplate x:DataType="vm:BuildOption"><TextBlock Text="{Binding Name}" /></DataTemplate></ComboBox.ItemTemplate>
-                          </ComboBox>
-                          <TextBlock Text="{Binding [SteamInstall.Arch], Source={x:Static services:LocalizationService.Instance}}" />
-                          <ComboBox SelectedItem="{Binding OsArch}" IsEnabled="{Binding !Installing}" HorizontalAlignment="Left"
-                                    AutomationProperties.Name="{Binding [SteamInstall.Arch], Source={x:Static services:LocalizationService.Instance}}">
-                            <x:String>32</x:String><x:String>64</x:String>
-                          </ComboBox>
-                          <TextBlock IsVisible="{Binding ArchitectureUnknown}" Text="{Binding [SteamInstall.Error.ArchRequired], Source={x:Static services:LocalizationService.Instance}}" TextWrapping="Wrap" />
-                          <TextBlock Text="{Binding ArchitectureWarning}" TextWrapping="Wrap" />
-                          <TextBlock Text="{Binding [SteamInstall.Folder], Source={x:Static services:LocalizationService.Instance}}" />
-                          <TextBox Text="{Binding TargetDir}" IsEnabled="{Binding !Installing}"
-                                   AutomationProperties.Name="{Binding [SteamInstall.Folder], Source={x:Static services:LocalizationService.Instance}}" />
-                          <StackPanel Orientation="Horizontal" Spacing="8">
-                            <Button Command="{Binding PickFolderCommand}" IsEnabled="{Binding !Installing}" Content="{Binding [Library.InstallChooseFolder], Source={x:Static services:LocalizationService.Instance}}" />
-                            <Button Command="{Binding PrepareCommand}" IsEnabled="{Binding !Installing}" Content="{Binding [SteamInstall.Prepare], Source={x:Static services:LocalizationService.Instance}}" />
-                          </StackPanel>
-                          <StackPanel IsVisible="{Binding HasPreview}" Spacing="6">
-                            <TextBlock Text="{Binding PreviewTargetPath}" TextWrapping="Wrap" />
-                            <TextBlock Text="{Binding PreviewSize}" />
-                            <TextBlock Text="{Binding [Library.InstallOverwriteWarning], Source={x:Static services:LocalizationService.Instance}}" IsVisible="{Binding HasConflicts}" TextWrapping="Wrap" />
-                            <TextBlock Text="{Binding [SteamInstall.Username], Source={x:Static services:LocalizationService.Instance}}" />
-                            <TextBox Text="{Binding Username}" IsEnabled="{Binding CanEditUsername}"
-                                     AutomationProperties.Name="{Binding [SteamInstall.Username], Source={x:Static services:LocalizationService.Instance}}" />
-                            <CheckBox IsChecked="{Binding ConsentSession}" IsEnabled="{Binding !Installing}" Content="{Binding [SteamInstall.ConsentSession], Source={x:Static services:LocalizationService.Instance}}" />
-                            <CheckBox IsVisible="{Binding HasConflicts}" IsEnabled="{Binding !Installing}" IsChecked="{Binding ConsentOverwrite}"
-                                      Content="{Binding [Library.InstallOverwriteConsent], Source={x:Static services:LocalizationService.Instance}}" />
-                            <CheckBox IsChecked="{Binding AcceptPlan}" IsEnabled="{Binding !Installing}" Content="{Binding [Library.InstallAccept], Source={x:Static services:LocalizationService.Instance}}" />
-                          </StackPanel>
-                          <views:SteamPromptDialog DataContext="{Binding Prompt}" />
-                          <StackPanel IsVisible="{Binding SigninDialog.IsOpen}" Spacing="6"
-                                      AutomationProperties.Name="{Binding [Account.SteamCred.Title], Source={x:Static services:LocalizationService.Instance}}">
-                            <TextBlock Text="{Binding [Account.SteamCred.Title], Source={x:Static services:LocalizationService.Instance}}" FontWeight="SemiBold" TextWrapping="Wrap" />
-                            <TextBlock Classes="muted" TextWrapping="Wrap" Text="{Binding [Account.SteamCred.Hint], Source={x:Static services:LocalizationService.Instance}}" />
-                            <TextBlock Text="{Binding [Account.SteamCred.Username], Source={x:Static services:LocalizationService.Instance}}" />
-                            <TextBox Text="{Binding SigninDialog.Username}" PlaceholderText="{Binding [Account.SteamCred.Username], Source={x:Static services:LocalizationService.Instance}}"
-                                     AutomationProperties.Name="{Binding [Account.SteamCred.Username], Source={x:Static services:LocalizationService.Instance}}" />
-                            <TextBlock Text="{Binding [Account.SteamCred.Password], Source={x:Static services:LocalizationService.Instance}}" />
-                            <TextBox PasswordChar="•" Text="{Binding SigninDialog.Password}" AutomationProperties.Name="{Binding [Account.SteamCred.Password], Source={x:Static services:LocalizationService.Instance}}" />
-                            <CheckBox IsChecked="{Binding SigninDialog.Remember}" Content="{Binding [Account.SteamCred.Remember], Source={x:Static services:LocalizationService.Instance}}" />
-                            <TextBlock Text="{Binding SigninDialog.StatusMessage}" TextWrapping="Wrap" IsVisible="{Binding SigninDialog.HasStatusMessage}" AutomationProperties.LiveSetting="Assertive" />
-                            <StackPanel Orientation="Horizontal" Spacing="8">
-                              <Button Classes="primary" Command="{Binding SigninDialog.ConfirmCommand}" Content="{Binding [Account.SteamCred.Confirm], Source={x:Static services:LocalizationService.Instance}}" />
-                              <Button Command="{Binding SigninDialog.CancelCommand}" Content="{Binding [Library.InstallCancel], Source={x:Static services:LocalizationService.Instance}}" />
-                            </StackPanel>
-                          </StackPanel>
-                          <TextBlock Text="{Binding Status}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Assertive" />
-                          <SelectableTextBlock Text="{Binding LogTail}" TextWrapping="Wrap" />
-                        </StackPanel>
-                      </ScrollViewer>
-                      <StackPanel Grid.Row="1" Orientation="Horizontal" Spacing="8">
-                        <Button Classes="primary" IsVisible="{Binding HasPreview}" Command="{Binding ExecuteCommand}" Content="{Binding [Library.Install], Source={x:Static services:LocalizationService.Instance}}" />
-                        <Button IsEnabled="{Binding !Installing}"
-                                Command="{Binding $parent[UserControl].((vm:LibraryViewModel)DataContext).CloseSteamInstallCommand}"
-                                Content="{Binding [Library.InstallCancel], Source={x:Static services:LocalizationService.Instance}}" />
-                      </StackPanel>
-                    </Grid>
-                  </Border>
-                </DataTemplate>
-              </ContentControl.ContentTemplate>
-            </ContentControl>
-
-            <TextBlock Text="{Binding InstallError}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Assertive" />
-            <Border Classes="card" IsVisible="{Binding HasInstallPlan}">
-              <StackPanel Spacing="8">
-                <TextBlock FontSize="20" FontWeight="SemiBold" Text="{Binding [Library.InstallPlan], Source={x:Static services:LocalizationService.Instance}}" />
-                <TextBlock Text="{Binding InstallPlanAppName}" TextWrapping="Wrap" />
-                <TextBlock Text="{Binding InstallPlanTargetPath}" TextWrapping="Wrap" />
-                <TextBlock Text="{Binding InstallSize}" />
-                <TextBlock IsVisible="{Binding HasInstallConflicts}" Text="{Binding [Library.InstallOverwriteWarning], Source={x:Static services:LocalizationService.Instance}}" TextWrapping="Wrap" />
-                <TextBlock IsVisible="{Binding HasInstallConflicts}" Text="{Binding InstallConflicts}" TextWrapping="Wrap" />
-                <CheckBox IsChecked="{Binding TokenConsent}" Content="{Binding [Library.InstallTokenConsent], Source={x:Static services:LocalizationService.Instance}}" />
-                <CheckBox IsVisible="{Binding HasInstallConflicts}" IsChecked="{Binding OverwriteConsent}" Content="{Binding [Library.InstallOverwriteConsent], Source={x:Static services:LocalizationService.Instance}}" />
-                <CheckBox IsChecked="{Binding PlanAccepted}" Content="{Binding [Library.InstallAccept], Source={x:Static services:LocalizationService.Instance}}" />
-                <StackPanel Orientation="Horizontal" Spacing="8">
-                  <Button Classes="primary" Command="{Binding ExecuteGameInstallCommand}" Content="{Binding [Library.Install], Source={x:Static services:LocalizationService.Instance}}" />
-                  <Button Command="{Binding CancelGameInstallCommand}" IsEnabled="{Binding !InstallingGame}" Content="{Binding [Library.InstallCancel], Source={x:Static services:LocalizationService.Instance}}" />
-                </StackPanel>
-                <TextBlock Text="{Binding InstallLog}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
-              </StackPanel>
-            </Border>
+    <!-- Install flows started from the hero (Steam / Epic): shown only while one is open. -->
+    <StackPanel Spacing="7" IsVisible="{Binding ShowSteamSessionTools}"
+                AutomationProperties.Name="{Binding [SteamInstall.SessionCleanup], Source={x:Static services:LocalizationService.Instance}}">
+      <TextBlock Text="{Binding SessionCleanupStatus}" TextWrapping="Wrap" Classes="muted" AutomationProperties.LiveSetting="Polite" />
+      <Expander Classes="disclosure">
+        <Expander.Header>
+          <TextBlock Text="{Binding [SteamInstall.SessionCleanup], Source={x:Static services:LocalizationService.Instance}}" />
+        </Expander.Header>
+        <StackPanel Spacing="7" Margin="0,8,0,0">
+          <Button HorizontalAlignment="Left" Command="{Binding ListDepotSessionsCommand}"
+                  Content="{Binding [SteamInstall.SessionCleanup], Source={x:Static services:LocalizationService.Instance}}" />
+          <StackPanel Orientation="Horizontal" Spacing="8" IsVisible="{Binding ConfirmSessionCleanup}">
+            <Button Command="{Binding ConfirmDepotSessionCleanupCommand}" Content="{Binding [SteamInstall.SessionConfirm], Source={x:Static services:LocalizationService.Instance}}" />
+            <Button Command="{Binding CancelDepotSessionCleanupCommand}" Content="{Binding [Library.InstallCancel], Source={x:Static services:LocalizationService.Instance}}" />
           </StackPanel>
-        </ScrollViewer>
-      </Border>
+        </StackPanel>
+      </Expander>
+    </StackPanel>
+
+    <ContentControl Content="{Binding SteamInstall}">
+      <ContentControl.ContentTemplate>
+        <DataTemplate x:DataType="vm:SteamInstallFlowViewModel">
+          <Border Classes="card" Padding="12" MaxHeight="500">
+            <Grid RowDefinitions="*,Auto" RowSpacing="8">
+              <ScrollViewer>
+                <StackPanel Spacing="8">
+                  <TextBlock FontSize="20" FontWeight="SemiBold" Text="{Binding [SteamInstall.Title], Source={x:Static services:LocalizationService.Instance}}" />
+                  <TextBlock Text="{Binding [SteamInstall.Build], Source={x:Static services:LocalizationService.Instance}}" />
+                  <ComboBox ItemsSource="{Binding BuildOptions}" SelectedItem="{Binding SelectedBuild}" IsEnabled="{Binding !Installing}"
+                            HorizontalAlignment="Stretch" AutomationProperties.Name="{Binding [SteamInstall.Build], Source={x:Static services:LocalizationService.Instance}}">
+                    <ComboBox.ItemTemplate><DataTemplate x:DataType="vm:BuildOption"><TextBlock Text="{Binding Name}" /></DataTemplate></ComboBox.ItemTemplate>
+                  </ComboBox>
+                  <TextBlock Text="{Binding [SteamInstall.Arch], Source={x:Static services:LocalizationService.Instance}}" />
+                  <ComboBox SelectedItem="{Binding OsArch}" IsEnabled="{Binding !Installing}" HorizontalAlignment="Left"
+                            AutomationProperties.Name="{Binding [SteamInstall.Arch], Source={x:Static services:LocalizationService.Instance}}">
+                    <x:String>32</x:String><x:String>64</x:String>
+                  </ComboBox>
+                  <TextBlock IsVisible="{Binding ArchitectureUnknown}" Text="{Binding [SteamInstall.Error.ArchRequired], Source={x:Static services:LocalizationService.Instance}}" TextWrapping="Wrap" />
+                  <TextBlock Text="{Binding ArchitectureWarning}" TextWrapping="Wrap" />
+                  <TextBlock Text="{Binding [SteamInstall.Folder], Source={x:Static services:LocalizationService.Instance}}" />
+                  <TextBox Text="{Binding TargetDir}" IsEnabled="{Binding !Installing}"
+                           AutomationProperties.Name="{Binding [SteamInstall.Folder], Source={x:Static services:LocalizationService.Instance}}" />
+                  <StackPanel Orientation="Horizontal" Spacing="8">
+                    <Button Command="{Binding PickFolderCommand}" IsEnabled="{Binding !Installing}" Content="{Binding [Library.InstallChooseFolder], Source={x:Static services:LocalizationService.Instance}}" />
+                    <Button Command="{Binding PrepareCommand}" IsEnabled="{Binding !Installing}" Content="{Binding [SteamInstall.Prepare], Source={x:Static services:LocalizationService.Instance}}" />
+                  </StackPanel>
+                  <StackPanel IsVisible="{Binding HasPreview}" Spacing="6">
+                    <TextBlock Text="{Binding PreviewTargetPath}" TextWrapping="Wrap" />
+                    <TextBlock Text="{Binding PreviewSize}" />
+                    <TextBlock Text="{Binding [Library.InstallOverwriteWarning], Source={x:Static services:LocalizationService.Instance}}" IsVisible="{Binding HasConflicts}" TextWrapping="Wrap" />
+                    <TextBlock Text="{Binding [SteamInstall.Username], Source={x:Static services:LocalizationService.Instance}}" />
+                    <TextBox Text="{Binding Username}" IsEnabled="{Binding CanEditUsername}"
+                             AutomationProperties.Name="{Binding [SteamInstall.Username], Source={x:Static services:LocalizationService.Instance}}" />
+                    <CheckBox IsChecked="{Binding ConsentSession}" IsEnabled="{Binding !Installing}" Content="{Binding [SteamInstall.ConsentSession], Source={x:Static services:LocalizationService.Instance}}" />
+                    <CheckBox IsVisible="{Binding HasConflicts}" IsEnabled="{Binding !Installing}" IsChecked="{Binding ConsentOverwrite}"
+                              Content="{Binding [Library.InstallOverwriteConsent], Source={x:Static services:LocalizationService.Instance}}" />
+                    <CheckBox IsChecked="{Binding AcceptPlan}" IsEnabled="{Binding !Installing}" Content="{Binding [Library.InstallAccept], Source={x:Static services:LocalizationService.Instance}}" />
+                  </StackPanel>
+                  <views:SteamPromptDialog DataContext="{Binding Prompt}" />
+                  <StackPanel IsVisible="{Binding SigninDialog.IsOpen}" Spacing="6"
+                              AutomationProperties.Name="{Binding [Account.SteamCred.Title], Source={x:Static services:LocalizationService.Instance}}">
+                    <TextBlock Text="{Binding [Account.SteamCred.Title], Source={x:Static services:LocalizationService.Instance}}" FontWeight="SemiBold" TextWrapping="Wrap" />
+                    <TextBlock Classes="muted" TextWrapping="Wrap" Text="{Binding [Account.SteamCred.Hint], Source={x:Static services:LocalizationService.Instance}}" />
+                    <TextBlock Text="{Binding [Account.SteamCred.Username], Source={x:Static services:LocalizationService.Instance}}" />
+                    <TextBox Text="{Binding SigninDialog.Username}" PlaceholderText="{Binding [Account.SteamCred.Username], Source={x:Static services:LocalizationService.Instance}}"
+                             AutomationProperties.Name="{Binding [Account.SteamCred.Username], Source={x:Static services:LocalizationService.Instance}}" />
+                    <TextBlock Text="{Binding [Account.SteamCred.Password], Source={x:Static services:LocalizationService.Instance}}" />
+                    <TextBox PasswordChar="•" Text="{Binding SigninDialog.Password}" AutomationProperties.Name="{Binding [Account.SteamCred.Password], Source={x:Static services:LocalizationService.Instance}}" />
+                    <CheckBox IsChecked="{Binding SigninDialog.Remember}" Content="{Binding [Account.SteamCred.Remember], Source={x:Static services:LocalizationService.Instance}}" />
+                    <TextBlock Text="{Binding SigninDialog.StatusMessage}" TextWrapping="Wrap" IsVisible="{Binding SigninDialog.HasStatusMessage}" AutomationProperties.LiveSetting="Assertive" />
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                      <Button Classes="primary" Command="{Binding SigninDialog.ConfirmCommand}" Content="{Binding [Account.SteamCred.Confirm], Source={x:Static services:LocalizationService.Instance}}" />
+                      <Button Command="{Binding SigninDialog.CancelCommand}" Content="{Binding [Library.InstallCancel], Source={x:Static services:LocalizationService.Instance}}" />
+                    </StackPanel>
+                  </StackPanel>
+                  <TextBlock Text="{Binding Status}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Assertive" />
+                  <SelectableTextBlock Text="{Binding LogTail}" TextWrapping="Wrap" />
+                </StackPanel>
+              </ScrollViewer>
+              <StackPanel Grid.Row="1" Orientation="Horizontal" Spacing="8">
+                <Button Classes="primary" IsVisible="{Binding HasPreview}" Command="{Binding ExecuteCommand}" Content="{Binding [Library.Install], Source={x:Static services:LocalizationService.Instance}}" />
+                <Button IsEnabled="{Binding !Installing}"
+                        Command="{Binding $parent[UserControl].((vm:LibraryViewModel)DataContext).CloseSteamInstallCommand}"
+                        Content="{Binding [Library.InstallCancel], Source={x:Static services:LocalizationService.Instance}}" />
+              </StackPanel>
+            </Grid>
+          </Border>
+        </DataTemplate>
+      </ContentControl.ContentTemplate>
+    </ContentControl>
+
+    <TextBlock Text="{Binding InstallError}" TextWrapping="Wrap" IsVisible="{Binding InstallError, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" AutomationProperties.LiveSetting="Assertive" />
+    <Border Classes="card" IsVisible="{Binding HasInstallPlan}">
+      <StackPanel Spacing="8">
+        <TextBlock FontSize="20" FontWeight="SemiBold" Text="{Binding [Library.InstallPlan], Source={x:Static services:LocalizationService.Instance}}" />
+        <TextBlock Text="{Binding InstallPlanAppName}" TextWrapping="Wrap" />
+        <TextBlock Text="{Binding InstallPlanTargetPath}" TextWrapping="Wrap" />
+        <TextBlock Text="{Binding InstallSize}" />
+        <TextBlock IsVisible="{Binding HasInstallConflicts}" Text="{Binding [Library.InstallOverwriteWarning], Source={x:Static services:LocalizationService.Instance}}" TextWrapping="Wrap" />
+        <TextBlock IsVisible="{Binding HasInstallConflicts}" Text="{Binding InstallConflicts}" TextWrapping="Wrap" />
+        <CheckBox IsChecked="{Binding TokenConsent}" Content="{Binding [Library.InstallTokenConsent], Source={x:Static services:LocalizationService.Instance}}" />
+        <CheckBox IsVisible="{Binding HasInstallConflicts}" IsChecked="{Binding OverwriteConsent}" Content="{Binding [Library.InstallOverwriteConsent], Source={x:Static services:LocalizationService.Instance}}" />
+        <CheckBox IsChecked="{Binding PlanAccepted}" Content="{Binding [Library.InstallAccept], Source={x:Static services:LocalizationService.Instance}}" />
+        <StackPanel Orientation="Horizontal" Spacing="8">
+          <Button Classes="primary" Command="{Binding ExecuteGameInstallCommand}" Content="{Binding [Library.Install], Source={x:Static services:LocalizationService.Instance}}" />
+          <Button Command="{Binding CancelGameInstallCommand}" IsEnabled="{Binding !InstallingGame}" Content="{Binding [Library.InstallCancel], Source={x:Static services:LocalizationService.Instance}}" />
+        </StackPanel>
+        <TextBlock Text="{Binding InstallLog}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
+      </StackPanel>
+    </Border>
+    </StackPanel>
+
+    <!-- Your games: filters, search and the 2:3 covers. -->
+    <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="24">
+      <TextBlock Classes="h3" Text="{Binding [Library.YourGames], Source={x:Static services:LocalizationService.Instance}}" VerticalAlignment="Center" AutomationProperties.HeadingLevel="2" />
+      <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+        <Button Classes="chip" Classes.active="{Binding Filter, Converter={x:Static services:StringEqualsConverter.Instance}, ConverterParameter=all}"
+                Command="{Binding SetFilterCommand}" CommandParameter="all">
+          <TextBlock>
+            <TextBlock.Text>
+              <MultiBinding StringFormat="{}{0} · {1}">
+                <Binding Path="[Library.Filter.All]" Source="{x:Static services:LocalizationService.Instance}" />
+                <Binding Path="AllCount" />
+              </MultiBinding>
+            </TextBlock.Text>
+          </TextBlock>
+        </Button>
+        <Button Classes="chip" Classes.active="{Binding Filter, Converter={x:Static services:StringEqualsConverter.Instance}, ConverterParameter=mods}"
+                Command="{Binding SetFilterCommand}" CommandParameter="mods">
+          <TextBlock>
+            <TextBlock.Text>
+              <MultiBinding StringFormat="{}{0} · {1}">
+                <Binding Path="[Library.Filter.Mods]" Source="{x:Static services:LocalizationService.Instance}" />
+                <Binding Path="WithModsCount" />
+              </MultiBinding>
+            </TextBlock.Text>
+          </TextBlock>
+        </Button>
+        <Button Classes="chip" Classes.active="{Binding Filter, Converter={x:Static services:StringEqualsConverter.Instance}, ConverterParameter=nomods}"
+                Command="{Binding SetFilterCommand}" CommandParameter="nomods">
+          <TextBlock>
+            <TextBlock.Text>
+              <MultiBinding StringFormat="{}{0} · {1}">
+                <Binding Path="[Library.Filter.NoMods]" Source="{x:Static services:LocalizationService.Instance}" />
+                <Binding Path="WithoutModsCount" />
+              </MultiBinding>
+            </TextBlock.Text>
+          </TextBlock>
+        </Button>
+      </StackPanel>
+      <Grid Grid.Column="2" Width="216" VerticalAlignment="Center">
+        <TextBox Classes="search" CornerRadius="12" MinHeight="40" PlaceholderText="{Binding [Library.Search], Source={x:Static services:LocalizationService.Instance}}"
+                 Text="{Binding SearchText}" AutomationProperties.Name="{Binding [Library.Search], Source={x:Static services:LocalizationService.Instance}}" />
+        <mi:MaterialIcon Kind="Magnify" Width="17" Height="17" HorizontalAlignment="Left" VerticalAlignment="Center" Margin="12,0,0,0"
+                         Foreground="{DynamicResource QuietBrush}" IsHitTestVisible="False" AutomationProperties.AccessibilityView="Raw" />
+      </Grid>
     </Grid>
-  </DockPanel>
+
+    <Grid>
+      <ListBox Classes="covers" AutoScrollToSelectedItem="False" ItemsSource="{Binding Games}" SelectedItem="{Binding SelectedGame}" Background="Transparent"
+               ScrollViewer.VerticalScrollBarVisibility="Disabled" ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+               AutomationProperties.Name="{Binding [Library.YourGames], Source={x:Static services:LocalizationService.Instance}}"
+               AutomationProperties.HelpText="{Binding [Library.Search], Source={x:Static services:LocalizationService.Instance}}">
+        <ListBox.ItemsPanel>
+          <ItemsPanelTemplate><WrapPanel Orientation="Horizontal" /></ItemsPanelTemplate>
+        </ListBox.ItemsPanel>
+        <ListBox.ItemTemplate>
+          <DataTemplate x:DataType="vm:GameCatalogItem">
+            <StackPanel Width="176" Spacing="8" AutomationProperties.Name="{Binding Title}">
+              <Border Classes="coverFrame" Height="264">
+                <Grid>
+                  <Image Source="{Binding Cover, Converter={x:Static services:AssetImageConverter.Instance}}" Stretch="UniformToFill" IsVisible="{Binding HasCover}" />
+                  <mi:MaterialIcon Kind="GamepadVariant" Width="40" Height="40" Foreground="{DynamicResource MutedBrush}"
+                                   HorizontalAlignment="Center" VerticalAlignment="Center" IsVisible="{Binding !HasCover}" />
+                  <Border Classes="statusPill dark" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="10" IsVisible="{Binding IsInstalled}">
+                    <TextBlock Text="{Binding ModsBadge}" Foreground="{DynamicResource GoldTextBrush}" />
+                  </Border>
+                  <Button Classes="primary md coverPlay" HorizontalAlignment="Stretch" VerticalAlignment="Bottom" Margin="14"
+                          HorizontalContentAlignment="Center" IsEnabled="{Binding CanOpenGame}"
+                          Command="{Binding $parent[UserControl].((vm:LibraryViewModel)DataContext).PlayCommand}" CommandParameter="{Binding}"
+                          AutomationProperties.Name="{Binding [Library.Play], Source={x:Static services:LocalizationService.Instance}}">
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                      <mi:MaterialIcon Kind="Play" Width="18" Height="18" />
+                      <TextBlock Text="{Binding [Library.Play], Source={x:Static services:LocalizationService.Instance}}" VerticalAlignment="Center" />
+                    </StackPanel>
+                  </Button>
+                </Grid>
+              </Border>
+              <StackPanel Spacing="2" Margin="2,0">
+                <TextBlock Text="{Binding Title}" FontSize="15" FontWeight="Bold" TextTrimming="CharacterEllipsis" />
+                <StackPanel Orientation="Horizontal" Spacing="6">
+                  <Ellipse Classes="statusDot" Classes.ready="{Binding IsReadyToPlay}" Classes.update="{Binding NeedsAttention}" IsVisible="{Binding !UnsupportedOwned}" />
+                  <mi:MaterialIcon Kind="AlertCircle" Width="13" Height="13" Foreground="{DynamicResource WarningBrush}" VerticalAlignment="Center"
+                                   IsVisible="{Binding UnsupportedOwned}" AutomationProperties.AccessibilityView="Raw" />
+                  <TextBlock Classes="small" Text="{Binding PlayerStatusKey, Converter={x:Static services:LocKeyConverter.Instance}}" TextTrimming="CharacterEllipsis" />
+                </StackPanel>
+                <StackPanel Orientation="Horizontal" Spacing="5" IsVisible="{Binding IsVersionPinned}"
+                            ToolTip.Tip="{Binding [Pin.BadgeHint], Source={x:Static services:LocalizationService.Instance}}" AutomationProperties.Name="{Binding [Pin.Badge], Source={x:Static services:LocalizationService.Instance}}">
+                  <mi:MaterialIcon Kind="Pin" Width="13" Height="13" Foreground="{DynamicResource GoldTextBrush}" VerticalAlignment="Center" AutomationProperties.AccessibilityView="Raw" />
+                  <TextBlock Classes="small" Text="{Binding [Ui.Library.PinBadge], Source={x:Static services:LocalizationService.Instance}}" />
+                </StackPanel>
+              </StackPanel>
+            </StackPanel>
+          </DataTemplate>
+        </ListBox.ItemTemplate>
+      </ListBox>
+      <StackPanel IsVisible="{Binding Games.Count, Converter={x:Static services:CountToVisibilityConverter.Instance}}"
+                  HorizontalAlignment="Center" Spacing="8" MaxWidth="320" Margin="0,24">
+        <mi:MaterialIcon Kind="GamepadVariant" Width="28" Height="28" Foreground="{DynamicResource MutedBrush}" HorizontalAlignment="Center" />
+        <TextBlock Text="{Binding [Library.Empty], Source={x:Static services:LocalizationService.Instance}}" Classes="muted" TextAlignment="Center" TextWrapping="Wrap" />
+      </StackPanel>
+    </Grid>
+
+    <!-- Technical facts stay one click away, never on top. -->
+    <Expander Classes="disclosure" IsVisible="{Binding HasSelectedGame}">
+      <Expander.Header>
+        <TextBlock Text="{Binding [Library.Curious], Source={x:Static services:LocalizationService.Instance}}" FontWeight="SemiBold" />
+      </Expander.Header>
+      <StackPanel Spacing="12" Margin="0,12,0,0">
+        <StackPanel Spacing="6">
+          <StackPanel Orientation="Horizontal" Spacing="9" IsVisible="{Binding !EpicSignedIn}">
+            <mi:MaterialIcon Kind="InformationOutline" Width="16" Height="16" Foreground="{DynamicResource MutedBrush}" VerticalAlignment="Center" />
+            <TextBlock Classes="muted" VerticalAlignment="Center" Text="{Binding [Library.EpicSignInHint], Source={x:Static services:LocalizationService.Instance}}" TextWrapping="Wrap" />
+            <Button Classes="secondary sm" Command="{Binding OpenAccountsCommand}" Content="{Binding [Library.EpicSignIn], Source={x:Static services:LocalizationService.Instance}}" />
+          </StackPanel>
+          <TextBlock Classes="muted" Text="{Binding Status}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" IsVisible="{Binding Status, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+          <SelectableTextBlock Classes="muted" Text="{Binding SteamStatus}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" IsVisible="{Binding SteamStatus, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+        </StackPanel>
+        <Grid ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto,Auto" ColumnSpacing="12" RowSpacing="8">
+          <TextBlock Classes="muted" Text="{Binding [Ui.Library.Launcher], Source={x:Static services:LocalizationService.Instance}}" />
+          <TextBlock Grid.Column="1" Text="{Binding SelectedGame.LauncherLabel}" />
+          <TextBlock Grid.Row="1" Classes="muted" Text="{Binding [Ui.Library.Version], Source={x:Static services:LocalizationService.Instance}}" />
+          <TextBlock Grid.Row="1" Grid.Column="1" Text="{Binding SelectedGame.SelectedBuild}" />
+          <TextBlock Grid.Row="2" Classes="muted" Text="{Binding [Ui.Library.ActiveProfile], Source={x:Static services:LocalizationService.Instance}}" />
+          <StackPanel Grid.Row="2" Grid.Column="1" Orientation="Horizontal" Spacing="7">
+            <mi:MaterialIcon Kind="Layers" Width="16" Height="16" Foreground="{DynamicResource MutedBrush}" />
+            <TextBlock Text="{Binding SelectedGame.ProfileName}" />
+            <TextBlock Classes="muted">
+              <TextBlock.Text>
+                <MultiBinding Converter="{x:Static services:PluralCountConverter.Instance}">
+                  <Binding Path="SelectedGame.ModCount" />
+                  <Binding Path="[Catalog.ModsCount.One]" Source="{x:Static services:LocalizationService.Instance}" />
+                  <Binding Path="[Catalog.ModsCount.Few]" Source="{x:Static services:LocalizationService.Instance}" />
+                  <Binding Path="[Catalog.ModsCount.Many]" Source="{x:Static services:LocalizationService.Instance}" />
+                </MultiBinding>
+              </TextBlock.Text>
+            </TextBlock>
+          </StackPanel>
+        </Grid>
+
+        <StackPanel Orientation="Horizontal" Spacing="7" IsVisible="{Binding SelectedGame.IsInstalled}">
+          <mi:MaterialIcon Kind="CheckCircle" Width="16" Height="16" Foreground="{DynamicResource SuccessBrush}" />
+          <TextBlock Classes="muted" Text="{Binding [Library.State.Installed], Source={x:Static services:LocalizationService.Instance}}" />
+        </StackPanel>
+        <StackPanel Orientation="Horizontal" Spacing="7" IsVisible="{Binding SelectedGame.SupportedOwnedNotInstalled}">
+          <mi:MaterialIcon Kind="AlertCircle" Width="16" Height="16" Foreground="{DynamicResource WarningBrush}" />
+          <TextBlock Classes="muted" Text="{Binding [Library.State.OwnedNotInstalled], Source={x:Static services:LocalizationService.Instance}}" />
+        </StackPanel>
+        <StackPanel Orientation="Horizontal" Spacing="7" IsVisible="{Binding SelectedGame.NotDetected}">
+          <mi:MaterialIcon Kind="InformationOutline" Width="16" Height="16" Foreground="{DynamicResource MutedBrush}" />
+          <TextBlock Classes="muted" Text="{Binding [Library.State.NotDetected], Source={x:Static services:LocalizationService.Instance}}" />
+        </StackPanel>
+        <StackPanel Orientation="Horizontal" Spacing="5" IsVisible="{Binding SelectedGame.EpicUnsupported}"
+                    AutomationProperties.Name="{Binding [Ui.Library.Unsupported], Source={x:Static services:LocalizationService.Instance}}">
+          <mi:MaterialIcon Kind="AlertCircle" Width="13" Height="13" Foreground="{DynamicResource WarningBrush}" VerticalAlignment="Center"
+                           AutomationProperties.AccessibilityView="Raw" />
+          <TextBlock Classes="muted" Text="{Binding [Ui.Library.Unsupported], Source={x:Static services:LocalizationService.Instance}}" />
+        </StackPanel>
+        <StackPanel Orientation="Horizontal" Spacing="8" IsVisible="{Binding SelectedGame.IsInstalled}">
+          <TextBlock Classes="muted" Text="{Binding [Game.Architecture], Source={x:Static services:LocalizationService.Instance}}" />
+          <TextBlock Text="{Binding SelectedGame.InstallationArchitecture}" />
+        </StackPanel>
+
+        <StackPanel Orientation="Horizontal" Spacing="8" IsVisible="{Binding SelectedGame.IsInstalled}">
+          <TextBlock Classes="muted" Text="{Binding [Library.Installation], Source={x:Static services:LocalizationService.Instance}}" />
+          <ComboBox ItemsSource="{Binding SelectedGame.AvailableInstallations}" SelectedItem="{Binding SelectedGame.SelectedInstallation}"
+                    HorizontalAlignment="Stretch" MinWidth="180"
+                    AutomationProperties.Name="{Binding [Game.SelectInstallation], Source={x:Static services:LocalizationService.Instance}}">
+            <ComboBox.ItemTemplate>
+              <DataTemplate x:DataType="vm:InstallationChoice"><TextBlock Text="{Binding Label}" TextWrapping="Wrap" /></DataTemplate>
+            </ComboBox.ItemTemplate>
+          </ComboBox>
+        </StackPanel>
+
+        <StackPanel Orientation="Horizontal" Spacing="7" IsVisible="{Binding SelectedGame.IsVersionPinned}"
+                    ToolTip.Tip="{Binding [Pin.BadgeHint], Source={x:Static services:LocalizationService.Instance}}"
+                    AutomationProperties.Name="{Binding [Pin.Badge], Source={x:Static services:LocalizationService.Instance}}">
+          <mi:MaterialIcon Kind="Pin" Width="16" Height="16" Foreground="{DynamicResource GoldTextBrush}" AutomationProperties.AccessibilityView="Raw" />
+          <TextBlock Classes="muted" Text="{Binding [Ui.Library.PinBadge], Source={x:Static services:LocalizationService.Instance}}" />
+        </StackPanel>
+        <StackPanel Orientation="Horizontal" Spacing="8" IsVisible="{Binding SelectedGame.IsInstalled}"
+                    ToolTip.Tip="{Binding [Pin.NoModes], Source={x:Static services:LocalizationService.Instance}}">
+          <Button Classes="secondary" Command="{Binding TogglePinCommand}" CommandParameter="{Binding SelectedGame}"
+                  AutomationProperties.AutomationId="library.pin.toggle"
+                  Content="{Binding SelectedGame.PinLabel}" />
+        </StackPanel>
+
+      </StackPanel>
+    </Expander>
+  </StackPanel>
 </UserControl>

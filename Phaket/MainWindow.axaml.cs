@@ -24,35 +24,24 @@ public partial class MainWindow : Window
             onboardingWindow.Close();
             (DataContext as IDisposable)?.Dispose();
         };
-        SizeChanged += (_, args) =>
-        {
-            double width = args.NewSize.Width;
-            viewModel.IsNarrowSidebar = width < 980;
-            viewModel.IsIconSidebar = width < 740;
-            if (this.FindControl<Grid>("ShellRoot") is { } shell && shell.ColumnDefinitions.Count > 0)
-            {
-                shell.Classes.Set("sidebarNarrow", width < 980);
-                shell.Classes.Set("sidebarIcon", width < 740);
-                shell.ColumnDefinitions[0].Width = new GridLength(width < 740 ? 58 : width < 980 ? 192 : 231);
-            }
-            if (this.FindControl<Grid>("TopbarGrid") is { } topbar && topbar.ColumnDefinitions.Count > 0)
-                topbar.ColumnDefinitions[0].Width = new GridLength(width < 740 ? 58 : width < 980 ? 192 : 231);
-            if (this.FindControl<ComboBox>("GamePicker") is { } picker)
-                picker.Width = width < 740 ? 44 : double.NaN;
-        };
+        SizeChanged += (_, args) => ApplyWidth(viewModel, args.NewSize.Width);
         if (OperatingSystem.IsWindows())
         {
             WindowDecorations = WindowDecorations.None;
             if (this.FindControl<Control>("WindowControls") is { } controls) controls.IsVisible = true;
         }
-        viewModel.IsNarrowSidebar = Width < 980;
-        viewModel.IsIconSidebar = Width < 740;
-        if (this.FindControl<Grid>("ShellRoot") is { } shell)
-        {
-            shell.Classes.Set("sidebarNarrow", viewModel.IsNarrowSidebar);
-            shell.Classes.Set("sidebarIcon", viewModel.IsIconSidebar);
-            shell.ColumnDefinitions[0].Width = new GridLength(Width < 740 ? 58 : Width < 980 ? 192 : 231);
-        }
+        ApplyWidth(viewModel, Width);
+    }
+
+    // PAK-150: the sidebar is 240 wide, narrower below 980 and icons only below 740.
+    private void ApplyWidth(ViewModels.MainWindowViewModel viewModel, double width)
+    {
+        viewModel.IsNarrowSidebar = width < 980;
+        viewModel.IsIconSidebar = width < 740;
+        if (this.FindControl<Grid>("ShellRoot") is not { } shell || shell.ColumnDefinitions.Count == 0) return;
+        shell.Classes.Set("sidebarNarrow", width < 980);
+        shell.Classes.Set("sidebarIcon", width < 740);
+        shell.ColumnDefinitions[0].Width = new GridLength(width < 740 ? 72 : width < 980 ? 208 : 240);
     }
 
     private void InitializeComponent() => AvaloniaXamlLoader.Load(this);
