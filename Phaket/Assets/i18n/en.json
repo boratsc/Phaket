@@ -697,5 +697,16 @@
   "Mods.Enabled": "On in the package",
   "Mods.Version": "Version",
   "Mods.InstalledRecipes": "Installed files and recipes",
+  "Install.Preparing": "Preparing your package",
+  "Install.TakesAMoment": "{0} · this takes a moment",
+  "Install.StepPlan": "Checking what needs to be done",
+  "Install.StepDownload": "Downloading mods",
+  "Install.StepApply": "Putting the mods into the game and checking it all works",
+  "Install.SafeNote": "Your game is safe. You can always go back to the plain version.",
+  "Install.DoneTitle": "Done! You can play",
+  "Install.DoneBody": "{0} is ready. Remember: friends in the lobby need the same package.",
+  "Install.Close": "Close",
+  "Install.ShowDetails": "Show details",
+  "Install.Code": "Code: {0}",
   "Library.Curious": "For the curious"
 }

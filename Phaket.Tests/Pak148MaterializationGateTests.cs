@@ -959,6 +959,7 @@ public sealed class Pak148MaterializationGateTests : IDisposable
             Assert.Null(viewModel.InstallErrorKey);
             Assert.Null(viewModel.StatusKey);
             Assert.False(viewModel.IsPlanOpen);
+            Assert.False(viewModel.IsDoneOpen); // PAK-150: no "Done" window for a stopped run
             Assert.Empty(new ModpackStore(AppData).ForGame(GameId));
             Assert.Equal("<absent>", Snapshot(Path.Combine(AppData, "packages")));
         }
@@ -1000,6 +1001,7 @@ public sealed class Pak148MaterializationGateTests : IDisposable
             // nothing of the late success is anything else.
             Assert.Null(viewModel.InstallErrorKey);
             Assert.Null(viewModel.StatusKey);
+            Assert.False(viewModel.IsDoneOpen); // PAK-150: no "Done" window for a closed run
             Assert.Empty(new ModpackStore(AppData).ForGame(GameId));
             Assert.Empty(new InstallRegistry(Path.Combine(AppData, "installs.json")).ForGame(GameId));
             Assert.Equal("<absent>", Snapshot(Path.Combine(AppData, "packages")));

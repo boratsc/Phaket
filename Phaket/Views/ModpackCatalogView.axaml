@@ -63,15 +63,22 @@
       <Setter Property="BorderBrush" Value="{DynamicResource SuccessBrush}" />
     </Style>
     <Style Selector="Border.modalShade">
-      <Setter Property="Background" Value="#99000000" />
+      <Setter Property="Background" Value="#B3000000" />
     </Style>
     <Style Selector="Border.modalCard">
       <Setter Property="Background" Value="{DynamicResource SurfaceBrush}" />
       <Setter Property="BorderBrush" Value="{DynamicResource LineBrush}" />
       <Setter Property="BorderThickness" Value="1" />
-      <Setter Property="CornerRadius" Value="10" />
-      <Setter Property="Padding" Value="20" />
+      <Setter Property="CornerRadius" Value="20" />
+      <Setter Property="Padding" Value="32,28" />
     </Style>
+    <!-- PAK-150 (mockups 04-06): run steps as done / active / waiting circles. -->
+    <Style Selector="Border.stepDot"><Setter Property="Width" Value="28" /><Setter Property="Height" Value="28" /><Setter Property="CornerRadius" Value="14" />
+      <Setter Property="BorderThickness" Value="1.5" /><Setter Property="BorderBrush" Value="{DynamicResource LineBrush}" /></Style>
+    <Style Selector="Border.stepDot.done"><Setter Property="Background" Value="{DynamicResource SuccessBackgroundBrush}" /><Setter Property="BorderBrush" Value="{DynamicResource SuccessBackgroundBrush}" /></Style>
+    <Style Selector="Border.stepDot.active"><Setter Property="Background" Value="{DynamicResource SoftBrush}" /><Setter Property="BorderBrush" Value="{DynamicResource SoftBrush}" /></Style>
+    <Style Selector="TextBlock.stepTitle"><Setter Property="FontWeight" Value="Bold" /><Setter Property="FontSize" Value="15" /><Setter Property="Foreground" Value="{DynamicResource QuietBrush}" /></Style>
+    <Style Selector="TextBlock.stepTitle.lit, TextBlock.stepTitle.on"><Setter Property="Foreground" Value="{DynamicResource InkBrush}" /></Style>
   </UserControl.Styles>
   <!-- Wysokość widoku, nie treści: dialogi katalogu centrują się w oknie, a nie w przewijanej stronie. -->
   <Grid Height="{Binding $parent[ScrollViewer].Bounds.Height}">
@@ -260,17 +267,98 @@
       </Border>
     </Border>
     <Border Grid.RowSpan="2" Classes="modalShade" IsVisible="{Binding IsProgressOpen}" ZIndex="11">
-      <Border Classes="modalCard" Width="480" MaxWidth="520" HorizontalAlignment="Center" VerticalAlignment="Center">
-        <StackPanel Spacing="12">
-          <TextBlock Text="{Binding [Catalog.InstallProgress], Source={x:Static services:LocalizationService.Instance}}" FontSize="18" FontWeight="Bold" AutomationProperties.HeadingLevel="2" />
-          <ProgressBar Minimum="0" Maximum="100" Value="{Binding InstallProgress}" Height="8"
-                       AutomationProperties.Name="{Binding ProgressLine}" />
-          <TextBlock Text="{Binding ProgressLine}" Classes="muted" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
+      <Border Classes="modalCard" Width="520" MaxWidth="560" HorizontalAlignment="Center" VerticalAlignment="Center">
+        <StackPanel Spacing="18">
+          <Grid ColumnDefinitions="Auto,*" ColumnSpacing="14">
+            <Border Width="48" Height="48" CornerRadius="24" Background="{DynamicResource SoftBrush}">
+              <mi:MaterialIcon Kind="PackageVariant" Width="24" Height="24" Foreground="{DynamicResource GoldTextBrush}" />
+            </Border>
+            <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
+              <TextBlock Classes="h4" FontSize="20" Text="{Binding [Install.Preparing], Source={x:Static services:LocalizationService.Instance}}" AutomationProperties.HeadingLevel="2" />
+              <TextBlock Classes="small" Text="{Binding RunPackLine}" TextTrimming="CharacterEllipsis" />
+            </StackPanel>
+          </Grid>
+          <StackPanel Spacing="6">
+            <ProgressBar Minimum="0" Maximum="100" Value="{Binding InstallProgress}" Height="10" CornerRadius="5"
+                         AutomationProperties.Name="{Binding ProgressLine}" />
+            <TextBlock HorizontalAlignment="Right" FontWeight="Bold" FontSize="12" Foreground="{DynamicResource GoldTextBrush}" Text="{Binding ProgressPercent}" IsVisible="{Binding !IsPlanPreparing}" />
+          </StackPanel>
+          <StackPanel Spacing="14">
+            <Grid ColumnDefinitions="Auto,*" ColumnSpacing="14">
+              <Border Classes="stepDot" Classes.done="{Binding !IsPlanPreparing}" Classes.active="{Binding IsPlanPreparing}" VerticalAlignment="Top">
+                <Panel>
+                  <mi:MaterialIcon Kind="Check" Width="16" Height="16" Foreground="{DynamicResource SuccessBrush}" IsVisible="{Binding !IsPlanPreparing}" />
+                  <Ellipse Width="9" Height="9" Fill="{DynamicResource GoldBrush}" IsVisible="{Binding IsPlanPreparing}" />
+                </Panel>
+              </Border>
+              <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
+                <TextBlock Classes="stepTitle" Classes.on="{Binding IsPlanPreparing}" Classes.lit="{Binding !IsPlanPreparing}" Text="{Binding [Install.StepPlan], Source={x:Static services:LocalizationService.Instance}}" TextWrapping="Wrap" />
+              </StackPanel>
+            </Grid>
+            <Grid ColumnDefinitions="Auto,*" ColumnSpacing="14">
+              <Border Classes="stepDot" Classes.done="{Binding DownloadDone}" Classes.active="{Binding DownloadActive}" VerticalAlignment="Top">
+                <Panel>
+                  <mi:MaterialIcon Kind="Check" Width="16" Height="16" Foreground="{DynamicResource SuccessBrush}" IsVisible="{Binding DownloadDone}" />
+                  <Ellipse Width="9" Height="9" Fill="{DynamicResource GoldBrush}" IsVisible="{Binding DownloadActive}" />
+                </Panel>
+              </Border>
+              <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
+                <TextBlock Classes="stepTitle" Classes.on="{Binding DownloadActive}" Classes.lit="{Binding DownloadDone}" Text="{Binding [Install.StepDownload], Source={x:Static services:LocalizationService.Instance}}" TextWrapping="Wrap" />
+                <TextBlock Classes="small" Foreground="{DynamicResource GoldTextBrush}" IsVisible="{Binding DownloadActive}" Text="{Binding ProgressDescription}" />
+              </StackPanel>
+            </Grid>
+            <Grid ColumnDefinitions="Auto,*" ColumnSpacing="14">
+              <Border Classes="stepDot" Classes.done="{Binding ApplyDone}" Classes.active="{Binding ApplyActive}" VerticalAlignment="Top">
+                <Panel>
+                  <mi:MaterialIcon Kind="Check" Width="16" Height="16" Foreground="{DynamicResource SuccessBrush}" IsVisible="{Binding ApplyDone}" />
+                  <Ellipse Width="9" Height="9" Fill="{DynamicResource GoldBrush}" IsVisible="{Binding ApplyActive}" />
+                </Panel>
+              </Border>
+              <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
+                <TextBlock Classes="stepTitle" Classes.on="{Binding ApplyActive}" Classes.lit="{Binding ApplyDone}" Text="{Binding [Install.StepApply], Source={x:Static services:LocalizationService.Instance}}" TextWrapping="Wrap" />
+                <TextBlock Classes="small" Foreground="{DynamicResource GoldTextBrush}" IsVisible="{Binding ApplyActive}" Text="{Binding ProgressDescription}" />
+              </StackPanel>
+            </Grid>
+          </StackPanel>
+          <TextBlock Text="{Binding ProgressLine}" Classes="small" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
           <!-- The run can always be stopped from where it is shown: the same command the plan
                gate's Cancel uses, named so a reader says what it stops. -->
-          <Button Classes="secondary" HorizontalAlignment="Right" Command="{Binding CancelPlanCommand}"
-                  Content="{Binding [Catalog.Cancel], Source={x:Static services:LocalizationService.Instance}}"
-                  AutomationProperties.Name="{Binding [Catalog.CancelPreparation], Source={x:Static services:LocalizationService.Instance}}" />
+          <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+            <Border Background="{DynamicResource RaisedBrush}" CornerRadius="12" Padding="14,10">
+              <StackPanel Orientation="Horizontal" Spacing="10">
+                <mi:MaterialIcon Kind="ShieldCheckOutline" Width="18" Height="18" Foreground="{DynamicResource SuccessBrush}" VerticalAlignment="Center" />
+                <TextBlock Classes="small" Foreground="{DynamicResource InkBrush}" Text="{Binding [Install.SafeNote], Source={x:Static services:LocalizationService.Instance}}" TextWrapping="Wrap" VerticalAlignment="Center" MaxWidth="290" />
+              </StackPanel>
+            </Border>
+            <Button Grid.Column="1" Classes="secondary md" VerticalAlignment="Center" Command="{Binding CancelPlanCommand}"
+                    Content="{Binding [Catalog.Cancel], Source={x:Static services:LocalizationService.Instance}}"
+                    AutomationProperties.Name="{Binding [Catalog.CancelPreparation], Source={x:Static services:LocalizationService.Instance}}" />
+          </Grid>
+        </StackPanel>
+      </Border>
+    </Border>
+    <!-- PAK-150 (mockup 05): the page's own finished run, saved: play it or close. -->
+    <Border Grid.RowSpan="2" Classes="modalShade" IsVisible="{Binding IsDoneOpen}" ZIndex="12">
+      <Border Classes="modalCard" Width="480" MaxWidth="520" HorizontalAlignment="Center" VerticalAlignment="Center">
+        <StackPanel Spacing="16" HorizontalAlignment="Stretch">
+          <Grid Width="150" Height="150" HorizontalAlignment="Center">
+            <Ellipse Fill="{DynamicResource SuccessBackgroundBrush}" Opacity="0.6" />
+            <Ellipse Width="104" Height="104" Fill="{DynamicResource SuccessBackgroundBrush}" />
+            <Border Width="70" Height="70" CornerRadius="35" Background="{DynamicResource SuccessBrush}">
+              <mi:MaterialIcon Kind="Check" Width="34" Height="34" Foreground="{DynamicResource OnGoldBrush}" />
+            </Border>
+          </Grid>
+          <TextBlock Classes="h3" FontSize="26" HorizontalAlignment="Center" Text="{Binding [Install.DoneTitle], Source={x:Static services:LocalizationService.Instance}}" AutomationProperties.HeadingLevel="2" />
+          <TextBlock Classes="muted" HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap" Text="{Binding DoneBody}" />
+          <Button Classes="primary xl" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Command="{Binding PlayFromDoneCommand}" IsVisible="{Binding CanPlay}"
+                  AutomationProperties.Name="{Binding [Library.Play], Source={x:Static services:LocalizationService.Instance}}">
+            <StackPanel Orientation="Horizontal" Spacing="10">
+              <mi:MaterialIcon Kind="Play" Width="24" Height="24" />
+              <TextBlock Text="{Binding [Library.Play], Source={x:Static services:LocalizationService.Instance}}" VerticalAlignment="Center" />
+            </StackPanel>
+          </Button>
+          <Button Classes="secondary lg" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Command="{Binding CloseDoneCommand}"
+                  Content="{Binding [Install.Close], Source={x:Static services:LocalizationService.Instance}}" />
         </StackPanel>
       </Border>
     </Border>
@@ -292,16 +380,23 @@
       </Border>
     </Border>
     <Border Grid.RowSpan="2" Classes="modalShade" IsVisible="{Binding IsFailureOpen}" ZIndex="12">
-      <Border Classes="modalCard" Width="500" MaxWidth="540" HorizontalAlignment="Center" VerticalAlignment="Center">
-        <StackPanel Spacing="12">
-          <TextBlock Text="{Binding [Catalog.InstallFailureTitle], Source={x:Static services:LocalizationService.Instance}}" FontSize="18" FontWeight="Bold" TextWrapping="Wrap" />
-          <TextBlock Text="{Binding InstallErrorText}" Classes="muted" TextWrapping="Wrap"
+      <!-- PAK-150 (mockup 06): a friendly failure: what happened in plain words, the way out, the code for the curious. -->
+      <Border Classes="modalCard" Width="520" MaxWidth="560" HorizontalAlignment="Center" VerticalAlignment="Center">
+        <StackPanel Spacing="16">
+          <Border Width="56" Height="56" CornerRadius="28" Background="{DynamicResource SoftBrush}" HorizontalAlignment="Left">
+            <mi:MaterialIcon Kind="Wrench" Width="26" Height="26" Foreground="{DynamicResource GoldTextBrush}" />
+          </Border>
+          <TextBlock Classes="h3" Text="{Binding [Catalog.InstallFailureTitle], Source={x:Static services:LocalizationService.Instance}}" TextWrapping="Wrap" AutomationProperties.HeadingLevel="2" />
+          <TextBlock Text="{Binding InstallErrorText}" Classes="muted" TextWrapping="Wrap" LineHeight="21"
                      AutomationProperties.LiveSetting="Polite" AutomationProperties.Name="{Binding InstallErrorText}" />
-          <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
-            <Button Classes="secondary" Command="{Binding CloseFailureCommand}" Content="{Binding [Catalog.Cancel], Source={x:Static services:LocalizationService.Instance}}" />
-            <Button Classes="primary" Command="{Binding RetryInstallCommand}" Content="{Binding RetryLabel}"
-                    AutomationProperties.Name="{Binding RetryLabel}" />
-          </StackPanel>
+          <Button Classes="primary lg" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Command="{Binding RetryInstallCommand}"
+                  Content="{Binding RetryLabel}" AutomationProperties.Name="{Binding RetryLabel}" />
+          <Button Classes="secondary md" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Command="{Binding CloseFailureCommand}"
+                  Content="{Binding [Catalog.Cancel], Source={x:Static services:LocalizationService.Instance}}" />
+          <Border Classes="rowDivider" Margin="0,2" />
+          <Expander Classes="disclosure" HorizontalAlignment="Stretch" Header="{Binding [Install.ShowDetails], Source={x:Static services:LocalizationService.Instance}}">
+            <SelectableTextBlock Classes="small" Margin="0,8,0,0" Text="{Binding FailureCode}" TextWrapping="Wrap" />
+          </Expander>
         </StackPanel>
       </Border>
     </Border>

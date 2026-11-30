@@ -697,5 +697,16 @@
   "Mods.Enabled": "Włączony w paczce",
   "Mods.Version": "Wersja",
   "Mods.InstalledRecipes": "Zainstalowane pliki i przepisy",
+  "Install.Preparing": "Przygotowuję paczkę",
+  "Install.TakesAMoment": "{0} · zajmie to chwilę",
+  "Install.StepPlan": "Sprawdzam, co trzeba zrobić",
+  "Install.StepDownload": "Pobieram mody",
+  "Install.StepApply": "Wkładam mody do gry i sprawdzam, czy wszystko działa",
+  "Install.SafeNote": "Gra jest bezpieczna. Zawsze możesz wrócić do czystej wersji.",
+  "Install.DoneTitle": "Gotowe! Możesz grać",
+  "Install.DoneBody": "{0} jest gotowa. Pamiętaj: znajomi w lobby potrzebują tej samej paczki.",
+  "Install.Close": "Zamknij",
+  "Install.ShowDetails": "Pokaż szczegóły",
+  "Install.Code": "Kod: {0}",
   "Library.Curious": "Dla ciekawskich"
 }

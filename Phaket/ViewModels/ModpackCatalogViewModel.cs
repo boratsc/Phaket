@@ -178,8 +178,8 @@ public partial class ModpackCatalogViewModel : ViewModelBase, IDisposable
     [ObservableProperty] private string? statusKey;
     public bool HasStatus => !string.IsNullOrWhiteSpace(StatusKey);
     [ObservableProperty] private bool isPlanOpen;
-    [ObservableProperty] private bool isPlanPreparing;
-    [ObservableProperty] private bool isProgressOpen;
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(DownloadDone), nameof(DownloadActive), nameof(ApplyActive), nameof(ApplyDone))] private bool isPlanPreparing;
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(RunPackName), nameof(RunPackLine))] private bool isProgressOpen;
     [ObservableProperty] private bool isFailureOpen;
     [ObservableProperty] private bool isInstallRunning;
     // The busy fact is part of what the install button offers: a stopped run keeps it.
@@ -197,7 +197,44 @@ public partial class ModpackCatalogViewModel : ViewModelBase, IDisposable
     [ObservableProperty] private bool isNexusPickerOpen;
     [ObservableProperty] private NexusManualViewModel? nexusPicker;
     private ModpackMod? pendingNexusItem;
-    partial void OnInstallProgressChanged(double value) => OnPropertyChanged(nameof(ProgressDescription));
+    partial void OnInstallProgressChanged(double value)
+    {
+        OnPropertyChanged(nameof(ProgressDescription));
+        OnPropertyChanged(nameof(ProgressPercent));
+        OnPropertyChanged(nameof(DownloadDone));
+        OnPropertyChanged(nameof(DownloadActive));
+        OnPropertyChanged(nameof(ApplyActive));
+        OnPropertyChanged(nameof(ApplyDone));
+    }
+
+    // PAK-150 (mockup 04): the run as steps a player reads. The service reports one number:
+    // below 55 % it downloads, then it verifies and applies (see ProgressDescription).
+    public string ProgressPercent => $"{Math.Round(InstallProgress)} %";
+    public bool DownloadDone => !IsPlanPreparing && InstallProgress >= 55;
+    public bool DownloadActive => !IsPlanPreparing && InstallProgress < 55;
+    public bool ApplyActive => !IsPlanPreparing && InstallProgress >= 55 && InstallProgress < 100;
+    public bool ApplyDone => !IsPlanPreparing && InstallProgress >= 100;
+    public string RunPackName => installPack?.Name ?? SelectedPack?.Name ?? "";
+    public string RunPackLine => string.Format(LocalizationService.Instance["Install.TakesAMoment"], RunPackName);
+    public string DoneBody => string.Format(LocalizationService.Instance["Install.DoneBody"], DonePackName);
+    partial void OnDonePackNameChanged(string value) => OnPropertyChanged(nameof(DoneBody));
+    // The failure's own key, for the curious and for a bug report; the window speaks plain words.
+    public string FailureCode => string.Format(LocalizationService.Instance["Install.Code"], InstallErrorDetail ?? InstallErrorKey ?? "Catalog.InstallFailed");
+
+    // PAK-150 (mockup 05): a run of the page's own choice that finished and was saved says so
+    // in its own window. A stopped or replaced run never reaches it (see SaveInstalledPack).
+    [ObservableProperty] private bool isDoneOpen;
+    [ObservableProperty] private string donePackName = "";
+
+    [RelayCommand]
+    private void CloseDone() => IsDoneOpen = false;
+
+    [RelayCommand]
+    private async Task PlayFromDoneAsync()
+    {
+        IsDoneOpen = false;
+        if (CanPlay) await StartInstallCommand.ExecuteAsync(null);
+    }
     [ObservableProperty] private string? installErrorKey;
     // The failure's own reason when the shared key would promise something the run did not do
     // (a refusal that came after reading, not before). Null means the key describes it exactly.
@@ -426,6 +463,7 @@ public partial class ModpackCatalogViewModel : ViewModelBase, IDisposable
 
     partial void OnSelectedPackChanged(ModpackDefinition? value)
     {
+        IsDoneOpen = false;
         if (!ReferenceEquals(value, lastPublishedPack)) PublishMessage = null;
         OnPropertyChanged(nameof(ReadyTitle));
         OnPropertyChanged(nameof(ReadyDescription));
@@ -1204,9 +1242,14 @@ public partial class ModpackCatalogViewModel : ViewModelBase, IDisposable
     partial void OnInstallErrorKeyChanged(string? value)
     {
         OnPropertyChanged(nameof(InstallErrorText));
+        OnPropertyChanged(nameof(FailureCode));
         NotifyFailureAction();
     }
-    partial void OnInstallErrorDetailChanged(string? value) => OnPropertyChanged(nameof(InstallErrorText));
+    partial void OnInstallErrorDetailChanged(string? value)
+    {
+        OnPropertyChanged(nameof(InstallErrorText));
+        OnPropertyChanged(nameof(FailureCode));
+    }
 
     // The two features off in this build: downloading a game version, and materializing a package.
     // Both are final for the user (no other cause to repair), and they are never the same words.
@@ -1359,6 +1402,11 @@ public partial class ModpackCatalogViewModel : ViewModelBase, IDisposable
         // A key: the page draws it through LocKeyConverter, never as its own text.
         StatusKey = written;
         pendingPlan = null;
+        if (saved)
+        {
+            DonePackName = pack.Name;
+            IsDoneOpen = true;
+        }
     }
 
     // The page lives on the UI thread and a run may resume on a pool thread: every change the

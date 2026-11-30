@@ -189,6 +189,9 @@ public sealed class LifecycleTests
             Settle();
             Assert.False(vm.IsInstallRunning);
             Assert.Equal("Catalog.InstallSuccess", vm.StatusKey);
+            Assert.True(vm.IsDoneOpen); // PAK-150 (mockup 05): the own finished run says so in its window
+            vm.CloseDoneCommand.Execute(null);
+            Assert.False(vm.IsDoneOpen);
 
             await vm.StartInstallCommand.ExecuteAsync(null);
             Assert.Equal(2, installer.PrepareCount);
