@@ -19,8 +19,19 @@ def version_of(name: str) -> str:
     for suffix in SUFFIXES:
         if name.endswith(suffix):
             stem = name[: -len(suffix)]
+            # vpk dokleja kanał spoza domyślnego dla systemu (Phaket-0.1.0-beta.1-linux-full.nupkg);
+            # kanał nie jest częścią wersji, bo klient widziałby 0.1.0-beta.1-linux jako nowszą.
+            for channel in CHANNELS:
+                if stem.endswith(channel):
+                    stem = stem[: -len(channel)]
             return stem.split("-", 1)[1] if "-" in stem else ""
     return ""
+
+
+CHANNELS = ("-linux", "-osx", "-win")
+assert version_of("Phaket-0.1.0-beta.1-linux-full.nupkg") == "0.1.0-beta.1"
+assert version_of("Phaket-0.1.0-full.nupkg") == "0.1.0"
+assert version_of("Phaket-0.1.1-beta.2-delta.nupkg") == "0.1.1-beta.2"
 
 
 def main() -> int:
