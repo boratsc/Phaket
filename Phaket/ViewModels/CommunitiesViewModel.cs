@@ -19,6 +19,8 @@ public sealed class CommunityItemViewModel : ViewModelBase
     public string Slug => Model.Slug;
     public string Name => Model.Name;
     public string Description => Model.Description;
+    // PAK-150 (mockup 09): the community's avatar letters ("Oddział Zamknięty" → "OZ").
+    public string Initials => string.Concat(Name.Split(' ', StringSplitOptions.RemoveEmptyEntries).Take(2).Select(word => char.ToUpperInvariant(word[0])));
     public string AccessModeText => LocalizationService.Instance[Model.AccessMode switch
     {
         CommunityAccessModes.Public => "Communities.AccessPublic",

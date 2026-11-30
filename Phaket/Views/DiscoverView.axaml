@@ -2,133 +2,196 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:Phaket.ViewModels"
              xmlns:services="using:Phaket.Services"
+             xmlns:mi="using:Material.Icons.Avalonia"
              x:Class="Phaket.Views.DiscoverView"
              x:DataType="vm:DiscoverViewModel">
-  <StackPanel Spacing="16">
-    <StackPanel Spacing="5">
-      <TextBlock Classes="pageTitle" Text="{Binding Title}" />
+  <!-- PAK-150 (mockup 09): one big search, chips for what to show, package cards with the game's art,
+       community cards with their letters. Joining and installing stay where they live today. -->
+  <UserControl.Styles>
+    <Style Selector="ListBox.cards ListBoxItem">
+      <Setter Property="Padding" Value="0" />
+      <Setter Property="Margin" Value="0,0,16,16" />
+      <Setter Property="Background" Value="Transparent" />
+    </Style>
+    <Style Selector="ListBox.cards ListBoxItem:pointerover /template/ ContentPresenter#PART_ContentPresenter, ListBox.cards ListBoxItem:selected /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="Transparent" />
+    </Style>
+    <Style Selector="Border.discoverCard">
+      <Setter Property="Background" Value="{DynamicResource SurfaceBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource LineBrush}" />
+      <Setter Property="BorderThickness" Value="1.5" />
+      <Setter Property="CornerRadius" Value="16" />
+      <Setter Property="ClipToBounds" Value="True" />
+    </Style>
+    <Style Selector="ListBox.cards ListBoxItem:selected Border.discoverCard, ListBox.cards ListBoxItem:pointerover Border.discoverCard">
+      <Setter Property="BorderBrush" Value="{DynamicResource GoldBrush}" />
+    </Style>
+  </UserControl.Styles>
+  <StackPanel Spacing="20">
+    <StackPanel Spacing="4">
+      <TextBlock Classes="h1" FontSize="36" Text="{Binding Title}" AutomationProperties.HeadingLevel="1" />
       <TextBlock Classes="muted" Text="{Binding Subtitle}" TextWrapping="Wrap" />
     </StackPanel>
 
+    <Grid ColumnDefinitions="3*,Auto,*" ColumnSpacing="10">
+      <Panel>
+        <TextBox Classes="search" MinHeight="48" CornerRadius="14" Padding="44,12,12,12" Text="{Binding SearchText}"
+                 PlaceholderText="{Binding [Discover.Search], Source={x:Static services:LocalizationService.Instance}}"
+                 AutomationProperties.Name="{Binding [Discover.Search], Source={x:Static services:LocalizationService.Instance}}" />
+        <mi:MaterialIcon Kind="Magnify" Width="20" Height="20" Margin="16,0,0,0" HorizontalAlignment="Left" VerticalAlignment="Center"
+                         Foreground="{DynamicResource QuietBrush}" IsHitTestVisible="False" />
+      </Panel>
+      <Button Grid.Column="1" Classes="secondary" Width="48" Height="48" CornerRadius="14" HorizontalContentAlignment="Center"
+              Command="{Binding RefreshCommand}" IsEnabled="{Binding IsNotLoading}"
+              ToolTip.Tip="{Binding [Discover.Refresh], Source={x:Static services:LocalizationService.Instance}}"
+              AutomationProperties.Name="{Binding [Discover.Refresh], Source={x:Static services:LocalizationService.Instance}}">
+        <mi:MaterialIcon Kind="Refresh" Width="20" Height="20" />
+      </Button>
+    </Grid>
+
     <StackPanel Orientation="Horizontal" Spacing="8">
-      <Button Classes="primary" IsVisible="{Binding IsPackageTab}"
-              Content="{Binding [Discover.Packages], Source={x:Static services:LocalizationService.Instance}}"
-              Command="{Binding ShowPackagesTabCommand}" />
-      <Button Classes="secondary" IsVisible="{Binding IsPackageTab}"
-              Content="{Binding [Discover.Communities], Source={x:Static services:LocalizationService.Instance}}"
-              Command="{Binding ShowCommunitiesTabCommand}" />
-      <Button Classes="secondary" IsVisible="{Binding IsCommunityTab}"
-              Content="{Binding [Discover.Packages], Source={x:Static services:LocalizationService.Instance}}"
-              Command="{Binding ShowPackagesTabCommand}" />
-      <Button Classes="primary" IsVisible="{Binding IsCommunityTab}"
-              Content="{Binding [Discover.Communities], Source={x:Static services:LocalizationService.Instance}}"
-              Command="{Binding ShowCommunitiesTabCommand}" />
+      <Button Classes="chip" Classes.active="{Binding IsPackageTab}" Command="{Binding ShowPackagesTabCommand}"
+              Content="{Binding [Discover.Packages], Source={x:Static services:LocalizationService.Instance}}" />
+      <Button Classes="chip" Classes.active="{Binding IsCommunityTab}" Command="{Binding ShowCommunitiesTabCommand}"
+              Content="{Binding [Discover.Communities], Source={x:Static services:LocalizationService.Instance}}" />
+      <Border Width="1" Margin="6,6" Background="{DynamicResource LineBrush}" IsVisible="{Binding IsPackageTab}" />
+      <!-- Packages are listed for the selected game: its chip says which. -->
+      <Border Classes="statusPill" Padding="4,4,12,4" CornerRadius="16" VerticalAlignment="Center" IsVisible="{Binding IsPackageTab}">
+        <StackPanel Orientation="Horizontal" Spacing="8">
+          <Border Width="24" Height="24" CornerRadius="12" ClipToBounds="True" Background="{DynamicResource HoverBrush}">
+            <Image Source="{Binding Game.Cover, Converter={x:Static services:AssetImageConverter.Instance}, FallbackValue={x:Null}}" Stretch="UniformToFill" />
+          </Border>
+          <TextBlock Text="{Binding GameName}" VerticalAlignment="Center" FontSize="13" />
+        </StackPanel>
+      </Border>
     </StackPanel>
 
-    <Border Classes="card" IsVisible="{Binding IsOffline}" Background="{DynamicResource RaisedBrush}">
+    <Border Classes="card" IsVisible="{Binding IsOffline}" Background="{DynamicResource RaisedBrush}" CornerRadius="12">
       <TextBlock Text="{Binding OfflineNotice}" Classes="muted" TextWrapping="Wrap" />
     </Border>
-    <Border Classes="card" IsVisible="{Binding IsDemoMode}" Background="{DynamicResource WarningBackgroundBrush}"
+    <Border Classes="card" IsVisible="{Binding DemoNotice, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" Background="{DynamicResource WarningBackgroundBrush}" CornerRadius="12"
             BorderBrush="{DynamicResource WarningBrush}">
       <TextBlock Text="{Binding DemoNotice}" Foreground="{DynamicResource WarningBrush}" TextWrapping="Wrap" />
     </Border>
     <TextBlock Text="{Binding StatusMessage}" IsVisible="{Binding HasStatusMessage}" Classes="muted" TextWrapping="Wrap"
                AutomationProperties.LiveSetting="Polite" />
-
-    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
-      <TextBox Text="{Binding SearchText}"
-               PlaceholderText="{Binding [Discover.Search], Source={x:Static services:LocalizationService.Instance}}"
-               AutomationProperties.Name="{Binding [Discover.Search], Source={x:Static services:LocalizationService.Instance}}" />
-      <Button Grid.Column="1" Classes="secondary" Content="{Binding [Discover.Refresh], Source={x:Static services:LocalizationService.Instance}}"
-              Command="{Binding RefreshCommand}" IsEnabled="{Binding IsNotLoading}" />
-    </Grid>
     <ProgressBar IsIndeterminate="True" IsVisible="{Binding IsLoading}" Height="3" />
 
-    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
-      <Border Classes="card" IsVisible="{Binding IsPackageTab}" Padding="0" Width="440" Margin="0,0,12,12">
-        <StackPanel Spacing="10" Margin="14">
-          <Grid ColumnDefinitions="*,Auto">
-            <TextBlock Text="{Binding [Discover.Packages], Source={x:Static services:LocalizationService.Instance}}" Classes="sectionTitle" />
-            <TextBlock Grid.Column="1" Text="{Binding Packages.Count}" Classes="muted" VerticalAlignment="Center" />
-          </Grid>
-          <ListBox ItemsSource="{Binding Packages}" SelectedItem="{Binding SelectedPackage}"
-                   MaxHeight="490" Background="Transparent" BorderThickness="0"
-                   AutomationProperties.Name="{Binding [Discover.Packages], Source={x:Static services:LocalizationService.Instance}}">
-            <ListBox.ItemTemplate>
-              <DataTemplate x:DataType="services:ModpackDefinition">
-                <Border Padding="10" Margin="0,2" CornerRadius="7" Background="{DynamicResource SurfaceBrush}"
-                        BorderBrush="{DynamicResource LineBrush}" BorderThickness="1">
-                  <StackPanel Spacing="4">
-                    <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
-                    <TextBlock Text="{Binding Author}" Classes="muted" />
-                    <TextBlock Text="{Binding Description}" Classes="muted" TextWrapping="Wrap" MaxHeight="42" TextTrimming="CharacterEllipsis" />
-                  </StackPanel>
-                </Border>
-              </DataTemplate>
-            </ListBox.ItemTemplate>
-          </ListBox>
-          <Border Classes="card" IsVisible="{Binding HasNoPackages}" Padding="14">
-            <StackPanel Spacing="6">
-              <TextBlock Text="{Binding EmptyTitle}" FontWeight="SemiBold" />
-              <TextBlock Text="{Binding EmptyMessage}" Classes="muted" TextWrapping="Wrap" />
-            </StackPanel>
-          </Border>
+    <!-- Packages: cards with the game's art; the chosen one is described under the grid. -->
+    <StackPanel Spacing="14" IsVisible="{Binding IsPackageTab}">
+      <TextBlock Classes="h3" Text="{Binding [Discover.PopularPackages], Source={x:Static services:LocalizationService.Instance}}" AutomationProperties.HeadingLevel="2" />
+      <ListBox Classes="cards" ItemsSource="{Binding Packages}" SelectedItem="{Binding SelectedPackage}" Background="Transparent"
+               ScrollViewer.VerticalScrollBarVisibility="Disabled" ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+               AutomationProperties.Name="{Binding [Discover.Packages], Source={x:Static services:LocalizationService.Instance}}">
+        <ListBox.ItemsPanel>
+          <ItemsPanelTemplate><WrapPanel Orientation="Horizontal" /></ItemsPanelTemplate>
+        </ListBox.ItemsPanel>
+        <ListBox.ItemTemplate>
+          <DataTemplate x:DataType="services:ModpackDefinition">
+            <Border Classes="discoverCard" Width="300" AutomationProperties.Name="{Binding Name}">
+              <StackPanel>
+                <Panel Height="118">
+                  <Image Source="{Binding $parent[UserControl].((vm:DiscoverViewModel)DataContext).Game.Hero, Converter={x:Static services:AssetImageConverter.Instance}, ConverterParameter=600, FallbackValue={x:Null}}"
+                         Stretch="UniformToFill" />
+                  <Rectangle>
+                    <Rectangle.Fill>
+                      <LinearGradientBrush StartPoint="0%,0%" EndPoint="0%,100%">
+                        <GradientStop Color="#000E0F11" Offset="0.3" />
+                        <GradientStop Color="#E61A1B1F" Offset="1" />
+                      </LinearGradientBrush>
+                    </Rectangle.Fill>
+                  </Rectangle>
+                  <Border Classes="statusPill dark" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="10">
+                    <TextBlock Text="{Binding $parent[UserControl].((vm:DiscoverViewModel)DataContext).GameName}" />
+                  </Border>
+                  <Border Width="44" Height="44" CornerRadius="22" Margin="14,0,0,-6" HorizontalAlignment="Left" VerticalAlignment="Bottom"
+                          Background="{DynamicResource RaisedBrush}" BorderBrush="{DynamicResource SurfaceBrush}" BorderThickness="2">
+                    <mi:MaterialIcon Kind="PackageVariant" Width="22" Height="22" Foreground="{DynamicResource GoldTextBrush}" />
+                  </Border>
+                </Panel>
+                <StackPanel Spacing="4" Margin="16,14,16,16">
+                  <TextBlock Text="{Binding Name}" FontWeight="Bold" FontSize="16" TextTrimming="CharacterEllipsis" />
+                  <TextBlock Classes="small" Text="{Binding Author}" TextTrimming="CharacterEllipsis" />
+                  <TextBlock Classes="small" Text="{Binding Description}" TextWrapping="Wrap" MaxHeight="36" TextTrimming="CharacterEllipsis" />
+                </StackPanel>
+              </StackPanel>
+            </Border>
+          </DataTemplate>
+        </ListBox.ItemTemplate>
+      </ListBox>
+      <Border Classes="settingsCard" IsVisible="{Binding HasNoPackages}" MaxWidth="560" HorizontalAlignment="Left">
+        <StackPanel Spacing="6">
+          <TextBlock Text="{Binding EmptyTitle}" FontWeight="Bold" />
+          <TextBlock Text="{Binding EmptyMessage}" Classes="muted" TextWrapping="Wrap" />
         </StackPanel>
       </Border>
-      <Border Grid.Column="1" Classes="card" Width="520" IsVisible="{Binding HasSelectedPackage}">
-        <StackPanel Spacing="12">
-          <TextBlock Text="{Binding SelectedPackage.Name}" Classes="sectionTitle" TextWrapping="Wrap" />
-          <TextBlock Text="{Binding SelectedPackage.Author}" Classes="muted" />
+      <Border Classes="settingsCard" IsVisible="{Binding HasSelectedPackage}" MaxWidth="720" HorizontalAlignment="Left">
+        <StackPanel Spacing="10">
+          <TextBlock Classes="h4" Text="{Binding SelectedPackage.Name}" TextWrapping="Wrap" />
+          <TextBlock Classes="small" Text="{Binding SelectedPackage.Author}" />
           <TextBlock Text="{Binding SelectedPackage.Description}" TextWrapping="Wrap" />
-          <TextBlock Text="{Binding SelectedPackage.GameId}" Classes="quiet" />
-          <TextBlock Text="{Binding [Discover.ReadOnlyHint], Source={x:Static services:LocalizationService.Instance}}"
-                     Classes="muted" TextWrapping="Wrap" />
+          <TextBlock Classes="small" Text="{Binding [Discover.ReadOnlyHint], Source={x:Static services:LocalizationService.Instance}}" TextWrapping="Wrap" />
         </StackPanel>
       </Border>
+    </StackPanel>
 
-      <Border Classes="card" IsVisible="{Binding IsCommunityTab}" Padding="0" Width="440" Margin="0,0,12,12">
-        <StackPanel Spacing="10" Margin="14">
-          <Grid ColumnDefinitions="*,Auto">
-            <TextBlock Text="{Binding [Discover.Communities], Source={x:Static services:LocalizationService.Instance}}" Classes="sectionTitle" />
-            <TextBlock Grid.Column="1" Text="{Binding Communities.Count}" Classes="muted" VerticalAlignment="Center" />
-          </Grid>
-          <ListBox ItemsSource="{Binding Communities}" SelectedItem="{Binding SelectedCommunity}"
-                   MaxHeight="490" Background="Transparent" BorderThickness="0"
-                   AutomationProperties.Name="{Binding [Discover.Communities], Source={x:Static services:LocalizationService.Instance}}">
-            <ListBox.ItemTemplate>
-              <DataTemplate x:DataType="vm:CommunityItemViewModel">
-                <Border Padding="10" Margin="0,2" CornerRadius="7" Background="{DynamicResource SurfaceBrush}"
-                        BorderBrush="{DynamicResource LineBrush}" BorderThickness="1">
-                  <StackPanel Spacing="4">
-                    <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
-                    <TextBlock Text="{Binding AccessModeText}" Classes="muted" />
-                    <TextBlock Text="{Binding MemberCountText}" Classes="quiet" FontSize="12" />
-                  </StackPanel>
+    <!-- Communities: two-column cards with their letters, members and the package they play. -->
+    <StackPanel Spacing="14" IsVisible="{Binding IsCommunityTab}">
+      <TextBlock Classes="h3" Text="{Binding [Discover.Communities], Source={x:Static services:LocalizationService.Instance}}" AutomationProperties.HeadingLevel="2" />
+      <ListBox Classes="cards" ItemsSource="{Binding Communities}" SelectedItem="{Binding SelectedCommunity}" Background="Transparent"
+               ScrollViewer.VerticalScrollBarVisibility="Disabled" ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+               AutomationProperties.Name="{Binding [Discover.Communities], Source={x:Static services:LocalizationService.Instance}}">
+        <ListBox.ItemsPanel>
+          <ItemsPanelTemplate><WrapPanel Orientation="Horizontal" /></ItemsPanelTemplate>
+        </ListBox.ItemsPanel>
+        <ListBox.ItemTemplate>
+          <DataTemplate x:DataType="vm:CommunityItemViewModel">
+            <Border Classes="discoverCard" Width="460" Padding="16" AutomationProperties.Name="{Binding Name}">
+              <Grid ColumnDefinitions="Auto,*" ColumnSpacing="16">
+                <Border Width="52" Height="52" CornerRadius="14" Background="{DynamicResource SoftBrush}" VerticalAlignment="Top">
+                  <TextBlock Text="{Binding Initials}" FontFamily="{StaticResource DisplayFont}" FontWeight="ExtraBold" FontSize="20"
+                             Foreground="{DynamicResource GoldTextBrush}" HorizontalAlignment="Center" VerticalAlignment="Center" />
                 </Border>
-              </DataTemplate>
-            </ListBox.ItemTemplate>
-          </ListBox>
-          <Border Classes="card" IsVisible="{Binding HasNoCommunities}" Padding="14">
-            <StackPanel Spacing="6">
-              <TextBlock Text="{Binding EmptyTitle}" FontWeight="SemiBold" />
-              <TextBlock Text="{Binding EmptyMessage}" Classes="muted" TextWrapping="Wrap" />
-            </StackPanel>
-          </Border>
+                <StackPanel Grid.Column="1" Spacing="6">
+                  <TextBlock Text="{Binding Name}" FontWeight="Bold" FontSize="16" TextTrimming="CharacterEllipsis" />
+                  <TextBlock Classes="small" Text="{Binding Description}" TextWrapping="Wrap" MaxHeight="36" TextTrimming="CharacterEllipsis" />
+                  <WrapPanel Orientation="Horizontal">
+                    <Border Classes="statusPill" Margin="0,4,8,0">
+                      <StackPanel Orientation="Horizontal" Spacing="5">
+                        <mi:MaterialIcon Kind="AccountMultiple" Width="14" Height="14" />
+                        <TextBlock Text="{Binding MemberCountText}" />
+                      </StackPanel>
+                    </Border>
+                    <Border Classes="statusPill update" Margin="0,4,8,0" IsVisible="{Binding HasPackage}">
+                      <StackPanel Orientation="Horizontal" Spacing="5">
+                        <mi:MaterialIcon Kind="PackageVariant" Width="14" Height="14" />
+                        <TextBlock Text="{Binding PackageName}" />
+                      </StackPanel>
+                    </Border>
+                    <Border Classes="statusPill" Margin="0,4,8,0">
+                      <TextBlock Text="{Binding AccessModeText}" />
+                    </Border>
+                  </WrapPanel>
+                </StackPanel>
+              </Grid>
+            </Border>
+          </DataTemplate>
+        </ListBox.ItemTemplate>
+      </ListBox>
+      <Border Classes="settingsCard" IsVisible="{Binding HasNoCommunities}" MaxWidth="560" HorizontalAlignment="Left">
+        <StackPanel Spacing="6">
+          <TextBlock Text="{Binding EmptyTitle}" FontWeight="Bold" />
+          <TextBlock Text="{Binding EmptyMessage}" Classes="muted" TextWrapping="Wrap" />
         </StackPanel>
       </Border>
-      <Border Grid.Column="1" Classes="card" Width="520" IsVisible="{Binding HasSelectedCommunity}">
-        <StackPanel Spacing="12">
-          <TextBlock Text="{Binding SelectedCommunity.Name}" Classes="sectionTitle" TextWrapping="Wrap" />
+      <Border Classes="settingsCard" IsVisible="{Binding HasSelectedCommunity}" MaxWidth="720" HorizontalAlignment="Left">
+        <StackPanel Spacing="10">
+          <TextBlock Classes="h4" Text="{Binding SelectedCommunity.Name}" TextWrapping="Wrap" />
           <TextBlock Text="{Binding SelectedCommunity.Description}" TextWrapping="Wrap" Classes="muted" />
-          <TextBlock Text="{Binding SelectedCommunity.AccessModeText}" Classes="muted" />
-          <TextBlock Text="{Binding SelectedCommunity.MemberCountText}" Classes="quiet" />
-          <TextBlock Text="{Binding SelectedCommunity.PackageName}" IsVisible="{Binding SelectedCommunity.HasPackage}" />
-          <TextBlock Text="{Binding SelectedCommunity.ProfileCompatibilityText}" IsVisible="{Binding SelectedCommunity.HasPackageStatus}"
-                     Classes="muted" TextWrapping="Wrap" />
-          <TextBlock Text="{Binding [Discover.CommunityReadOnlyHint], Source={x:Static services:LocalizationService.Instance}}"
-                     Classes="muted" TextWrapping="Wrap" />
+          <TextBlock Classes="small" Text="{Binding SelectedCommunity.ProfileCompatibilityText}" IsVisible="{Binding SelectedCommunity.HasPackageStatus}" TextWrapping="Wrap" />
+          <TextBlock Classes="small" Text="{Binding [Discover.CommunityReadOnlyHint], Source={x:Static services:LocalizationService.Instance}}" TextWrapping="Wrap" />
         </StackPanel>
       </Border>
-    </Grid>
+    </StackPanel>
   </StackPanel>
 </UserControl>
