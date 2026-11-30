@@ -51,6 +51,7 @@ public sealed partial class OnboardingViewModel : ViewModelBase, IDisposable
         {
             OnPropertyChanged(nameof(Title));
             OnPropertyChanged(nameof(Subtitle));
+            OnPropertyChanged(nameof(NextText));
             // The counter is a format string too; re-read it in the same turn, before the
             // asynchronous Item[] notification reaches any bindings.
             if (e.PropertyName == "Item[]") StepCounterText = Counter();
@@ -69,6 +70,9 @@ public sealed partial class OnboardingViewModel : ViewModelBase, IDisposable
     [ObservableProperty] private string stepCounterText = "";
 
     public bool HasStepCounter => StepCount > 1;
+    // PAK-150 (mockups 07/08): dots under the page, and "Let's start" on the first step.
+    public IReadOnlyList<bool> StepDots => Enumerable.Range(1, StepCount).Select(n => n == StepNumber).ToArray();
+    public string NextText => LocalizationService.Instance[StepNumber == 1 ? "Onboarding.Start" : "Onboarding.Next"];
     public string Title => LocalizationService.Instance["Onboarding.Title"];
     public string Subtitle => LocalizationService.Instance["Onboarding.Subtitle"];
 
@@ -132,6 +136,8 @@ public sealed partial class OnboardingViewModel : ViewModelBase, IDisposable
         CanGoNext = steps.Count > 0 && index < steps.Count - 1;
         StepCounterText = Counter();
         OnPropertyChanged(nameof(HasStepCounter));
+        OnPropertyChanged(nameof(StepDots));
+        OnPropertyChanged(nameof(NextText));
         OnPropertyChanged(nameof(Title));
         OnPropertyChanged(nameof(Subtitle));
     }

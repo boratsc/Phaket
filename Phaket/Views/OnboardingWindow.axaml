@@ -2,141 +2,246 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:vm="using:Phaket.ViewModels"
         xmlns:services="using:Phaket.Services"
+        xmlns:mi="using:Material.Icons.Avalonia"
         x:Class="Phaket.Views.OnboardingWindow"
         x:DataType="vm:OnboardingViewModel"
         Title="{Binding Title}"
-        Width="760" Height="540" MinWidth="520" MinHeight="420"
+        Width="1180" Height="760" MinWidth="900" MinHeight="640"
         WindowStartupLocation="CenterScreen"
         Icon="avares://Phaket/Assets/brand/phaket-app-icon.ico"
         AutomationProperties.Name="{Binding Title}"
         Background="{DynamicResource AppBackgroundBrush}">
-  <Window.DataTemplates>
-    <!-- PAK-134: language step. Labels read the localization service directly, so the
-         radio buttons re-render in the newly picked language as soon as it is chosen. -->
-    <DataTemplate DataType="{x:Type vm:LanguageStepViewModel}" x:DataType="vm:LanguageStepViewModel">
-      <StackPanel Spacing="10" Margin="4">
-        <TextBlock Classes="sectionTitle" Text="{Binding Title}" AutomationProperties.HeadingLevel="2" />
-        <TextBlock Classes="muted" Text="{Binding Description}" TextWrapping="Wrap" />
-        <ItemsControl ItemsSource="{Binding Options}" AutomationProperties.Name="{Binding Title}">
-          <ItemsControl.ItemTemplate>
-            <DataTemplate x:DataType="vm:LanguageOption">
-              <RadioButton GroupName="OnboardingLanguage" Margin="0,4,0,0" IsChecked="{Binding IsSelected}"
-                           AutomationProperties.AutomationId="{Binding AutomationId}">
-                <TextBlock Text="{Binding DisplayName}" />
-              </RadioButton>
-            </DataTemplate>
-          </ItemsControl.ItemTemplate>
-        </ItemsControl>
-      </StackPanel>
-    </DataTemplate>
-    <!-- PAK-135: platforms step. One row per platform; the row's own status keeps the page
-         live instead of a page-level counter. "Later" is the wizard's Skip. -->
-    <DataTemplate DataType="{x:Type vm:PlatformsStepViewModel}" x:DataType="vm:PlatformsStepViewModel">
-      <StackPanel Spacing="10" Margin="4">
-        <TextBlock Classes="sectionTitle" Text="{Binding Title}" AutomationProperties.HeadingLevel="2" />
-        <TextBlock Classes="muted" Text="{Binding Description}" TextWrapping="Wrap" />
-        <ItemsControl ItemsSource="{Binding Platforms}" AutomationProperties.Name="{Binding Title}">
-          <ItemsControl.ItemTemplate>
-            <DataTemplate x:DataType="vm:PlatformSignInViewModel">
-              <Border Classes="card" Margin="0,4,0,0">
-                <StackPanel Spacing="6">
-                  <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
-                    <TextBlock Text="{Binding DisplayName}" FontWeight="SemiBold" VerticalAlignment="Center" />
-                    <Button Grid.Column="1" Classes="secondary" Command="{Binding SignInCommand}"
-                            IsVisible="{Binding CanSignIn}" Content="{Binding LoginText}"
-                            AutomationProperties.Name="{Binding LoginText}"
-                            AutomationProperties.AutomationId="{Binding AutomationId}" />
-                  </Grid>
-                  <StackPanel Spacing="6" IsVisible="{Binding HasKey}">
-                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8" IsVisible="{Binding CanSignIn}">
-                      <TextBox Text="{Binding KeyInput}" PasswordChar="•" PlaceholderText="{Binding PasteText}"
-                               AutomationProperties.Name="{Binding PasteText}" />
-                      <Button Grid.Column="1" Classes="secondary" Command="{Binding PasteKeyCommand}"
-                              Content="{Binding PasteText}" AutomationProperties.Name="{Binding PasteText}" />
-                    </Grid>
-                  </StackPanel>
-                  <TextBlock Classes="muted" IsVisible="{Binding HasStatus}" Text="{Binding Status}" TextWrapping="Wrap"
-                             AutomationProperties.LiveSetting="Polite" />
-                </StackPanel>
+  <!-- PAK-150 wizard (mockups 07 "Start — powitanie" and 08 "Start — znalezione gry"; the accounts
+       step has no mockup and follows the same layout). Technical notes sit under "For the curious". -->
+  <Window.Styles>
+    <Style Selector="RadioButton.choiceCard">
+      <Setter Property="Template">
+        <ControlTemplate>
+          <Border Name="card" MinHeight="64" CornerRadius="14" Padding="18,0" BorderThickness="1.5"
+                  Background="{DynamicResource SurfaceBrush}" BorderBrush="{DynamicResource LineBrush}">
+            <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="14">
+              <Border Name="badge" Width="34" Height="24" CornerRadius="6" Background="{DynamicResource RaisedBrush}" VerticalAlignment="Center">
+                <TextBlock Name="code" Text="{TemplateBinding Tag}" FontSize="11" FontWeight="ExtraBold" HorizontalAlignment="Center" VerticalAlignment="Center" />
               </Border>
-            </DataTemplate>
-          </ItemsControl.ItemTemplate>
-        </ItemsControl>
-        <TextBlock Classes="muted" Text="{Binding InfoText}" TextWrapping="Wrap" />
-      </StackPanel>
-    </DataTemplate>
-    <!-- PAK-136: basics step. The update channel records through the same service Settings uses;
-         the detected games are a read-only summary with its own scanning/empty/error state. -->
-    <DataTemplate DataType="{x:Type vm:BasicsStepViewModel}" x:DataType="vm:BasicsStepViewModel">
-      <StackPanel Spacing="10" Margin="4">
-        <TextBlock Classes="sectionTitle" Text="{Binding Title}" AutomationProperties.HeadingLevel="2" />
-        <TextBlock Classes="muted" Text="{Binding Description}" TextWrapping="Wrap" />
-        <StackPanel Spacing="6">
-          <TextBlock Text="{Binding ChannelTitle}" FontWeight="SemiBold" />
-          <StackPanel Orientation="Horizontal" Spacing="16">
-            <RadioButton GroupName="OnboardingChannel" IsChecked="{Binding IsStableChannel, Mode=OneWay}"
-                         Command="{Binding SelectChannelCommand}" CommandParameter="stable"
-                         Content="{Binding StableText}" AutomationProperties.Name="{Binding StableText}"
-                         AutomationProperties.AutomationId="onboarding.basics.stable" />
-            <RadioButton GroupName="OnboardingChannel" IsChecked="{Binding IsBetaChannel, Mode=OneWay}"
-                         Command="{Binding SelectChannelCommand}" CommandParameter="beta"
-                         Content="{Binding BetaText}" AutomationProperties.Name="{Binding BetaText}"
-                         AutomationProperties.AutomationId="onboarding.basics.beta" />
-          </StackPanel>
-          <TextBlock Classes="muted" TextWrapping="Wrap" Text="{Binding ChannelHint}" />
-        </StackPanel>
-        <StackPanel Spacing="6">
-          <TextBlock Text="{Binding GamesTitle}" FontWeight="SemiBold" />
-          <ItemsControl ItemsSource="{Binding Games}" IsVisible="{Binding HasGames}"
-                        AutomationProperties.Name="{Binding GamesTitle}">
+              <ContentPresenter Grid.Column="1" Content="{TemplateBinding Content}" VerticalAlignment="Center" FontSize="16" FontWeight="Bold" />
+              <Ellipse Name="ring" Grid.Column="2" Width="20" Height="20" Stroke="{DynamicResource QuietBrush}" StrokeThickness="1.5" VerticalAlignment="Center" />
+              <Border Name="tick" Grid.Column="2" Width="22" Height="22" CornerRadius="11" Background="{DynamicResource GoldBrush}" VerticalAlignment="Center" IsVisible="False">
+                <mi:MaterialIcon Kind="Check" Width="15" Height="15" Foreground="{DynamicResource OnGoldBrush}" />
+              </Border>
+            </Grid>
+          </Border>
+        </ControlTemplate>
+      </Setter>
+    </Style>
+    <Style Selector="RadioButton.choiceCard:pointerover /template/ Border#card"><Setter Property="BorderBrush" Value="{DynamicResource QuietBrush}" /></Style>
+    <Style Selector="RadioButton.choiceCard:checked /template/ Border#card">
+      <Setter Property="Background" Value="{DynamicResource SoftBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource GoldBrush}" />
+    </Style>
+    <Style Selector="RadioButton.choiceCard:checked /template/ ContentPresenter"><Setter Property="Foreground" Value="{DynamicResource GoldTextBrush}" /></Style>
+    <Style Selector="RadioButton.choiceCard:checked /template/ Border#tick"><Setter Property="IsVisible" Value="True" /></Style>
+    <Style Selector="RadioButton.choiceCard:checked /template/ Ellipse#ring"><Setter Property="IsVisible" Value="False" /></Style>
+    <Style Selector="RadioButton.choiceCard:focus-visible /template/ Border#card"><Setter Property="BorderBrush" Value="{DynamicResource GoldTextBrush}" /></Style>
+    <Style Selector="Ellipse.dot"><Setter Property="Width" Value="7" /><Setter Property="Height" Value="7" /><Setter Property="Fill" Value="{DynamicResource HoverBrush}" /></Style>
+    <Style Selector="Border.dotActive"><Setter Property="Width" Value="20" /><Setter Property="Height" Value="7" /><Setter Property="CornerRadius" Value="4" /><Setter Property="Background" Value="{DynamicResource GoldBrush}" /></Style>
+    <Style Selector="TextBlock.small.success"><Setter Property="Foreground" Value="{DynamicResource SuccessBrush}" /></Style>
+    <Style Selector="Button.link">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="Foreground" Value="{DynamicResource MutedBrush}" />
+    </Style>
+  </Window.Styles>
+  <Window.DataTemplates>
+    <!-- Step 1 (mockup 07): the lioness on the left, greeting and the language cards on the right. -->
+    <DataTemplate DataType="{x:Type vm:LanguageStepViewModel}" x:DataType="vm:LanguageStepViewModel">
+      <Grid ColumnDefinitions="*,*" ColumnSpacing="48">
+        <Viewbox MaxWidth="520" MaxHeight="520" HorizontalAlignment="Center" VerticalAlignment="Center">
+          <Grid Width="560" Height="560">
+            <Ellipse Fill="{DynamicResource SoftBrush}" Opacity="0.55" />
+            <Ellipse Width="360" Height="360" Fill="{DynamicResource SoftBrush}" />
+            <Image Source="avares://Phaket/Assets/brand/phaket-sygnet-512.png" Width="440" Height="440" Margin="0,0,20,0" />
+          </Grid>
+        </Viewbox>
+        <StackPanel Grid.Column="1" Spacing="16" VerticalAlignment="Center" MaxWidth="480" HorizontalAlignment="Left">
+          <TextBlock Classes="eyebrow" Text="{Binding $parent[Window].((vm:OnboardingViewModel)DataContext).StepCounterText}" />
+          <TextBlock Classes="h1" FontSize="40" Text="{Binding Title}" TextWrapping="Wrap" AutomationProperties.HeadingLevel="2" />
+          <TextBlock Classes="muted" FontSize="16" LineHeight="24" Text="{Binding Description}" TextWrapping="Wrap" />
+          <TextBlock FontWeight="Bold" Margin="0,16,0,0" Text="{Binding [Onboarding.Language.Question], Source={x:Static services:LocalizationService.Instance}}" />
+          <ItemsControl ItemsSource="{Binding Options}" AutomationProperties.Name="{Binding [Onboarding.Language.Question], Source={x:Static services:LocalizationService.Instance}}">
+            <ItemsControl.ItemsPanel>
+              <ItemsPanelTemplate><UniformGrid Columns="2" /></ItemsPanelTemplate>
+            </ItemsControl.ItemsPanel>
             <ItemsControl.ItemTemplate>
-              <DataTemplate x:DataType="vm:DetectedGame">
-                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8" Margin="0,2">
-                  <TextBlock Text="{Binding Title}" TextTrimming="CharacterEllipsis" />
-                  <TextBlock Grid.Column="1" Classes="quiet" Text="{Binding Platform}" />
-                </Grid>
+              <DataTemplate x:DataType="vm:LanguageOption">
+                <RadioButton Classes="choiceCard" GroupName="OnboardingLanguage" Margin="0,0,12,0" IsChecked="{Binding IsSelected}"
+                             Tag="{Binding Code, Converter={x:Static services:LanguageBadgeConverter.Instance}}"
+                             AutomationProperties.AutomationId="{Binding AutomationId}"
+                             AutomationProperties.Name="{Binding Code, Converter={x:Static services:LanguageNameConverter.Instance}}">
+                  <TextBlock Text="{Binding Code, Converter={x:Static services:LanguageNameConverter.Instance}}" />
+                </RadioButton>
               </DataTemplate>
             </ItemsControl.ItemTemplate>
           </ItemsControl>
-          <TextBlock Classes="muted" TextWrapping="Wrap" IsVisible="{Binding !HasGames}" Text="{Binding ScanStatus}"
-                     AutomationProperties.LiveSetting="Polite" />
         </StackPanel>
-      </StackPanel>
+      </Grid>
     </DataTemplate>
+
+    <!-- Step 2 (no mockup): one card per account, the same type and spacing as the other steps. -->
+    <DataTemplate DataType="{x:Type vm:PlatformsStepViewModel}" x:DataType="vm:PlatformsStepViewModel">
+      <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+        <StackPanel Spacing="14" MaxWidth="720" HorizontalAlignment="Center" VerticalAlignment="Center">
+          <TextBlock Classes="eyebrow" HorizontalAlignment="Center" Text="{Binding $parent[Window].((vm:OnboardingViewModel)DataContext).StepCounterText}" />
+          <TextBlock Classes="h2" FontSize="36" HorizontalAlignment="Center" TextAlignment="Center" Text="{Binding Title}" TextWrapping="Wrap" AutomationProperties.HeadingLevel="2" />
+          <TextBlock Classes="muted" FontSize="16" HorizontalAlignment="Center" TextAlignment="Center" Text="{Binding Description}" TextWrapping="Wrap" Margin="0,0,0,14" />
+          <ItemsControl ItemsSource="{Binding Platforms}" AutomationProperties.Name="{Binding Title}">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="vm:PlatformSignInViewModel">
+                <Border Classes="settingsCard" Margin="0,0,0,12" Padding="20,16">
+                  <StackPanel Spacing="10">
+                    <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="16">
+                      <Border Width="44" Height="44" CornerRadius="12" Background="{DynamicResource RaisedBrush}">
+                        <mi:MaterialIcon Kind="{Binding Icon}" Width="24" Height="24" Foreground="{DynamicResource GoldTextBrush}" />
+                      </Border>
+                      <StackPanel Grid.Column="1" Spacing="3" VerticalAlignment="Center">
+                        <TextBlock Classes="rowTitle" Text="{Binding DisplayName}" />
+                        <TextBlock Classes="small" IsVisible="{Binding HasStatus}" Text="{Binding Status}" TextWrapping="Wrap"
+                                   AutomationProperties.LiveSetting="Polite" />
+                      </StackPanel>
+                      <Button Grid.Column="2" Classes="primary md" Command="{Binding SignInCommand}" VerticalAlignment="Center"
+                              IsVisible="{Binding CanSignIn}" Content="{Binding LoginText}"
+                              AutomationProperties.Name="{Binding LoginText}"
+                              AutomationProperties.AutomationId="{Binding AutomationId}" />
+                      <mi:MaterialIcon Grid.Column="2" Kind="CheckCircle" Width="24" Height="24" Foreground="{DynamicResource SuccessBrush}"
+                                       IsVisible="{Binding IsSignedIn}" VerticalAlignment="Center" />
+                    </Grid>
+                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8" IsVisible="{Binding HasKey}">
+                      <TextBox Text="{Binding KeyInput}" PasswordChar="•" PlaceholderText="{Binding [Onboarding.Platforms.KeyPlaceholder], Source={x:Static services:LocalizationService.Instance}}"
+                               IsVisible="{Binding CanSignIn}" MinHeight="40" AutomationProperties.Name="{Binding PasteText}" />
+                      <Button Grid.Column="1" Classes="secondary md" Command="{Binding PasteKeyCommand}" IsVisible="{Binding CanSignIn}"
+                              Content="{Binding PasteText}" AutomationProperties.Name="{Binding PasteText}" />
+                    </Grid>
+                  </StackPanel>
+                </Border>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+          <Expander Classes="disclosure" HorizontalAlignment="Stretch" Header="{Binding [Library.Curious], Source={x:Static services:LocalizationService.Instance}}">
+            <TextBlock Classes="muted" Margin="0,8,0,0" Text="{Binding InfoText}" TextWrapping="Wrap" />
+          </Expander>
+        </StackPanel>
+      </ScrollViewer>
+    </DataTemplate>
+
+    <!-- Step 3 (mockup 08): the games found, 2:3 covers with a mods status; the update channel is for the curious. -->
+    <DataTemplate DataType="{x:Type vm:BasicsStepViewModel}" x:DataType="vm:BasicsStepViewModel">
+      <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+        <StackPanel Spacing="12" HorizontalAlignment="Center">
+          <TextBlock Classes="eyebrow" HorizontalAlignment="Center" Text="{Binding $parent[Window].((vm:OnboardingViewModel)DataContext).StepCounterText}" />
+          <TextBlock Classes="h2" FontSize="36" HorizontalAlignment="Center" Text="{Binding Title}" AutomationProperties.HeadingLevel="2" />
+          <TextBlock Classes="muted" FontSize="16" HorizontalAlignment="Center" TextAlignment="Center" MaxWidth="720" Text="{Binding Description}" TextWrapping="Wrap" />
+          <TextBlock Classes="small" HorizontalAlignment="Center" Text="{Binding Summary}" IsVisible="{Binding HasGames}" />
+          <ItemsControl ItemsSource="{Binding Games}" IsVisible="{Binding HasGames}" Margin="0,18,0,0" MaxWidth="1020" HorizontalAlignment="Center"
+                        AutomationProperties.Name="{Binding GamesTitle}">
+            <ItemsControl.ItemsPanel>
+              <ItemsPanelTemplate><WrapPanel Orientation="Horizontal" HorizontalAlignment="Center" /></ItemsPanelTemplate>
+            </ItemsControl.ItemsPanel>
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="vm:DetectedGame">
+                <StackPanel Width="148" Spacing="6" Margin="8,0,8,18" AutomationProperties.Name="{Binding Title}">
+                  <Border Classes="coverFrame" Height="222" BorderBrush="{DynamicResource LineBrush}">
+                    <Border CornerRadius="12" ClipToBounds="True">
+                      <Grid>
+                        <Image Source="{Binding Cover, Converter={x:Static services:AssetImageConverter.Instance}}" Stretch="UniformToFill" IsVisible="{Binding HasCover}" />
+                        <mi:MaterialIcon Kind="GamepadVariant" Width="36" Height="36" Foreground="{DynamicResource MutedBrush}" IsVisible="{Binding !HasCover}" />
+                      </Grid>
+                    </Border>
+                  </Border>
+                  <TextBlock Text="{Binding Title}" FontWeight="Bold" HorizontalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                  <TextBlock Classes="small success" HorizontalAlignment="Center" IsVisible="{Binding Moddable}"
+                             Text="{Binding $parent[ItemsControl].((vm:BasicsStepViewModel)DataContext).ModdableText}" />
+                  <TextBlock Classes="small" HorizontalAlignment="Center" IsVisible="{Binding !Moddable}"
+                             Text="{Binding $parent[ItemsControl].((vm:BasicsStepViewModel)DataContext).NoModsText}" />
+                </StackPanel>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+          <TextBlock Classes="muted" HorizontalAlignment="Center" TextWrapping="Wrap" IsVisible="{Binding !HasGames}" Text="{Binding ScanStatus}"
+                     AutomationProperties.LiveSetting="Polite" Margin="0,24" />
+          <Border Background="{DynamicResource SurfaceBrush}" BorderBrush="{DynamicResource LineBrush}" BorderThickness="1" CornerRadius="12" Padding="16,12" HorizontalAlignment="Center">
+            <StackPanel Orientation="Horizontal" Spacing="10">
+              <mi:MaterialIcon Kind="ShieldCheckOutline" Width="18" Height="18" Foreground="{DynamicResource SuccessBrush}" VerticalAlignment="Center" />
+              <TextBlock Text="{Binding SafeText}" VerticalAlignment="Center" />
+            </StackPanel>
+          </Border>
+          <Expander Classes="disclosure" Header="{Binding CuriousText}" MaxWidth="720" HorizontalAlignment="Stretch" Margin="0,8,0,0">
+            <StackPanel Spacing="8" Margin="0,8,0,0">
+              <TextBlock Text="{Binding ChannelTitle}" FontWeight="SemiBold" />
+              <StackPanel Orientation="Horizontal" Spacing="16">
+                <RadioButton GroupName="OnboardingChannel" IsChecked="{Binding IsStableChannel, Mode=OneWay}"
+                             Command="{Binding SelectChannelCommand}" CommandParameter="stable"
+                             Content="{Binding StableText}" AutomationProperties.Name="{Binding StableText}"
+                             AutomationProperties.AutomationId="onboarding.basics.stable" />
+                <RadioButton GroupName="OnboardingChannel" IsChecked="{Binding IsBetaChannel, Mode=OneWay}"
+                             Command="{Binding SelectChannelCommand}" CommandParameter="beta"
+                             Content="{Binding BetaText}" AutomationProperties.Name="{Binding BetaText}"
+                             AutomationProperties.AutomationId="onboarding.basics.beta" />
+              </StackPanel>
+              <TextBlock Classes="muted" TextWrapping="Wrap" Text="{Binding ChannelHint}" />
+            </StackPanel>
+          </Expander>
+        </StackPanel>
+      </ScrollViewer>
+    </DataTemplate>
+
     <!-- PAK-133 empty-registry page; still rendered by builds without registered steps. -->
     <DataTemplate DataType="{x:Type vm:OnboardingViewModel+PlaceholderStep}" x:DataType="vm:OnboardingViewModel+PlaceholderStep">
-      <StackPanel Spacing="10" Margin="4">
-        <TextBlock Classes="sectionTitle" Text="{Binding Title}" AutomationProperties.HeadingLevel="2" />
-        <TextBlock Classes="muted" Text="{Binding Description}" TextWrapping="Wrap" />
+      <StackPanel Spacing="12" MaxWidth="640" HorizontalAlignment="Center" VerticalAlignment="Center">
+        <TextBlock Classes="h2" HorizontalAlignment="Center" TextAlignment="Center" Text="{Binding Title}" TextWrapping="Wrap" AutomationProperties.HeadingLevel="2" />
+        <TextBlock Classes="muted" FontSize="16" HorizontalAlignment="Center" TextAlignment="Center" Text="{Binding Description}" TextWrapping="Wrap" />
       </StackPanel>
     </DataTemplate>
   </Window.DataTemplates>
-  <Grid RowDefinitions="Auto,*,Auto" Margin="32,28,32,24">
-    <StackPanel Grid.Row="0" Spacing="6">
-      <TextBlock Classes="pageTitle" Text="{Binding Title}" AutomationProperties.HeadingLevel="1" />
-      <TextBlock Classes="pageSubtitle" Text="{Binding Subtitle}" TextWrapping="Wrap" />
-      <TextBlock Classes="quiet" IsVisible="{Binding HasStepCounter}" Text="{Binding StepCounterText}"
-                 AutomationProperties.Name="{Binding StepCounterText}" />
+
+  <Grid RowDefinitions="Auto,*,Auto" Margin="40,28,40,28">
+    <StackPanel Grid.Row="0" Orientation="Horizontal" Spacing="10">
+      <Image Source="avares://Phaket/Assets/brand/phaket-sygnet-56.png" Width="30" Height="30" />
+      <TextBlock Text="Phaket" FontFamily="{StaticResource DisplayFont}" FontWeight="ExtraBold" FontSize="22" VerticalAlignment="Center" />
+      <!-- The window's name for screen readers and tests; the page heading is the step's own. -->
+      <TextBlock Classes="quiet" VerticalAlignment="Center" Margin="10,2,0,0" Text="{Binding Title}" AutomationProperties.HeadingLevel="1" />
     </StackPanel>
 
-    <Border Grid.Row="1" Classes="card" Margin="0,20">
-      <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-        <ContentControl Content="{Binding CurrentStep}" Focusable="False" />
-      </ScrollViewer>
-    </Border>
+    <ContentControl Grid.Row="1" Margin="0,16" Content="{Binding CurrentStep}" Focusable="False" />
 
-    <Grid Grid.Row="2" ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8">
-      <Button Classes="secondary" Command="{Binding BackCommand}" IsVisible="{Binding CanGoBack}"
+    <Grid Grid.Row="2" ColumnDefinitions="*,Auto,*" ColumnSpacing="12">
+      <Button Classes="secondary lg" HorizontalAlignment="Left" Command="{Binding BackCommand}" IsVisible="{Binding CanGoBack}"
               Content="{Binding [Onboarding.Back], Source={x:Static services:LocalizationService.Instance}}"
               AutomationProperties.Name="{Binding [Onboarding.Back], Source={x:Static services:LocalizationService.Instance}}" />
-      <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8">
-        <Button Classes="secondary" Command="{Binding SkipCommand}"
+      <ItemsControl Grid.Column="1" ItemsSource="{Binding StepDots}" IsVisible="{Binding HasStepCounter}" VerticalAlignment="Center"
+                    AutomationProperties.Name="{Binding StepCounterText}">
+        <ItemsControl.ItemsPanel>
+          <ItemsPanelTemplate><StackPanel Orientation="Horizontal" Spacing="8" /></ItemsPanelTemplate>
+        </ItemsControl.ItemsPanel>
+        <ItemsControl.ItemTemplate>
+          <DataTemplate x:DataType="x:Boolean">
+            <Panel VerticalAlignment="Center">
+              <Border Classes="dotActive" IsVisible="{Binding}" />
+              <Ellipse Classes="dot" IsVisible="{Binding !.}" />
+            </Panel>
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
+      <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="12" HorizontalAlignment="Right">
+        <Button Classes="link lg" Command="{Binding SkipCommand}"
                 Content="{Binding [Onboarding.Skip], Source={x:Static services:LocalizationService.Instance}}"
                 AutomationProperties.Name="{Binding [Onboarding.Skip], Source={x:Static services:LocalizationService.Instance}}" />
-        <Button Classes="primary" Command="{Binding NextCommand}" IsVisible="{Binding CanGoNext}"
-                Content="{Binding [Onboarding.Next], Source={x:Static services:LocalizationService.Instance}}"
-                AutomationProperties.Name="{Binding [Onboarding.Next], Source={x:Static services:LocalizationService.Instance}}" />
-        <Button Classes="primary" Command="{Binding FinishCommand}" IsVisible="{Binding !CanGoNext}"
+        <Button Classes="primary lg" MinWidth="200" Command="{Binding NextCommand}" IsVisible="{Binding CanGoNext}"
+                AutomationProperties.Name="{Binding NextText}">
+          <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Center">
+            <TextBlock Text="{Binding NextText}" VerticalAlignment="Center" FontWeight="Bold" />
+            <mi:MaterialIcon Kind="ChevronRight" Width="20" Height="20" />
+          </StackPanel>
+        </Button>
+        <Button Classes="primary lg" MinWidth="200" Command="{Binding FinishCommand}" IsVisible="{Binding !CanGoNext}"
                 Content="{Binding [Onboarding.Finish], Source={x:Static services:LocalizationService.Instance}}"
                 AutomationProperties.Name="{Binding [Onboarding.Finish], Source={x:Static services:LocalizationService.Instance}}" />
       </StackPanel>

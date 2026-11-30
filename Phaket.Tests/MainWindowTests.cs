@@ -138,7 +138,8 @@ public class MainWindowTests
     }
 
     [AvaloniaFact]
-    public void Settings_theme_button_uses_parameterless_toggle_command()
+    // PAK-150: the theme is a Dark / Light toggle pair (mockup 11) on the shell's SetTheme command.
+    public void Settings_theme_toggles_set_the_theme()
     {
         string root = TestAccounts.TempPath();
         try
@@ -150,11 +151,16 @@ public class MainWindowTests
             vm.NavigateCommand.Execute("settings");
             Dispatcher.UIThread.RunJobs();
 
-            var button = window.GetVisualDescendants().OfType<Button>()
-                .Single(control => Equals(control.Command, vm.ToggleThemeCommand));
+            Button Toggle(string id) => window.GetVisualDescendants().OfType<Button>()
+                .Single(control => Avalonia.Automation.AutomationProperties.GetAutomationId(control) == id);
             Assert.Equal("dark", vm.Theme.CurrentTheme);
-            button.Command!.Execute(button.CommandParameter);
+            Assert.Contains("active", Toggle("settings.theme.dark").Classes);
+            Toggle("settings.theme.light").Command!.Execute(Toggle("settings.theme.light").CommandParameter);
+            Dispatcher.UIThread.RunJobs();
             Assert.Equal("light", vm.Theme.CurrentTheme);
+            Assert.Contains("active", Toggle("settings.theme.light").Classes);
+            Toggle("settings.theme.dark").Command!.Execute("dark");
+            Assert.Equal("dark", vm.Theme.CurrentTheme);
 
             window.Close();
         }

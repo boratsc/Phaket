@@ -21,6 +21,12 @@ public sealed partial class PlatformSignInViewModel : ObservableObject, IDisposa
     public string Id { get; }
     public string DisplayName { get; }
     public string AutomationId => $"onboarding.platform.{Id}";
+    public Material.Icons.MaterialIconKind Icon => Id switch
+    {
+        "steam" => Material.Icons.MaterialIconKind.Steam,
+        "epic" => Material.Icons.MaterialIconKind.StorefrontOutline,
+        _ => Material.Icons.MaterialIconKind.PuzzleOutline,
+    };
     // Only Nexus, whose key is not an account flow, gets a paste field.
     public bool HasKey => nexusKeys is not null;
 

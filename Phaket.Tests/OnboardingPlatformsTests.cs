@@ -72,11 +72,11 @@ public sealed class OnboardingPlatformsTests : IDisposable
         var (wizard, _, platforms, _, _, _) = Wizard();
         Assert.Equal(["language", "platforms", "basics"], wizard.Flow.Steps.Select(step => step.StepId));
         Assert.Equal(3, wizard.StepCount);
-        Assert.Equal("Język", wizard.CurrentStep!.Title);
+        Assert.Equal("Cześć! Zagrajmy z modami.", wizard.CurrentStep!.Title);
 
         wizard.NextCommand.Execute(null);
         Assert.Same(platforms, wizard.CurrentStep);
-        Assert.Equal("Platformy", platforms.Title);
+        Assert.Equal("Połącz swoje konta", platforms.Title);
         Assert.Equal(2, wizard.StepNumber);
         Assert.True(wizard.CanGoBack);
         Assert.True(wizard.CanGoNext);

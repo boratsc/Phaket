@@ -64,7 +64,7 @@ public partial class SettingsViewModel : ViewModelBase, IDisposable
     [ObservableProperty] private string secretStateText = "";
     [ObservableProperty] private string secretHintText = "";
     [ObservableProperty] private string secretStatusText = "";
-    [ObservableProperty] private bool needsMigration;
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(ShowTechnicalSections))] private bool needsMigration;
 
     [ObservableProperty, NotifyCanExecuteChangedFor(nameof(MigrateSecretsCommand))]
     private bool migrationConsent;
@@ -121,7 +121,14 @@ public partial class SettingsViewModel : ViewModelBase, IDisposable
     // PAK-150: Recipe Studio, compatibility, the dependency graph and diagnostics are tools for
     // creators; the player's app hides them until this switch (settings.json "creatorMode") is on.
     [ObservableProperty] private bool creatorMode;
-    partial void OnCreatorModeChanged(bool value) => Save();
+    partial void OnCreatorModeChanged(bool value)
+    {
+        Save();
+        OnPropertyChanged(nameof(ShowTechnicalSections));
+        if (!value && SelectedSection is "catalog" or "tools" || !ShowTechnicalSections && SelectedSection == "secrets") SelectedSection = "general";
+    }
+    // Catalog, tools and secrets are for creators; secrets still show when a migration waits.
+    public bool ShowTechnicalSections => CreatorMode || NeedsMigration;
     [ObservableProperty] private string selectedSection = "general";
     public bool IsGeneralSection => SelectedSection == "general";
     public bool IsCatalogSection => SelectedSection == "catalog";

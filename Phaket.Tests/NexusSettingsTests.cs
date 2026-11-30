@@ -263,7 +263,7 @@ public sealed class NexusSettingsTests
                     var buttons = window.GetVisualDescendants().OfType<Button>()
                         .Select(button => button.Content as string).Where(text => !string.IsNullOrWhiteSpace(text)).ToHashSet(StringComparer.Ordinal);
                     Assert.Contains(LocalizationService.Instance["Settings.Nexus.OAuth.SignIn"], buttons);
-                    Assert.Contains(LocalizationService.Instance["Settings.Nexus.Tab"], buttons);
+                    Assert.Contains(LocalizationService.Instance["Settings.Nav.Accounts"], buttons); // PAK-150: Nexus lives under "Accounts"
 
                     Directory.CreateDirectory(RenderArtifacts.Directory);
                     using var frame = window.CaptureRenderedFrame();

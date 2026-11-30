@@ -1,3 +1,4 @@
+using Avalonia.Automation;
 using System.Text.Json;
 using Avalonia.Controls;
 using Avalonia.Headless.XUnit;
@@ -201,8 +202,9 @@ public class OnboardingTests : IDisposable
             Dispatcher.UIThread.RunJobs();
             Assert.Contains(stepWindow.GetVisualDescendants().OfType<Button>(),
                 button => Equals(button.Command, stepping.BackCommand) && button.IsEffectivelyVisible);
-            Assert.Contains(stepWindow.GetVisualDescendants().OfType<TextBlock>(),
-                text => text.Text == stepping.StepCounterText && text.IsEffectivelyVisible);
+            // PAK-150: the step counter is the dot row (its accessible name), the eyebrow belongs to each step page.
+            Assert.Contains(stepWindow.GetVisualDescendants().OfType<ItemsControl>(),
+                dots => AutomationProperties.GetName(dots) == stepping.StepCounterText && dots.IsEffectivelyVisible);
 
             // The real wiring: the settings page carries the shell's wizard view model and the
             // entry command is the button the user clicks.

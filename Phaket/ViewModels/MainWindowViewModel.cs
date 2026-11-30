@@ -482,6 +482,9 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable
     private void ToggleTheme() => Theme.Toggle();
 
     [RelayCommand]
+    private void SetTheme(string theme) => Theme.SetTheme(theme);
+
+    [RelayCommand]
     private void OpenTopbarPanel(string target)
     {
         if (target == "chat")

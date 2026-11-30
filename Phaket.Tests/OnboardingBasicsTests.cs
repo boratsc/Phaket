@@ -28,7 +28,7 @@ public sealed class OnboardingBasicsTests : IDisposable
     private readonly List<OnboardingViewModel> wizards = [];
     private readonly string previousLanguage = LocalizationService.Instance.CurrentLanguage;
     private readonly Func<CancellationToken, Task<IReadOnlyList<DetectedGame>>> games = _ => Task.FromResult<IReadOnlyList<DetectedGame>>(
-        [new DetectedGame("Stardew Valley", "Steam"), new DetectedGame("Among Us", "Epic Games")]);
+        [new DetectedGame("Stardew Valley", "Steam"), new DetectedGame("Among Us", "Epic Games", "avares://Phaket/Assets/games/among-us.png", Moddable: true)]);
 
     public OnboardingBasicsTests()
     {
@@ -92,7 +92,7 @@ public sealed class OnboardingBasicsTests : IDisposable
         ToBasics(wizard);
 
         Assert.Same(basics, wizard.CurrentStep);
-        Assert.Equal("Podstawy", basics.Title);
+        Assert.Equal("Twoje gry", basics.Title);
         Assert.Equal(3, wizard.StepNumber);
         Assert.False(wizard.CanGoNext);
         // The scan runs from the flow's activation, without awaiting it here.
@@ -346,6 +346,9 @@ public sealed class OnboardingBasicsTests : IDisposable
             frame?.Save(rendered, PngBitmapEncoderOptions.Default);
 
             // The radios and the rows live in the visual tree, not only in the view model.
+            // PAK-150: the update channel sits under "For the curious".
+            foreach (var expander in window.GetVisualDescendants().OfType<Expander>()) expander.IsExpanded = true;
+            Dispatcher.UIThread.RunJobs();
             var channels = window.GetVisualDescendants().OfType<RadioButton>()
                 .Where(button => AutomationProperties.GetAutomationId(button)?.StartsWith("onboarding.basics.", StringComparison.Ordinal) == true)
                 .ToArray();

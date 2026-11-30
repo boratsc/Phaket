@@ -109,7 +109,7 @@ public sealed class OnboardingLanguageTests : IDisposable
             Assert.Equal("Krok 1 z 3", wizard.StepCounterText);
 
             step.Options.Single(option => option.Code == "en").Pick();
-            Assert.Equal("Language", wizard.CurrentStep!.Title);
+            Assert.Equal("Hi! Let's play with mods.", wizard.CurrentStep!.Title);
             Assert.Equal("Initial setup", wizard.Title);
 
             wizard.FinishCommand.Execute(null);
@@ -126,7 +126,7 @@ public sealed class OnboardingLanguageTests : IDisposable
         // Parts 135/136 appended platforms and basics, so the counter is live now.
         Assert.True(wizard.HasStepCounter);
         Assert.Equal("Krok 1 z 3", wizard.StepCounterText);
-        Assert.Equal("Język", step.Title);
+        Assert.Equal("Cześć! Zagrajmy z modami.", step.Title);
 
         var titleChanges = new List<string?>();
         wizard.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(wizard.Title)) titleChanges.Add(wizard.Title); };
@@ -139,7 +139,7 @@ public sealed class OnboardingLanguageTests : IDisposable
         Assert.Equal("en", LocalizationService.Instance.CurrentLanguage);
         // The list names every locale in its own language, never in the current UI language.
         Assert.DoesNotContain(step.Options, option => option.DisplayName == option.Code);
-        Assert.Equal("Language", step.Title);
+        Assert.Equal("Hi! Let's play with mods.", step.Title);
         Assert.Equal("Initial setup", wizard.Title);
         Assert.Contains(titleChanges, title => title == "Initial setup");
         Assert.True(step.Options.Single(option => option.Code == "en").IsSelected);
