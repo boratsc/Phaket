@@ -23,7 +23,7 @@ public class SettingsCatalogEndpointTests
         var (vm, path, dir) = Create("""{ "language": "en", "tools": { "legendary": { "version": "0.20.0" } } }""");
         try
         {
-            Assert.Equal("https://stage.phaket.app", vm.CatalogEndpoint);
+            Assert.Equal("https://api.phaket.app", vm.CatalogEndpoint);
             vm.CatalogEndpoint = "https://catalog.example.test/";
             vm.SaveCatalogEndpointCommand.Execute(null);
             Assert.Equal(LocalizationService.Instance["Settings.Catalog.Saved"], vm.CatalogEndpointStatus);

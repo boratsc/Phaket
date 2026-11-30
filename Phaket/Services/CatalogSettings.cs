@@ -6,9 +6,9 @@ namespace Phaket.Services;
 // language choice. The catalog needs a server; without one the UI shows an offline state.
 public static class CatalogSettings
 {
-    // Stage is public behind the CF TLS edge and internal via split-DNS (Let's Encrypt on CT102);
-    // the client never talks plaintext. On promotion to beta/main switch to https://phaket.app.
-    public const string DefaultEndpoint = "https://stage.phaket.app";
+    // Production API on the VPS behind Cloudflare. Stage (https://stage.phaket.app) stays a separate
+    // test environment and is set by hand in Settings; the client never talks plaintext.
+    public const string DefaultEndpoint = "https://api.phaket.app";
 
     public static string DefaultSettingsPath => Path.Combine(Phaket.Core.AppPaths.Config, "settings.json");
 
@@ -18,7 +18,7 @@ public static class CatalogSettings
         Uri.TryCreate(endpoint, UriKind.Absolute, out var uri) &&
         (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps);
 
-    // Never throws: a missing or broken settings file falls back to the stage default.
+    // Never throws: a missing or broken settings file falls back to the production default.
     public static string Load(string? settingsPath = null)
     {
         try

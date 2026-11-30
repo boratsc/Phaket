@@ -62,10 +62,13 @@ public sealed class Pak51CatalogSigningTests
     // PAK-150 bug report: the server signs with key b74f003e4f847548; a client without it refused
     // every sync and "Install" did nothing. The shipped key is known: a bad signature with that
     // id is an invalid signature, never an unknown key.
-    [Fact]
-    public void TheServersSigningKeyShipsWithTheClient()
+    // Stage (b74f003e4f847548) and production api.phaket.app (0934e43466fdd898) sign with separate keys.
+    [Theory]
+    [InlineData("b74f003e4f847548")]
+    [InlineData("0934e43466fdd898")]
+    public void TheServersSigningKeyShipsWithTheClient(string keyId)
     {
-        var ex = Assert.Throws<PhaketException>(() => ModCatalogSigning.Verify("{}", Convert.ToBase64String(new byte[64]), "b74f003e4f847548"));
+        var ex = Assert.Throws<PhaketException>(() => ModCatalogSigning.Verify("{}", Convert.ToBase64String(new byte[64]), keyId));
         Assert.Equal(ErrorCodes.CatalogSignatureInvalid, ex.Error.Code);
     }
 

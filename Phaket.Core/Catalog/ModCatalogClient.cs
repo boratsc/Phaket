@@ -144,10 +144,17 @@ public static class ModCatalogSigning
     // key here (README: rotation = new key signed by the old one; revocation = a new release).
     private const string ServerKey2026 = "6U6rB9mtXgKYsZFGm/u4hf74VW5sK9fAcYWja1u9TYI=";
 
+    // Production api.phaket.app signs with its own key (id 0934e43466fdd898, created 2026-11-30 on
+    // the VPS; the seed never left it). Stage keeps the key above, so both are bootstrap-trusted.
+    private const string ProductionKey2026 = "dtFzfn4eI88WTqw3/BTFkE7ly9xTAeYPpYc888PlHWk=";
+
     private static IEnumerable<(string Id, byte[] Key)> Trusted()
     {
-        var key = Convert.FromBase64String(ServerKey2026);
-        yield return (KeyIdOf(key), key);
+        foreach (var encoded in new[] { ServerKey2026, ProductionKey2026 })
+        {
+            var key = Convert.FromBase64String(encoded);
+            yield return (KeyIdOf(key), key);
+        }
     }
 
     // Test hook: registers a throwaway key for the process so signature paths run against a
