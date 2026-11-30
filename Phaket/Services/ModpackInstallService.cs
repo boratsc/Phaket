@@ -415,7 +415,7 @@ public sealed class ModpackInstallService : IModpackInstallService
         // returns the full plan made against the verified cache, and the user consents to that
         // plan separately: one action never both downloads a build and writes a package.
         if (plan.BaseFetchRequired)
-            return await ProvisionBaseAsync(game, pack, plan, cancellationToken);
+            return await ProvisionBaseAsync(game, pack, plan, cancellationToken, progress);
         // A plan this build can only carry out by preparing a package (the tree it names proves
         // that) is answered with that reason even when its own mods blocked the prepare: the page
         // uses the plan's reason to tell a refusal taken before any read (no block) from one that
@@ -462,7 +462,7 @@ public sealed class ModpackInstallService : IModpackInstallService
     // entry that exists by then is kept byte-identical and this fetch is dropped. The verified
     // entry is then planned against like any cached base: the full plan is a separate consent.
     private async Task<ModpackInstallResult> ProvisionBaseAsync(GameCatalogItem game, ModpackDefinition pack,
-        ModpackInstallPlan preview, CancellationToken cancellationToken)
+        ModpackInstallPlan preview, CancellationToken cancellationToken, IProgress<double>? progress = null)
     {
         cancellationToken.ThrowIfCancellationRequested();
         // The preview must still be *this* installation's one pinned build.
@@ -479,7 +479,9 @@ public sealed class ModpackInstallService : IModpackInstallService
         var prompt = steamPrompt ?? ((p, ct) => SteamPromptViewModel.Shared.RequestAsync(p, ct, ui));
         var source = BaseGameSourceOverride ?? new ToolBaseGameSource(steamCredentials: steamCredentials,
             steamPrompt: prompt, mobileConfirmation: SteamPromptViewModel.MobileConfirmationSink(),
-            steamAppId: game.Definition.StoreIds?.GetValueOrDefault("steam"));
+            steamAppId: game.Definition.StoreIds?.GetValueOrDefault("steam"),
+            // The fetch fills the first half of the bar ("downloading"); checking and the package follow.
+            progress: progress is null ? null : new Progress<double>(share => progress.Report(share * 0.5)));
         var failure = await Task.Run(async () =>
         {
             var cacheDir = VanillaCache.DirectoryFor(CacheRoot, pack.GameId, store, version);

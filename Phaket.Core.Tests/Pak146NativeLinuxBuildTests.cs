@@ -74,4 +74,20 @@ public sealed class Pak146NativeLinuxBuildTests : IDisposable
             """;
         Assert.Throws<PhaketException>(() => GameDefinitionLoader.LoadYaml(yaml));
     }
+
+    // The progress bar stood still during the 3.9 GB fetch (live 2026-11-30): the tool's per-file
+    // lines carry the share.
+    [Theory]
+    [InlineData(" 12.34% valheim_Data/level0", 0.1234)]
+    [InlineData("100.00% valheim.x86_64", 1.0)]
+    public void A_depot_downloader_file_line_is_progress(string line, double expected) =>
+        Assert.Equal(expected, Phaket.Core.Execution.ToolBaseGameSource.DepotPercent(line)!.Value, 6);
+
+    [Theory]
+    [InlineData("Connecting to Steam3...")]
+    [InlineData("Total downloaded: 3905219789 bytes")]
+    [InlineData("250% nonsense")]
+    [InlineData(null)]
+    public void Other_tool_lines_are_not_progress(string? line) =>
+        Assert.Null(Phaket.Core.Execution.ToolBaseGameSource.DepotPercent(line));
 }

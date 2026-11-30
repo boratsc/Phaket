@@ -26,6 +26,7 @@ public sealed class ToolBaseGameSource : IBaseGameSource
     private readonly IDepotProcessRunner runner;
     private readonly SteamCredentialStore? steamCredentials;
     private readonly string? steamAppId;
+    private readonly IProgress<double>? progress;
     private readonly Func<DepotPrompt, CancellationToken, Task<string>>? steamPrompt;
     private readonly Func<CancellationToken, Task<LegendaryTokens>>? epicTokens;
     private readonly string? legendaryConfigRoot;
@@ -38,9 +39,10 @@ public sealed class ToolBaseGameSource : IBaseGameSource
         Func<DepotPrompt, CancellationToken, Task<string>>? steamPrompt = null,
         Func<CancellationToken, Task<LegendaryTokens>>? epicTokens = null,
         IDepotProcessRunner? runner = null, string? legendaryConfigRoot = null, string? settingsPath = null,
-        IProgress<string?>? mobileConfirmation = null, string? steamAppId = null)
+        IProgress<string?>? mobileConfirmation = null, string? steamAppId = null, IProgress<double>? progress = null)
     {
         this.steamAppId = steamAppId;
+        this.progress = progress;
         this.mobileConfirmation = mobileConfirmation;
         this.toolProvider = toolProvider ?? new ToolProvider();
         this.dotnetHostPath = dotnetHostPath;
@@ -151,6 +153,7 @@ public sealed class ToolBaseGameSource : IBaseGameSource
                 {
                     if (stderr && line?.Contains(DepotPromptReader.MobileConfirmation, StringComparison.Ordinal) == true)
                         mobileConfirmation?.Report(DepotPromptReader.MobileConfirmation);
+                    if (!stderr && DepotPercent(line) is { } done) progress?.Report(done);
                     continue;
                 }
                 string answer;
@@ -192,6 +195,15 @@ public sealed class ToolBaseGameSource : IBaseGameSource
         if (exit != 0)
             return BaseGamePrepareResult.Fail(ErrorCodes.BaseGameToolFailed, ("detail", tail.Length > 0 ? tail : $"exit code {exit}"));
         return BaseGamePrepareResult.Ok;
+    }
+
+    // DepotDownloader prints one line per finished file: " 12.34% path/to/file". The share is
+    // the fetch's own progress (0..1); any other line is not progress.
+    internal static double? DepotPercent(string? line)
+    {
+        var match = line is null ? null : System.Text.RegularExpressions.Regex.Match(line, @"^\s*(\d{1,3}(?:\.\d+)?)%\s");
+        return match is { Success: true } && double.TryParse(match.Groups[1].Value, System.Globalization.NumberStyles.Float,
+            System.Globalization.CultureInfo.InvariantCulture, out var percent) && percent <= 100 ? percent / 100 : null;
     }
 
     // The tail is untrusted external output: control characters are stripped (line breaks
