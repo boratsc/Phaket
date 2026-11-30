@@ -709,5 +709,7 @@
   "Install.ShowDetails": "Pokaż szczegóły",
   "Install.Code": "Kod: {0}",
   "Discover.PopularPackages": "Popularne paczki",
+  "Chat.Channels.Header": "KANAŁY",
+  "ModCatalog.SelectPrompt": "Wybierz mod z listy, żeby zobaczyć opis, wersje i dodać go do paczki.",
   "Library.Curious": "Dla ciekawskich"
 }

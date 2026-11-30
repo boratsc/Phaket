@@ -90,6 +90,13 @@ public sealed class CommunityMessageViewModel(CommunityMessage message)
         : message.AuthorKey.Length <= 12 ? message.AuthorKey : message.AuthorKey[..6] + "…" + message.AuthorKey[^4..];
     public string Content => message.Content;
     public string Timestamp => message.CreatedAt.ToLocalTime().ToString("t");
+    // PAK-150 (mockup 10): a round avatar with the author's letter, its colour stable per author key.
+    public string Initial => Author.Length > 0 ? char.ToUpperInvariant(Author[0]).ToString() : "?";
+    private static readonly Avalonia.Media.IBrush[] Palette =
+        new[] { "#F87171", "#4ADE80", "#60A5FA", "#A78BFA", "#FBBF24", "#2DD4BF", "#F472B6" }
+            .Select(color => (Avalonia.Media.IBrush)new Avalonia.Media.SolidColorBrush(Avalonia.Media.Color.Parse(color))).ToArray();
+    public Avalonia.Media.IBrush AvatarBrush => Palette[(int)((uint)StableHash(message.AuthorKey.Length > 0 ? message.AuthorKey : Author) % (uint)Palette.Length)];
+    private static int StableHash(string value) { unchecked { int hash = 17; foreach (var c in value) hash = hash * 31 + c; return hash; } }
 }
 
 public partial class CommunitiesViewModel : ViewModelBase, IDisposable

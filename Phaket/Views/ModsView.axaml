@@ -194,42 +194,56 @@
 
     <TabItem Header="{Binding [Mods.Tab.Add], Source={x:Static services:LocalizationService.Instance}}" AutomationProperties.Name="{Binding [ModCatalog.Tab], Source={x:Static services:LocalizationService.Instance}}">
       <DockPanel DataContext="{Binding Catalog}" x:DataType="vm:ModCatalogViewModel" Margin="8">
-        <StackPanel DockPanel.Dock="Top" Spacing="6" Margin="0,0,0,12">
+        <!-- PAK-150: search and sources up front; the catalog address and sync time are for the curious. -->
+        <StackPanel DockPanel.Dock="Top" Spacing="10" Margin="0,0,0,16">
+          <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+            <Panel>
+              <TextBox Classes="search" CornerRadius="12" MinHeight="40" Text="{Binding SearchText}" PlaceholderText="{Binding [ModCatalog.Search], Source={x:Static services:LocalizationService.Instance}}"
+                       AutomationProperties.Name="{Binding [ModCatalog.Search], Source={x:Static services:LocalizationService.Instance}}" />
+              <mi:MaterialIcon Kind="Magnify" Width="18" Height="18" Margin="12,0,0,0" HorizontalAlignment="Left" VerticalAlignment="Center"
+                               Foreground="{DynamicResource QuietBrush}" IsHitTestVisible="False" />
+            </Panel>
+          <Border Grid.Column="1">
+            <StackPanel Orientation="Horizontal" Spacing="6">
+              <Button Classes="chip" Classes.active="{Binding IsAllSource}" Command="{Binding SetSourceFilterCommand}" CommandParameter="all" Content="{Binding [Catalog.SourceAll], Source={x:Static services:LocalizationService.Instance}}" />
+              <Button Classes="chip" Classes.active="{Binding IsThunderstoreSource}" Command="{Binding SetSourceFilterCommand}" CommandParameter="thunderstore" Content="{Binding [Catalog.Source.thunderstore], Source={x:Static services:LocalizationService.Instance}}" />
+              <Button Classes="chip" Classes.active="{Binding IsSusmodderSource}" Command="{Binding SetSourceFilterCommand}" CommandParameter="susmodder" Content="{Binding [Catalog.Source.susmodder], Source={x:Static services:LocalizationService.Instance}}" />
+            </StackPanel>
+          </Border>
+          </Grid>
+          <TextBlock IsVisible="{Binding IsEmpty}" Text="{Binding [ModCatalog.Empty], Source={x:Static services:LocalizationService.Instance}}" Classes="muted" />
+          <StackPanel Orientation="Horizontal" Spacing="6">
+            <mi:MaterialIcon Kind="CloudOff" Width="16" Height="16" VerticalAlignment="Center" IsVisible="{Binding IsOffline}" />
+            <TextBlock Classes="muted" Text="{Binding StatusMessage}" TextWrapping="Wrap" />
+          </StackPanel>
+          <Expander Classes="disclosure" HorizontalAlignment="Stretch" Header="{Binding [Library.Curious], Source={x:Static services:LocalizationService.Instance}}">
+            <StackPanel Spacing="6" Margin="0,8,0,0">
           <TextBlock Text="{Binding [Builds.Endpoint], Source={x:Static services:LocalizationService.Instance}}" />
           <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
             <TextBox Text="{Binding Endpoint}" AutomationProperties.Name="{Binding [Builds.Endpoint], Source={x:Static services:LocalizationService.Instance}}" />
             <Button Grid.Column="1" Command="{Binding RefreshCommand}" Content="{Binding [Builds.Refresh], Source={x:Static services:LocalizationService.Instance}}" />
           </Grid>
           <StackPanel Orientation="Horizontal" Spacing="6">
-            <mi:MaterialIcon Kind="CloudOff" Width="16" Height="16" VerticalAlignment="Center" IsVisible="{Binding IsOffline}" />
-            <TextBlock Text="{Binding StatusMessage}" TextWrapping="Wrap" />
-          </StackPanel>
-          <StackPanel Orientation="Horizontal" Spacing="6">
             <TextBlock Text="{Binding [Builds.LastSync], Source={x:Static services:LocalizationService.Instance}}" />
             <TextBlock Text="{Binding LastSyncText}" />
           </StackPanel>
-          <TextBox Classes="search" Text="{Binding SearchText}" PlaceholderText="{Binding [ModCatalog.Search], Source={x:Static services:LocalizationService.Instance}}"
-                   AutomationProperties.Name="{Binding [ModCatalog.Search], Source={x:Static services:LocalizationService.Instance}}" />
-          <Border Classes="segmentGroup" HorizontalAlignment="Left">
-            <StackPanel Orientation="Horizontal" Spacing="3">
-              <Button Classes="segment" Classes.active="{Binding IsAllSource}" Command="{Binding SetSourceFilterCommand}" CommandParameter="all" Content="{Binding [Catalog.SourceAll], Source={x:Static services:LocalizationService.Instance}}" />
-              <Button Classes="segment" Classes.active="{Binding IsThunderstoreSource}" Command="{Binding SetSourceFilterCommand}" CommandParameter="thunderstore" Content="{Binding [Catalog.Source.thunderstore], Source={x:Static services:LocalizationService.Instance}}" />
-              <Button Classes="segment" Classes.active="{Binding IsSusmodderSource}" Command="{Binding SetSourceFilterCommand}" CommandParameter="susmodder" Content="{Binding [Catalog.Source.susmodder], Source={x:Static services:LocalizationService.Instance}}" />
             </StackPanel>
-          </Border>
-          <TextBlock IsVisible="{Binding IsEmpty}" Text="{Binding [ModCatalog.Empty], Source={x:Static services:LocalizationService.Instance}}" Classes="muted" />
+          </Expander>
         </StackPanel>
         <Grid ColumnDefinitions="*,4,*" ColumnSpacing="4">
-          <ListBox ItemsSource="{Binding Mods}" SelectedItem="{Binding SelectedMod}"
+          <ListBox Classes="modList" Background="Transparent" ItemsSource="{Binding Mods}" SelectedItem="{Binding SelectedMod}"
                    AutomationProperties.Name="{Binding [ModCatalog.Tab], Source={x:Static services:LocalizationService.Instance}}">
             <ListBox.ItemTemplate>
               <DataTemplate DataType="{x:Type catalog:ThunderstoreMod}">
-                <Grid ColumnDefinitions="40,*" ColumnSpacing="8" Margin="4">
-                  <services:CatalogIcon Width="36" Height="36" Url="{Binding IconUrl}" />
+                <Border Classes="modRow" Margin="0,0,8,0">
+                <Grid ColumnDefinitions="44,*" ColumnSpacing="12">
+                  <Border Width="40" Height="40" CornerRadius="20" ClipToBounds="True" Background="{DynamicResource RaisedBrush}" VerticalAlignment="Top">
+                    <services:CatalogIcon Width="40" Height="40" Url="{Binding IconUrl}" />
+                  </Border>
                   <StackPanel Grid.Column="1" Spacing="2">
-                    <TextBlock Text="{Binding Name}" FontWeight="SemiBold" />
-                    <TextBlock Text="{Binding Owner}" Classes="muted" />
-                    <TextBlock Text="{Binding Latest.VersionNumber}" Classes="muted" />
+                    <TextBlock Text="{Binding Name}" FontWeight="Bold" FontSize="15" TextTrimming="CharacterEllipsis" />
+                    <TextBlock Text="{Binding Owner}" Classes="small" />
+                    <TextBlock Text="{Binding Latest.VersionNumber}" Classes="small" />
                     <StackPanel Orientation="Horizontal" Spacing="5">
                       <Border Classes="pill" Padding="6,1" IsVisible="{Binding HasPackaging}">
                         <TextBlock Text="{Binding PackagingKey, Converter={x:Static services:LocKeyConverter.Instance}}" FontSize="11" />
@@ -242,6 +256,7 @@
                     <TextBlock IsVisible="{Binding IsDeprecated}" Text="{Binding [ModCatalog.Deprecated], Source={x:Static services:LocalizationService.Instance}}" />
                   </StackPanel>
                 </Grid>
+                </Border>
               </DataTemplate>
             </ListBox.ItemTemplate>
           </ListBox>
@@ -316,16 +331,20 @@
                   <ItemsControl.ItemTemplate><DataTemplate DataType="{x:Type domain:PlannedOperation}"><StackPanel Margin="0,0,0,6"><TextBlock Text="{Binding Kind}" /><SelectableTextBlock Text="{Binding TargetPath}" TextWrapping="Wrap" /></StackPanel></DataTemplate></ItemsControl.ItemTemplate>
                 </ItemsControl>
                 <CheckBox IsChecked="{Binding PlanAccepted}" Content="{Binding [ModInstall.Accept], Source={x:Static services:LocalizationService.Instance}}" />
-                <Button Command="{Binding ExecuteInstallCommand}" Content="{Binding [ModInstall.Execute], Source={x:Static services:LocalizationService.Instance}}" />
+                <Button Classes="primary" HorizontalAlignment="Left" Command="{Binding ExecuteInstallCommand}" Content="{Binding [ModInstall.Execute], Source={x:Static services:LocalizationService.Instance}}" />
                 <Button IsEnabled="{Binding !IsPreparing}" Command="{Binding CancelInstallCommand}" Content="{Binding [ModInstall.Cancel], Source={x:Static services:LocalizationService.Instance}}" />
               </StackPanel>
+              <TextBlock Classes="muted" TextWrapping="Wrap" IsVisible="{Binding SelectedMod, Converter={x:Static ObjectConverters.IsNull}}"
+                         Text="{Binding [ModCatalog.SelectPrompt], Source={x:Static services:LocalizationService.Instance}}" />
+              <!-- The chosen mod's facts; without a choice there is nothing to describe. -->
+              <StackPanel Spacing="8" IsVisible="{Binding SelectedMod, Converter={x:Static ObjectConverters.IsNotNull}}">
               <TextBlock Text="{Binding [ModCatalog.Warning], Source={x:Static services:LocalizationService.Instance}}" TextWrapping="Wrap" />
               <StackPanel Orientation="Horizontal" Spacing="6">
                 <TextBlock Classes="muted" Text="{Binding [Catalog.Source], Source={x:Static services:LocalizationService.Instance}}" />
                 <TextBlock Text="{Binding SelectedMod.SourceKey, Converter={x:Static services:LocKeyConverter.Instance}}" />
               </StackPanel>
-              <TextBlock Text="{Binding SelectedMod.Name}" FontSize="18" FontWeight="Bold" />
-              <TextBlock Text="{Binding SelectedMod.Owner}" />
+              <TextBlock Classes="h3" Text="{Binding SelectedMod.Name}" TextWrapping="Wrap" />
+              <TextBlock Classes="small" Text="{Binding SelectedMod.Owner}" />
               <StackPanel Orientation="Horizontal" Spacing="6" IsVisible="{Binding SelectedMod.HasPackaging}">
                 <TextBlock Classes="muted" Text="{Binding [Packaging.Label], Source={x:Static services:LocalizationService.Instance}}" />
                 <Border Classes="pill" Padding="6,1">
@@ -361,7 +380,7 @@
                   <DataTemplate x:DataType="vm:CatalogVersionItem">
                     <StackPanel Spacing="3" Margin="0,0,0,12">
                       <TextBlock Text="{Binding Version.VersionNumber}" FontWeight="SemiBold" />
-                      <Button Command="{Binding $parent[UserControl].DataContext.Catalog.InstallVersionCommand}" CommandParameter="{Binding Version}"
+                      <Button Classes="primary sm" HorizontalAlignment="Left" Command="{Binding $parent[UserControl].DataContext.Catalog.InstallVersionCommand}" CommandParameter="{Binding Version}"
                               IsEnabled="{Binding IsAvailable}"
                               Content="{Binding [ModInstall.Install], Source={x:Static services:LocalizationService.Instance}}" />
                       <TextBlock IsVisible="{Binding !IsAvailable}" TextWrapping="Wrap" Foreground="{DynamicResource WarningBrush}"
@@ -379,6 +398,7 @@
                   </DataTemplate>
                 </ItemsControl.ItemTemplate>
               </ItemsControl>
+              </StackPanel>
             </StackPanel>
           </ScrollViewer>
         </Grid>

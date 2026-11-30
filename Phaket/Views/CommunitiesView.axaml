@@ -2,15 +2,27 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:Phaket.ViewModels"
              xmlns:services="using:Phaket.Services"
+             xmlns:mi="using:Material.Icons.Avalonia"
              x:Class="Phaket.Views.CommunitiesView"
              x:DataType="vm:CommunitiesViewModel"
              Focusable="True"
              KeyDown="OnKeyDown">
+  <UserControl.Styles>
+    <Style Selector="ListBox.channels ListBoxItem">
+      <Setter Property="MinHeight" Value="40" />
+      <Setter Property="Padding" Value="12,0" />
+      <Setter Property="CornerRadius" Value="10" />
+      <Setter Property="Margin" Value="0,0,0,2" />
+    </Style>
+    <Style Selector="ListBox.channels ListBoxItem:selected /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource RaisedBrush}" />
+    </Style>
+  </UserControl.Styles>
   <Grid MinHeight="600">
     <StackPanel Spacing="16">
       <Grid ColumnDefinitions="*,Auto" ColumnSpacing="16">
         <StackPanel Spacing="5">
-          <TextBlock Classes="pageTitle" Text="{Binding Title}" />
+          <TextBlock Classes="h1" FontSize="36" Text="{Binding Title}" AutomationProperties.HeadingLevel="1" />
           <TextBlock Classes="muted" Text="{Binding Subtitle}" TextWrapping="Wrap" />
         </StackPanel>
         <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
@@ -267,76 +279,91 @@
       </Border>
     </Grid>
 
-    <Grid IsVisible="{Binding IsChatOpen}" Background="{DynamicResource ShadowBrush}" ZIndex="20" Focusable="True">
-      <Border Classes="card" MaxWidth="940" MaxHeight="650" Margin="16" HorizontalAlignment="Stretch" VerticalAlignment="Center"
-              BoxShadow="0 12 30 0 #44000000">
-        <Grid RowDefinitions="Auto,*" RowSpacing="12">
-          <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
-            <StackPanel Spacing="3">
-              <TextBlock Text="{Binding ChatTitle}" Classes="sectionTitle" />
-              <TextBlock Text="{Binding ChatDemoNotice}" Classes="muted" IsVisible="{Binding IsDemoMode}" TextWrapping="Wrap" />
-            </StackPanel>
-            <Button Grid.Column="2" Classes="icon" Content="×" Command="{Binding CloseChatCommand}"
-                    AutomationProperties.Name="{Binding [Chat.Close], Source={x:Static services:LocalizationService.Instance}}" />
-          </Grid>
-          <Grid Grid.Row="1" ColumnDefinitions="190,*" ColumnSpacing="14">
-            <Border Background="{DynamicResource SurfaceBrush}" BorderBrush="{DynamicResource LineBrush}" BorderThickness="1" CornerRadius="8" Padding="10">
-              <StackPanel Spacing="8">
-                <TextBlock Text="{Binding [Chat.Channels], Source={x:Static services:LocalizationService.Instance}}" FontWeight="SemiBold" />
-                <ListBox ItemsSource="{Binding ChatChannels}" SelectedItem="{Binding SelectedChatChannel}"
-                         Background="Transparent" BorderThickness="0"
-                         AutomationProperties.Name="{Binding [Chat.Channels], Source={x:Static services:LocalizationService.Instance}}">
-                  <ListBox.ItemTemplate>
-                    <DataTemplate x:DataType="services:CommunityChannel">
-                      <TextBlock Text="{Binding Name, Converter={x:Static services:ChannelNameConverter.Instance}}" TextTrimming="CharacterEllipsis" />
-                    </DataTemplate>
-                  </ListBox.ItemTemplate>
-                </ListBox>
-              </StackPanel>
+    <!-- PAK-150 (mockup 10): the chat fills the page - the community and its channels on the left,
+         messages with round avatars in the middle, the writing bar at the bottom. -->
+    <Grid IsVisible="{Binding IsChatOpen}" Background="{DynamicResource AppBackgroundBrush}" ZIndex="20" Focusable="True">
+      <Grid ColumnDefinitions="232,1,*">
+        <StackPanel Spacing="6" Margin="0,0,16,0">
+          <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12" Margin="8,0,0,10">
+            <Border Width="40" Height="40" CornerRadius="12" Background="{DynamicResource SoftBrush}">
+              <TextBlock Text="{Binding ChatCommunity.Initials, FallbackValue=?}" FontFamily="{StaticResource DisplayFont}" FontWeight="ExtraBold" FontSize="16"
+                         Foreground="{DynamicResource GoldTextBrush}" HorizontalAlignment="Center" VerticalAlignment="Center" />
             </Border>
-            <Grid Grid.Column="1" RowDefinitions="*,Auto,Auto" RowSpacing="10">
-              <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-                <StackPanel Spacing="8">
-                  <ItemsControl ItemsSource="{Binding ChatMessages}">
-                    <ItemsControl.ItemTemplate>
-                      <DataTemplate x:DataType="vm:CommunityMessageViewModel">
-                        <Border Classes="card" Padding="10" Background="{DynamicResource SurfaceBrush}">
-                          <StackPanel Spacing="4">
-                            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
-                              <TextBlock Text="{Binding Author}" FontWeight="SemiBold" />
-                              <TextBlock Grid.Column="1" Text="{Binding KeyShort}" Classes="quiet" FontSize="12" />
-                            </Grid>
-                            <TextBlock Text="{Binding Content}" TextWrapping="Wrap" />
-                            <TextBlock Text="{Binding Timestamp}" Classes="quiet" FontSize="12" HorizontalAlignment="Right" />
-                          </StackPanel>
-                        </Border>
-                      </DataTemplate>
-                    </ItemsControl.ItemTemplate>
-                  </ItemsControl>
-                  <StackPanel Spacing="6" IsVisible="{Binding HasNoChatMessages}">
-                    <TextBlock Text="{Binding ChatEmptyMessage}" Classes="muted" TextWrapping="Wrap" />
-                  </StackPanel>
-                </StackPanel>
-              </ScrollViewer>
-              <Grid Grid.Row="1" ColumnDefinitions="*,Auto" ColumnSpacing="8">
-                <TextBlock Text="{Binding ChatStatus}" IsVisible="{Binding HasChatStatus}"
-                           Foreground="{DynamicResource WarningBrush}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
-                <Button Grid.Column="1" Classes="secondary" VerticalAlignment="Top"
-                        Content="{Binding [Chat.RetryPolling], Source={x:Static services:LocalizationService.Instance}}"
-                        Command="{Binding RetryChatPollingCommand}" IsVisible="{Binding IsChatConnectionLost}"
-                        AutomationProperties.Name="{Binding [Chat.RetryPolling], Source={x:Static services:LocalizationService.Instance}}" />
-              </Grid>
-              <Grid Grid.Row="2" ColumnDefinitions="*,Auto" ColumnSpacing="8">
-                <TextBox Text="{Binding ChatDraft}" MaxLength="2000"
-                         PlaceholderText="{Binding [Chat.MessagePlaceholder], Source={x:Static services:LocalizationService.Instance}}"
-                         AutomationProperties.Name="{Binding [Chat.MessageLabel], Source={x:Static services:LocalizationService.Instance}}" />
-                <Button Grid.Column="1" Classes="primary" Content="{Binding [Chat.Send], Source={x:Static services:LocalizationService.Instance}}"
-                        Command="{Binding SendMessageCommand}" IsEnabled="{Binding CanSendMessage}" />
-              </Grid>
-            </Grid>
+            <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="1">
+              <TextBlock Text="{Binding ChatCommunity.Name, FallbackValue={x:Null}}" FontWeight="Bold" TextTrimming="CharacterEllipsis" />
+              <TextBlock Classes="small" Foreground="{DynamicResource SuccessBrush}" Text="{Binding ChatCommunity.MemberCountText, FallbackValue={x:Null}}" />
+            </StackPanel>
+            <Button Grid.Column="2" Classes="secondary" Width="32" Height="32" MinHeight="32" Padding="0" CornerRadius="10" HorizontalContentAlignment="Center"
+                    Command="{Binding CloseChatCommand}" ToolTip.Tip="{Binding [Chat.Close], Source={x:Static services:LocalizationService.Instance}}"
+                    AutomationProperties.Name="{Binding [Chat.Close], Source={x:Static services:LocalizationService.Instance}}">
+              <mi:MaterialIcon Kind="Close" Width="16" Height="16" />
+            </Button>
           </Grid>
+          <Border Height="1" Background="{DynamicResource LineBrush}" Margin="8,0,8,8" />
+          <TextBlock Classes="label" Margin="8,4,0,4" Text="{Binding [Chat.Channels.Header], Source={x:Static services:LocalizationService.Instance}}" />
+          <ListBox Classes="channels" ItemsSource="{Binding ChatChannels}" SelectedItem="{Binding SelectedChatChannel}"
+                   Background="Transparent" BorderThickness="0"
+                   AutomationProperties.Name="{Binding [Chat.Channels], Source={x:Static services:LocalizationService.Instance}}">
+            <ListBox.ItemTemplate>
+              <DataTemplate x:DataType="services:CommunityChannel">
+                <StackPanel Orientation="Horizontal" Spacing="10">
+                  <TextBlock Text="#" FontSize="17" FontWeight="Bold" Foreground="{DynamicResource QuietBrush}" VerticalAlignment="Center" />
+                  <TextBlock Text="{Binding Name, Converter={x:Static services:ChannelNameConverter.Instance}}" FontWeight="SemiBold" FontSize="15"
+                             TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                </StackPanel>
+              </DataTemplate>
+            </ListBox.ItemTemplate>
+          </ListBox>
+          <TextBlock Classes="small" Margin="8,10,0,0" Text="{Binding ChatDemoNotice}" IsVisible="{Binding IsDemoMode}" TextWrapping="Wrap" />
+        </StackPanel>
+        <Border Grid.Column="1" Background="{DynamicResource LineBrush}" />
+        <Grid Grid.Column="2" RowDefinitions="*,Auto,Auto" RowSpacing="10" Margin="24,0,0,0">
+          <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+            <StackPanel Spacing="20">
+              <ItemsControl ItemsSource="{Binding ChatMessages}">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="vm:CommunityMessageViewModel">
+                    <Grid ColumnDefinitions="Auto,*" ColumnSpacing="14" Margin="0,0,0,18">
+                      <Border Width="36" Height="36" CornerRadius="18" Background="{Binding AvatarBrush}" VerticalAlignment="Top">
+                        <TextBlock Text="{Binding Initial}" FontWeight="ExtraBold" Foreground="#1A1204" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                      </Border>
+                      <StackPanel Grid.Column="1" Spacing="3">
+                        <StackPanel Orientation="Horizontal" Spacing="10">
+                          <TextBlock Text="{Binding Author}" FontWeight="Bold" />
+                          <TextBlock Classes="small" Text="{Binding Timestamp}" VerticalAlignment="Center" />
+                          <TextBlock Classes="quiet" FontSize="11" Text="{Binding KeyShort}" VerticalAlignment="Center" />
+                        </StackPanel>
+                        <TextBlock Text="{Binding Content}" TextWrapping="Wrap" FontSize="15" />
+                      </StackPanel>
+                    </Grid>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+              <TextBlock Text="{Binding ChatEmptyMessage}" Classes="muted" TextWrapping="Wrap" IsVisible="{Binding HasNoChatMessages}" />
+            </StackPanel>
+          </ScrollViewer>
+          <Grid Grid.Row="1" ColumnDefinitions="*,Auto" ColumnSpacing="8">
+            <TextBlock Text="{Binding ChatStatus}" IsVisible="{Binding HasChatStatus}"
+                       Foreground="{DynamicResource WarningBrush}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
+            <Button Grid.Column="1" Classes="secondary sm" VerticalAlignment="Top"
+                    Content="{Binding [Chat.RetryPolling], Source={x:Static services:LocalizationService.Instance}}"
+                    Command="{Binding RetryChatPollingCommand}" IsVisible="{Binding IsChatConnectionLost}"
+                    AutomationProperties.Name="{Binding [Chat.RetryPolling], Source={x:Static services:LocalizationService.Instance}}" />
+          </Grid>
+          <Border Grid.Row="2" Background="{DynamicResource SurfaceBrush}" BorderBrush="{DynamicResource LineBrush}" BorderThickness="1" CornerRadius="16" Padding="8,8,8,8">
+            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+              <TextBox Text="{Binding ChatDraft}" MaxLength="2000" Background="Transparent" BorderThickness="0" MinHeight="40" VerticalContentAlignment="Center"
+                       PlaceholderText="{Binding [Chat.MessagePlaceholder], Source={x:Static services:LocalizationService.Instance}}"
+                       AutomationProperties.Name="{Binding [Chat.MessageLabel], Source={x:Static services:LocalizationService.Instance}}" />
+              <Button Grid.Column="1" Classes="primary" Width="44" Height="44" CornerRadius="12" Padding="0" HorizontalContentAlignment="Center"
+                      Command="{Binding SendMessageCommand}" IsEnabled="{Binding CanSendMessage}"
+                      ToolTip.Tip="{Binding [Chat.Send], Source={x:Static services:LocalizationService.Instance}}" AutomationProperties.Name="{Binding [Chat.Send], Source={x:Static services:LocalizationService.Instance}}">
+                <mi:MaterialIcon Kind="Send" Width="20" Height="20" />
+              </Button>
+            </Grid>
+          </Border>
         </Grid>
-      </Border>
+      </Grid>
     </Grid>
   </Grid>
 </UserControl>
