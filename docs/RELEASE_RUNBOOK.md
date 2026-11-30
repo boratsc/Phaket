@@ -6,7 +6,7 @@ gdy wydanie trzeba wycofać.
 
 **Każde uruchomienie workflow `Release` JEST wydaniem i wymaga wyraźnej zgody właściciela.**
 Push do `beta`/`main` i tagi również wymagają wyraźnej zgody; commity i push do gałęzi
-wersji `0.1-czeladzki-saturn` są dozwolone bez pytania (AGENTS.md). Deploy na **stage**
+wersji `0.2-dabrowska-sztygarka` są dozwolone bez pytania (AGENTS.md). Deploy na **stage**
 jest dozwolony bez każdorazowej zgody; **prod** (phaket.app / VPS OVH) — tylko za zgodą.
 
 ---
@@ -101,7 +101,7 @@ brak sekretów płatnych (release.yml, nagłówek sekcji „Konfiguracja”).
 - [ ] Zmienne `DEPLOY_HOST`, `DEPLOY_USER` ustawione
 - [ ] Klucz publiczny w `authorized_keys` na VPS
 - [ ] `~/PhaketServer` na VPS zawiera `scripts/server-deploy.py` i uruchomiony stack
-- [ ] CI (`desktop-ci.yml`) zielony na gałęzi `0.1-czeladzki-saturn`
+- [ ] CI (`desktop-ci.yml`) zielony na gałęzi `0.2-dabrowska-sztygarka`
 - [ ] Zgoda właściciela na wydanie
 
 ---
@@ -113,7 +113,7 @@ Kanał beta = wersja z przyrostkiem prerelease, np. `0.1.1-beta.1` (release.yml,
 
 ### 2.1 Uruchomienie
 
-1. GitHub → Actions → **Release** → *Run workflow* (branch: `0.1-czeladzki-saturn`).
+1. GitHub → Actions → **Release** → *Run workflow* (branch: `0.2-dabrowska-sztygarka`).
 2. Inputy:
    - `version`: np. `0.1.1-beta.1` (wymagany)
    - `channel`: `beta`
@@ -284,7 +284,7 @@ z paczek przebiegu.
 
 ### 4.1 Checklist przed
 
-- [ ] CI `desktop-ci.yml` zielony na `0.1-czeladzki-saturn`
+- [ ] CI `desktop-ci.yml` zielony na `0.2-dabrowska-sztygarka`
 - [ ] E2E beta (§3) zaliczone na Windows **i** Linux
 - [ ] wpisy Linear/Outline zaktualizowane o wynik testów
 - [ ] **wyraźna zgoda właściciela na prod**

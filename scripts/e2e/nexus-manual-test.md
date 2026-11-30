@@ -10,7 +10,7 @@ oraz `E2ENexusSettingsTests`). Ten dokument dotyczy wyłącznie części wymagaj
 
 ## 0. Przygotowanie
 
-1. Uruchom Phaket (build z gałęzi `0.1-czeladzki-saturn`).
+1. Uruchom Phaket (build z gałęzi `0.2-dabrowska-sztygarka`).
 2. Otwórz **Ustawienia → Nexus Mods**.
 3. Sprawdź, że widzisz trzy elementy: logowanie OAuth („Zaloguj przez Nexus”), pole **Klucz API Nexus**
    z przyciskiem **Sprawdź klucz** i link **Otwórz stronę API Access w serwisie nexusmods.com**.
