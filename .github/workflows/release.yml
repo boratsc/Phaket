@@ -299,6 +299,9 @@ jobs:
           SERVER_ROOT: ${{ env.SERVER_ROOT }}
         run: |
           set -euo pipefail
+          # Skrypt żyje w tym repo, a serwer ma tylko checkout PhaketServer: wysyłamy go przy każdym wydaniu.
+          rsync -az --mkpath -e "ssh -i ~/.ssh/deploy -o BatchMode=yes" scripts/server-deploy.py \
+            "$DEPLOY_USER@$DEPLOY_HOST:$SERVER_ROOT/scripts/server-deploy.py"
           ssh -i ~/.ssh/deploy -o BatchMode=yes "$DEPLOY_USER@$DEPLOY_HOST" \
             "python3 $SERVER_ROOT/scripts/server-deploy.py --channel $CHANNEL --stage-dir $SERVER_ROOT/staging" < /dev/null
           # Paczki i instalatory kanału (bez --delete: feed trzyma poprzednie wersje), bez SHA256SUMS.txt.
