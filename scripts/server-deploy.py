@@ -3,7 +3,7 @@
 # Na hoście serwera: paczki kanału -> wolumen releases_packages (serwuje nginx www pod
 # /releases/<kanał>/<os>), manifesty -> wolumen releases_manifests (czyta API).
 # Layout kanału jest tym, który serwuje nginx i ogłasza API: /releases/{channel}/{os}/File
-# (PhaketServer README, Releases.cs: downloadBaseUrl kończy się na /releases/).
+# (PhaketServer README, Releases.cs: downloadBaseUrl = /releases/{channel}/{os}/).
 #
 #   python3 scripts/server-deploy.py --channel beta --stage-dir ~/PhaketServer/staging            # przygotuj
 #   ... rsync paczek do <stage-dir>/{win,linux} i manifestów do <stage-dir>/manifests/ ...

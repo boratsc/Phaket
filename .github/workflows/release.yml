@@ -32,8 +32,8 @@
 # Struktura katalogów na serwerze (volumeny z PhaketServer/compose.yaml; kanon: README serwera):
 #   releases_packages:/usr/share/nginx/html/releases/<channel>/<os>/      ← paczki i Phaket-Setup.exe
 #   releases_manifests:/data/releases/releases.<channel>.<os>.json        ← czytane przez /api/releases
-#   Stąd URL pobrania = https://phaket.app/releases/<channel>/<os>/<File> (downloadBaseUrl kończy się
-#   na /releases/, więc File w manifeście MUSI być względne wobec katalogu kanału).
+#   Stąd URL pobrania = https://phaket.app/releases/<channel>/<os>/<File> (serwer ogłasza
+#   downloadBaseUrl = /releases/<channel>/<os>/, więc File w manifeście to sama nazwa pliku).
 # Volumeny Dockera nie są katalogami hosta: skrypty scripts/server-deploy.py kopiują pliki przez
 # `docker cp` w repozytorium serwera (~/PhaketServer), wykrywając kontenery przez `docker compose ps`
 # na usługi compose (paczki → www, manifesty → api; www nie montuje wolumenu manifestów). Plik
@@ -243,15 +243,15 @@ jobs:
           pattern: phaket-*
           merge-multiple: true
 
-      # Jedno źródło prawdy dla workflow i serwera: katalog paczek musi być katalogiem kanału,
-      # bo File w manifeście jest doklejane do downloadBaseUrl.
-      - name: Check the download base URL matches the channel
+      # Serwer ogłasza downloadBaseUrl = <baza>/<kanał>/<os>/, a server-deploy.py kopiuje paczki
+      # właśnie tam; baza musi być korzeniem /releases/, który serwuje nginx.
+      - name: Check the download base URL is the releases root
         env:
-          EXPECTED: https://phaket.app/releases/${{ inputs.channel }}/
+          EXPECTED: https://phaket.app/releases/
         run: |
           base=${DOWNLOAD_BASE_URL%/}
           [[ "$base/" == "$EXPECTED" ]] || {
-            echo "::error::DOWNLOAD_BASE_URL=$base/ nie jest katalogiem kanału ${{ inputs.channel }} ($EXPECTED)"; exit 1; }
+            echo "::error::DOWNLOAD_BASE_URL=$base/ nie jest korzeniem paczek ($EXPECTED)"; exit 1; }
 
       - name: Configure SSH
         env:
