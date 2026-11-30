@@ -9,6 +9,11 @@ namespace Phaket.Core.Omrl;
 // Declarative loader layout: differences between games are data, never Core code.
 public sealed record LoaderLayout(string Id, string Variant, IReadOnlyList<string> EntryFiles);
 
+// The game's own version read from its files (Unity: the bundle version inside globalgamemanagers).
+// The match is a candidate only: it names the manifest to fetch, and the fetched tree must equal
+// the installation before anything trusts it.
+public sealed record VersionProbe(string File, string Pattern);
+
 // PAK-157: the mod loader build a game installs per architecture: pinned URL and SHA-256, the
 // version the recipe names, the numeric version `requires.loaders` ranges match, and how many
 // archive folders wrap the files.
@@ -84,8 +89,38 @@ public sealed record GameDefinition(
     // Whether the game's catalog may ship full game packages (SusModder for Among Us), not only DLLs.
     bool FullGamePackages = false,
     // Per store, other ids the same game is listed under (an Epic catalog item id beside its app name).
-    IReadOnlyDictionary<string, IReadOnlyList<string>>? StoreAliases = null)
+    IReadOnlyDictionary<string, IReadOnlyList<string>>? StoreAliases = null,
+    VersionProbe? VersionProbe = null,
+    // Where the game's Epic manifests are published per version ("<epic app>_<version>.manifest").
+    string? EpicManifestMirror = null)
 {
+    // The version the files under root name, or null when the probe finds none (PAK-154 Epic pin).
+    public string? ProbeVersion(string root)
+    {
+        if (VersionProbe is null) return null;
+        try
+        {
+            var path = PathBoundary.Resolve(root, VersionProbe.File);
+            if (!File.Exists(path)) return null;
+            var regex = new System.Text.RegularExpressions.Regex(VersionProbe.Pattern, System.Text.RegularExpressions.RegexOptions.CultureInvariant,
+                TimeSpan.FromSeconds(2));
+            var chunk = new System.Text.StringBuilder();
+            foreach (var b in File.ReadAllBytes(path))
+            {
+                if (b is >= 32 and <= 126) { chunk.Append((char)b); continue; }
+                if (chunk.Length >= 4 && regex.Match(chunk.ToString()) is { Success: true } match) return match.Groups[1].Value;
+                chunk.Clear();
+            }
+            return chunk.Length >= 4 && regex.Match(chunk.ToString()) is { Success: true } last ? last.Groups[1].Value : null;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or PhaketException or ArgumentException
+            or System.Text.RegularExpressions.RegexMatchTimeoutException) { return null; }
+    }
+
+    // The Epic manifest file of one version: "<epic app id>_<version>.manifest".
+    public string? EpicManifestFor(string? version) =>
+        version is { Length: > 0 } && StoreIds?.GetValueOrDefault("epic") is { Length: > 0 } app ? $"{app}_{version}.manifest" : null;
+
     // The loader build for an architecture (the definition's default when none was probed).
     public LoaderArtifact? LoaderFor(string? arch) => Loaders?.FirstOrDefault(l => l.Arch == (arch ?? DefaultArch));
 
@@ -223,6 +258,8 @@ public static class GameDefinitionLoader
         public IReadOnlyDictionary<string, IReadOnlyList<LoaderLaunchRequirement>>? LoaderRequirements { get; init; }
         public bool FullGamePackages { get; init; }
         public IReadOnlyDictionary<string, IReadOnlyList<string>>? StoreAliases { get; init; }
+        public VersionProbe? VersionProbe { get; init; }
+        public string? EpicManifestMirror { get; init; }
     }
 
     private sealed record DetectionDto
@@ -254,7 +291,7 @@ public static class GameDefinitionLoader
             dto.Platforms, dto.DefaultArch, dto.Sources, dto.SavePaths, ValidatedIsolation(dto.SavesIsolation),
             ValidatedLocations(dto.SaveLocations), ValidatedParallelLaunch(dto.ParallelLaunch),
             PlainNames(dto.NativeExecutables), PlainNames(dto.LoaderLaunchers), dto.StoreDepots,
-            dto.Loaders, dto.LoaderRequirements, dto.FullGamePackages, dto.StoreAliases);
+            dto.Loaders, dto.LoaderRequirements, dto.FullGamePackages, dto.StoreAliases, dto.VersionProbe, dto.EpicManifestMirror);
     }
 
     // A file name in the game's root, never a path that could leave it.

@@ -60,6 +60,13 @@ loaderRequirements:
     - kind: dll-override
       name: winhttp.dll
       value: n,b
+# PAK-154: the installed Epic build is named by the Unity bundle version in globalgamemanagers
+# (the same reading SUSModder uses); its manifest is fetched from the community mirror by that
+# version and only trusted when the fetched tree equals the installation.
+versionProbe:
+  file: Among Us_Data/globalgamemanagers
+  pattern: "\\b(\\d{4}\\.\\d{1,2}\\.\\d{1,2})\\b(?!f)"
+epicManifestMirror: https://github.com/whichtwix/Data/raw/master/epic/manifests/
 # The SusModder catalog ships full game packages for this game, not only plugin DLLs.
 fullGamePackages: true
 loaderLayouts:

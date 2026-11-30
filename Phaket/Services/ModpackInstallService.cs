@@ -69,14 +69,19 @@ public sealed class ModpackInstallService : IModpackInstallService
     private readonly GitHubReleaseService? githubService;
     private readonly SteamCredentialStore steamCredentials;
     private readonly Func<DepotPrompt, CancellationToken, Task<string>>? steamPrompt;
+    // PAK-154: legendary signs in with the user's Epic account to fetch a pinned Epic manifest.
+    private readonly Func<CancellationToken, Task<LegendaryTokens>>? epicTokens;
 
-    public ModpackInstallService() : this(DefaultAppDataRoot()) { }
+    public ModpackInstallService() : this(DefaultAppDataRoot(),
+        epicTokens: LegendaryTokenProvider.From(new Phaket.Core.Accounts.EpicAccountService())) { }
 
     internal ModpackInstallService(string appDataRoot, ModpackSourceInstaller? sourceInstaller = null,
         ICatalogTransport? catalogTransport = null, IPackageTransport? packageTransport = null,
         GitHubReleaseService? githubService = null, SteamCredentialStore? steamCredentials = null,
-        Func<DepotPrompt, CancellationToken, Task<string>>? steamPrompt = null)
+        Func<DepotPrompt, CancellationToken, Task<string>>? steamPrompt = null,
+        Func<CancellationToken, Task<LegendaryTokens>>? epicTokens = null)
     {
+        this.epicTokens = epicTokens;
         this.appDataRoot = Path.GetFullPath(appDataRoot);
         this.sourceInstaller = sourceInstaller ?? new ModpackSourceInstaller(packageTransport);
         this.catalogTransport = catalogTransport;
@@ -380,6 +385,9 @@ public sealed class ModpackInstallService : IModpackInstallService
     // are all "no pin": the fetch is refused instead of downloading another depot's build.
     private static FetchPin? PinOf(InstallationChoice selected, InstalledVersion installed)
     {
+        // Epic pins the manifest file of the version; there is no depot.
+        if (selected.Store == "epic")
+            return installed.ManifestIds.FirstOrDefault() is { Length: > 0 } epicManifest ? new FetchPin("", epicManifest) : null;
         if (selected.Store != "steam" || installed.Depots is not { Count: > 0 } depots) return null;
         var named = installed.DepotIds.Distinct(StringComparer.Ordinal).ToArray();
         if (named.Length != 1) return null;
@@ -484,7 +492,8 @@ public sealed class ModpackInstallService : IModpackInstallService
         var prompt = steamPrompt ?? ((p, ct) => SteamPromptViewModel.Shared.RequestAsync(p, ct, ui));
         var source = BaseGameSourceOverride ?? new ToolBaseGameSource(steamCredentials: steamCredentials,
             steamPrompt: prompt, mobileConfirmation: SteamPromptViewModel.MobileConfirmationSink(),
-            steamAppId: game.Definition.StoreIds?.GetValueOrDefault("steam"), steamDepotId: game.Definition.StoreDepots?.GetValueOrDefault("steam"), epicAppId: game.Definition.StoreIds?.GetValueOrDefault("epic"),
+            steamAppId: game.Definition.StoreIds?.GetValueOrDefault("steam"), steamDepotId: game.Definition.StoreDepots?.GetValueOrDefault("steam"), epicAppId: game.Definition.StoreIds?.GetValueOrDefault("epic"), epicManifestMirror: game.Definition.EpicManifestMirror,
+            epicTokens: epicTokens, epicManifestHashes: pack.Game?.ManifestHashes,
             // The fetch fills the first half of the bar ("downloading"); checking and the package follow.
             progress: progress is null ? null : new Progress<double>(share => progress.Report(share * 0.5)));
         var failure = await Task.Run(async () =>
@@ -831,8 +840,9 @@ public sealed class ModpackInstallService : IModpackInstallService
     // depot manifests actually on disk. Nothing else names a version; no version is guessed.
     // PAK-154: the build an installation is, read from its own appmanifest only (store, build id,
     // every installed depot with its manifest). This is what a published pack pins.
-    public static ModpackGamePin? GamePinOf(string gameId, InstallationChoice? selected)
+    public static ModpackGamePin? GamePinOf(string gameId, InstallationChoice? selected, string? vanillaCacheRoot = null)
     {
+        if (selected is { Store: "epic" }) return EpicPinOf(gameId, selected, vanillaCacheRoot);
         if (selected is null || selected.Store != "steam") return null;
         try
         {
@@ -851,8 +861,31 @@ public sealed class ModpackInstallService : IModpackInstallService
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or FormatException) { return null; }
     }
 
+    // PAK-154: an Epic installation names its version in its own files (the definition's probe);
+    // that version names the manifest. Only a fetched tree equal to the installation is trusted.
+    private static ModpackGamePin? EpicPinOf(string gameId, InstallationChoice selected, string? vanillaCacheRoot)
+    {
+        var definition = GameDefinitions.LoadAll().FirstOrDefault(game => game.Slug == gameId);
+        if (definition?.EpicManifestFor(definition.ProbeVersion(selected.RootPath)) is not { } manifest) return null;
+        // The manifest this client fetched and verified for that version, when it is in the cache.
+        string[]? hashes = null;
+        if (vanillaCacheRoot is not null)
+        {
+            var path = Path.Combine(vanillaCacheRoot, gameId, "epic", "manifests", manifest);
+            try { if (File.Exists(path)) hashes = [Convert.ToHexStringLower(SHA256.HashData(File.ReadAllBytes(path)))]; }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        }
+        return new ModpackGamePin("epic", "", [], [manifest], hashes);
+    }
+
     private InstalledVersion? InstalledVersionFor(string gameId, InstallationChoice selected)
     {
+        if (selected.Store == "epic")
+        {
+            var definition = GameDefinitions.LoadAll().FirstOrDefault(game => game.Slug == gameId);
+            var version = definition?.ProbeVersion(selected.RootPath);
+            return definition?.EpicManifestFor(version) is { } manifest ? new(version!, "", [manifest], null, []) : null;
+        }
         if (selected.Store != "steam") return null;
         try
         {

@@ -22,12 +22,22 @@ public sealed class ModpackMod
 
 public sealed record ModpackDepotPin(string Id, string ManifestId);
 
-public sealed record ModpackGamePin(string Store, string BuildId, IReadOnlyList<ModpackDepotPin> Depots)
+// PAK-154: Steam pins a build id with its depot manifests; Epic pins the manifest file(s) of the
+// version (with the SHA-256 of each file when the author's client verified it).
+public sealed record ModpackGamePin(string Store, string BuildId, IReadOnlyList<ModpackDepotPin> Depots,
+    IReadOnlyList<string>? Manifests = null, IReadOnlyList<string>? ManifestSha256 = null)
 {
-    // The same build: store, build id and every depot manifest.
+    // The same build: store, build id and every depot manifest (Steam) or every manifest file (Epic).
     public bool SameBuild(ModpackGamePin other) =>
         Store == other.Store && BuildId == other.BuildId
-        && Depots.OrderBy(d => d.Id, StringComparer.Ordinal).SequenceEqual(other.Depots.OrderBy(d => d.Id, StringComparer.Ordinal));
+        && Depots.OrderBy(d => d.Id, StringComparer.Ordinal).SequenceEqual(other.Depots.OrderBy(d => d.Id, StringComparer.Ordinal))
+        && (Manifests ?? []).Order(StringComparer.Ordinal).SequenceEqual((other.Manifests ?? []).Order(StringComparer.Ordinal));
+
+    // The SHA-256 the pin names for each manifest file (Epic), to check a downloaded manifest.
+    public IReadOnlyDictionary<string, string> ManifestHashes =>
+        Manifests is { } files && ManifestSha256 is { } hashes && files.Count == hashes.Count
+            ? files.Zip(hashes).ToDictionary(p => p.First, p => p.Second, StringComparer.Ordinal)
+            : new Dictionary<string, string>(StringComparer.Ordinal);
 }
 
 public sealed class ModpackDefinition

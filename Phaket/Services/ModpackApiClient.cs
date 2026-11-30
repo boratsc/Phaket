@@ -127,11 +127,25 @@ public sealed class ModpackApiClient : IModpackApiClient, IDisposable
     {
         // PAK-154: a pinned pack goes out as schema 2 with its game build. A server from before the
         // pin refuses the unknown field; the pack is then published as schema 1, as it was before.
-        if (package.Game is null) return await PublishSnapshotAsync(package, slug, createNew, pin: false, cancellationToken);
-        try { return await PublishSnapshotAsync(package, slug, createNew, pin: true, cancellationToken); }
-        catch (ModpackPublishException ex) when (ex.Status == 400 && ex.Code is "PACKAGE_SCHEMA_UNSUPPORTED" or "INVALID_PACKAGE")
-        { return await PublishSnapshotAsync(package, slug, createNew, pin: false, cancellationToken); }
+        // Most precise first: the pin with its manifest hashes (Epic), the pin alone, then schema 1.
+        var levels = package.Game is null ? [PinLevel.None]
+            : package.Game.ManifestSha256 is { Count: > 0 } ? new[] { PinLevel.WithHashes, PinLevel.Pin, PinLevel.None }
+            : [PinLevel.Pin, PinLevel.None];
+        for (int i = 0; ; i++)
+        {
+            try { return await PublishSnapshotAsync(package, slug, createNew, levels[i], cancellationToken); }
+            catch (ModpackPublishException ex) when (i + 1 < levels.Length && ex.Status == 400 && ex.Code is "PACKAGE_SCHEMA_UNSUPPORTED" or "INVALID_PACKAGE") { }
+        }
     }
+
+    private enum PinLevel { None, Pin, WithHashes }
+
+    // Steam: build id + depot manifests. Epic: the manifest file(s), with their SHA-256 when asked.
+    private static object GameNode(ModpackGamePin game, bool withHashes) => game.Store == "epic"
+        ? withHashes && game.ManifestSha256 is { Count: > 0 } hashes
+            ? new { store = game.Store, manifests = game.Manifests ?? [], manifestSha256 = hashes }
+            : new { store = game.Store, manifests = game.Manifests ?? [] }
+        : new { store = game.Store, buildId = game.BuildId, depots = game.Depots.Select(d => new { id = d.Id, manifestId = d.ManifestId }).ToArray() };
 
     // PAK-160: the owner withdraws a package it published (signed by the same device key, empty body).
     public async Task WithdrawAsync(string slug, CancellationToken cancellationToken = default)
@@ -151,9 +165,10 @@ public sealed class ModpackApiClient : IModpackApiClient, IDisposable
             throw new ModpackPublishException((int)response.StatusCode, await ErrorCodeAsync(response, cancellationToken));
     }
 
-    private async Task<ModpackPublishResult> PublishSnapshotAsync(ModpackDefinition package, string slug, bool createNew, bool pin,
+    private async Task<ModpackPublishResult> PublishSnapshotAsync(ModpackDefinition package, string slug, bool createNew, PinLevel level,
         CancellationToken cancellationToken)
     {
+        bool pin = level != PinLevel.None;
         ArgumentNullException.ThrowIfNull(package);
         if (signer is null) throw new InvalidOperationException("A registered-device signer is required to publish packages.");
         if (!ValidSlug(slug) || !ValidPackage(package)) throw new ArgumentException("Invalid package publication request.", nameof(package));
@@ -164,9 +179,7 @@ public sealed class ModpackApiClient : IModpackApiClient, IDisposable
         var snapshot = new
         {
             schemaVersion = pin ? 2 : 1,
-            game = pin && package.Game is { } game
-                ? new { store = game.Store, buildId = game.BuildId, depots = game.Depots.Select(d => new { id = d.Id, manifestId = d.ManifestId }).ToArray() }
-                : null,
+            game = pin && package.Game is { } game ? GameNode(game, level == PinLevel.WithHashes) : null,
             items = package.Items.Select(item => new
             {
                 modName = item.Name,
@@ -357,6 +370,21 @@ public sealed class ModpackApiClient : IModpackApiClient, IDisposable
     private static ModpackGamePin? ParsePin(JsonElement snapshot)
     {
         if (!snapshot.TryGetProperty("game", out var game) || game.ValueKind != JsonValueKind.Object) return null;
+        if (GetString(game, "store") == "epic")
+        {
+            // An Epic pin names the manifest file(s) of the version and optionally their SHA-256.
+            if (!game.TryGetProperty("manifests", out var files) || files.ValueKind != JsonValueKind.Array) return null;
+            var manifests = files.EnumerateArray().Select(f => f.ValueKind == JsonValueKind.String ? f.GetString() : null).ToList();
+            if (manifests.Count == 0 || manifests.Any(m => m is null || !Regex.IsMatch(m, "^[a-f0-9]{32}_[0-9.]+\\.manifest$", RegexOptions.CultureInvariant)))
+                return null;
+            List<string>? hashes = null;
+            if (game.TryGetProperty("manifestSha256", out var sums) && sums.ValueKind == JsonValueKind.Array)
+            {
+                hashes = sums.EnumerateArray().Select(h => h.ValueKind == JsonValueKind.String ? h.GetString() ?? "" : "").ToList();
+                if (hashes.Count != manifests.Count || hashes.Any(h => !Regex.IsMatch(h, "^[a-fA-F0-9]{64}$", RegexOptions.CultureInvariant))) hashes = null;
+            }
+            return new ModpackGamePin("epic", "", [], manifests!, hashes);
+        }
         if (GetString(game, "store") is not { } store || GetString(game, "buildId") is not { } build || !build.All(char.IsAsciiDigit)
             || !game.TryGetProperty("depots", out var depots) || depots.ValueKind != JsonValueKind.Array) return null;
         var list = new List<ModpackDepotPin>();

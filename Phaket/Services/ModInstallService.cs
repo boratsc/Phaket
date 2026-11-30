@@ -536,7 +536,7 @@ public sealed class ModInstallService
                     baseGameSource ?? new ToolBaseGameSource(steamCredentials: steamCredentials,
                         steamPrompt: steamPrompt, epicTokens: epicTokens,
                         mobileConfirmation: steamMobileConfirmation,
-                        steamAppId: definition.StoreIds?.GetValueOrDefault("steam"), steamDepotId: definition.StoreDepots?.GetValueOrDefault("steam"), epicAppId: definition.StoreIds?.GetValueOrDefault("epic")),
+                        steamAppId: definition.StoreIds?.GetValueOrDefault("steam"), steamDepotId: definition.StoreDepots?.GetValueOrDefault("steam"), epicAppId: definition.StoreIds?.GetValueOrDefault("epic"), epicManifestMirror: definition.EpicManifestMirror),
                     VanillaCacheRoot: vanillaCacheRoot,
                     InstallationId: plan.InstallationRef);
                 activeAttempt = (ctx, new ExecutionJournal(ExecutionJournal.CurrentSchemaVersion, "", "", JournalState.Approved, []));

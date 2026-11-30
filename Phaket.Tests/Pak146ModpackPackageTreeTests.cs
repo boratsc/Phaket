@@ -419,6 +419,32 @@ public sealed class Pak146ModpackPackageTreeTests : IDisposable
         Assert.DoesNotContain("Catalog.InstallUnpinnedBuild", local.Warnings);
     }
 
+    // PAK-154 Epic: an Epic installation's version comes from its files; the plan names the exact
+    // manifest of that version, and a pack pinned to another manifest is refused.
+    [Fact]
+    public async Task An_epic_installation_is_pinned_by_the_manifest_of_its_own_version()
+    {
+        var epicRoot = Path.Combine(root, "epic", "Among Us");
+        Directory.CreateDirectory(Path.Combine(epicRoot, "Among Us_Data"));
+        File.WriteAllBytes(Path.Combine(epicRoot, "Among Us_Data", "globalgamemanagers"),
+            System.Text.Encoding.ASCII.GetBytes("\0\0Among Us 2024.11.26\0\0"));
+        File.Copy(Path.Combine(VanillaRoot, "Among Us.exe"), Path.Combine(epicRoot, "Among Us.exe"));
+        var game = new GameCatalogItem(GameDefinitions.LoadAll().Single(item => item.Slug == GameId), "", "") { EpicInstallPath = epicRoot };
+        game.SelectedInstallation = game.AvailableInstallations.Single(i => i.Store == "epic");
+        const string manifest = "963137e4c29d4c79a81323b8fab03a40_2024.11.26.manifest";
+
+        var plan = await Service().PrepareAsync(game, Pack(), TestContext.Current.CancellationToken);
+        Assert.Null(plan.BlockReason);
+        Assert.True(plan.BaseFetchRequired);
+        Assert.Equal(("epic", "2024.11.26", manifest), (plan.BaseStore, plan.BaseVersion, plan.BaseManifestId));
+        Assert.Equal(new ModpackGamePin("epic", "", [], [manifest]).Manifests,
+            ModpackInstallService.GamePinOf(GameId, game.SelectedInstallation)!.Manifests);
+
+        var other = Pack();
+        other.Game = new ModpackGamePin("epic", "", [], ["963137e4c29d4c79a81323b8fab03a40_2024.10.29.manifest"]);
+        Assert.Equal("Catalog.InstallBuildMismatch", (await Service().PrepareAsync(game, other, TestContext.Current.CancellationToken)).BlockReason);
+    }
+
     [Fact]
     public async Task Unknown_installation_has_no_version_and_is_never_guessed()
     {

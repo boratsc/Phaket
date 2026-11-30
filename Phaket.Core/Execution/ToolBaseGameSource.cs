@@ -28,6 +28,10 @@ public sealed class ToolBaseGameSource : IBaseGameSource
     private readonly string? steamAppId;
     private readonly string? steamDepotId;
     private readonly string? epicAppId;
+    // PAK-154/157: the game's manifest mirror (definition) and the SHA-256 a pinned pack names per
+    // manifest file; a downloaded manifest that differs is refused before legendary sees it.
+    private readonly string? epicManifestMirror;
+    private readonly IReadOnlyDictionary<string, string>? epicManifestHashes;
     private readonly IProgress<double>? progress;
     private readonly Func<DepotPrompt, CancellationToken, Task<string>>? steamPrompt;
     private readonly Func<CancellationToken, Task<LegendaryTokens>>? epicTokens;
@@ -42,9 +46,12 @@ public sealed class ToolBaseGameSource : IBaseGameSource
         Func<CancellationToken, Task<LegendaryTokens>>? epicTokens = null,
         IDepotProcessRunner? runner = null, string? legendaryConfigRoot = null, string? settingsPath = null,
         IProgress<string?>? mobileConfirmation = null, string? steamAppId = null, IProgress<double>? progress = null,
-        string? steamDepotId = null, string? epicAppId = null)
+        string? steamDepotId = null, string? epicAppId = null, string? epicManifestMirror = null,
+        IReadOnlyDictionary<string, string>? epicManifestHashes = null)
     {
         this.epicAppId = epicAppId;
+        this.epicManifestMirror = epicManifestMirror;
+        this.epicManifestHashes = epicManifestHashes;
         this.steamAppId = steamAppId;
         this.steamDepotId = steamDepotId;
         this.progress = progress;
@@ -239,13 +246,24 @@ public sealed class ToolBaseGameSource : IBaseGameSource
         var manifestDir = Path.Combine(targetDirectory, "..", "..", "manifests");
         Directory.CreateDirectory(manifestDir);
         var manifestPath = Path.Combine(manifestDir, manifestFile);
+        if (string.IsNullOrWhiteSpace(epicManifestMirror) || !epicManifestMirror.StartsWith("https://", StringComparison.Ordinal))
+            return BaseGamePrepareResult.Fail(ErrorCodes.BaseGameManifestMissing, ("version", version));
         try
         {
             using var http = new HttpClient { Timeout = TimeSpan.FromMinutes(5) };
-            using var response = await http.GetAsync(BaseGameToolArguments.EpicManifestMirror + Uri.EscapeDataString(manifestFile), ct);
+            using var response = await http.GetAsync(epicManifestMirror.TrimEnd('/') + "/" + Uri.EscapeDataString(manifestFile), ct);
             if (!response.IsSuccessStatusCode)
                 return BaseGamePrepareResult.Fail(ErrorCodes.BaseGameToolFailed, ("detail", $"epic manifest download failed: {(int)response.StatusCode}"));
-            File.WriteAllBytes(manifestPath, await response.Content.ReadAsByteArrayAsync(ct));
+            var bytes = await response.Content.ReadAsByteArrayAsync(ct);
+            // An empty file is no manifest (SUSModder's rule too); a pinned hash must match exactly.
+            if (bytes.Length == 0)
+                return BaseGamePrepareResult.Fail(ErrorCodes.BaseGameToolFailed, ("detail", "epic manifest is empty"));
+            if (epicManifestHashes?.GetValueOrDefault(manifestFile) is { } expected
+                && !string.Equals(expected, Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(bytes)), StringComparison.OrdinalIgnoreCase))
+                return BaseGamePrepareResult.Fail(ErrorCodes.BaseGameToolFailed, ("detail", "epic manifest does not match the pinned SHA-256"));
+            var temp = manifestPath + ".tmp";
+            File.WriteAllBytes(temp, bytes);
+            File.Move(temp, manifestPath, overwrite: true);
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException && !ct.IsCancellationRequested)
         { return BaseGamePrepareResult.Fail(ErrorCodes.BaseGameToolFailed, ("detail", $"epic manifest download failed: {ex.Message}")); }

@@ -207,7 +207,6 @@ public static class VanillaCache
 // id, legendary with a manifest FILE (the Epic community mirror provides them).
 public static class BaseGameToolArguments
 {
-    public const string EpicManifestMirror = "https://github.com/whichtwix/Data/raw/master/epic/manifests/";
 
     // PAK-156: the app and its depot always come from the game definition. There is no default
     // game: a missing id used to fetch Among Us files for any game (live 2026-11-30, Valheim).

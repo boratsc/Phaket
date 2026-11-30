@@ -443,6 +443,40 @@ public sealed class DeviceKeyTests
         finally { if (Directory.Exists(root)) Directory.Delete(root, true); }
     }
 
+    // PAK-154 Epic: the pin goes out with its manifest hashes; a server without that field gets the
+    // pin alone, and one without pins at all gets schema 1.
+    [Fact]
+    public async Task An_epic_pin_falls_back_from_hashes_to_the_pin_to_schema_one()
+    {
+        string root = TestAccounts.TempPath();
+        Directory.CreateDirectory(root);
+        try
+        {
+            var secretStore = new MemorySecretStore();
+            await secretStore.SetAsync(DeviceKeyStore.SecretKey, new byte[32], cancellationToken: TestContext.Current.CancellationToken);
+            var keys = new DeviceKeyStore(secretStore, Path.Combine(root, "settings.json"));
+            int calls = 0;
+            var capture = new CaptureHandler((_, _) => Task.FromResult(++calls < 3
+                ? new HttpResponseMessage(HttpStatusCode.BadRequest) { Content = new StringContent("""{"error":{"code":"INVALID_PACKAGE"}}""", Encoding.UTF8, "application/json") }
+                : JsonResponse("""{"slug":"e","version":1}""")));
+            using var api = new ModpackApiClient(new HttpClient(capture) { BaseAddress = new Uri("https://api.example.test/") }, root,
+                new DeviceKeySigner(keys, registerBeforeSigning: false));
+            var pack = new ModpackDefinition
+            {
+                Name = "E", GameId = "among-us",
+                Game = new ModpackGamePin("epic", "", [], ["963137e4c29d4c79a81323b8fab03a40_2024.11.26.manifest"], [new string('b', 64)]),
+                Items = [new ModpackMod { Name = "T", Version = "1", Source = "thunderstore", ModId = "11111111-1111-4111-8111-111111111111" }]
+            };
+            await api.PublishAsync(pack, "e", true, TestContext.Current.CancellationToken);
+            JsonElement Snapshot(int i) => JsonDocument.Parse(capture.Requests[i].Body).RootElement.GetProperty("snapshot");
+            Assert.True(Snapshot(0).GetProperty("game").TryGetProperty("manifestSha256", out _));
+            Assert.Equal("epic", Snapshot(1).GetProperty("game").GetProperty("store").GetString());
+            Assert.False(Snapshot(1).GetProperty("game").TryGetProperty("manifestSha256", out _));
+            Assert.False(Snapshot(2).TryGetProperty("game", out _));
+        }
+        finally { if (Directory.Exists(root)) Directory.Delete(root, true); }
+    }
+
     [Fact]
     public async Task Unavailable_key_store_stops_signed_publish_before_any_http()
     {

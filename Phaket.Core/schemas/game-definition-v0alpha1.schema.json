@@ -12,6 +12,11 @@
     "storeIds": { "type": "object", "additionalProperties": { "type": "string" } },
     "storeDepots": { "type": "object", "additionalProperties": { "type": "string", "pattern": "^[0-9]+$" } },
     "fullGamePackages": { "type": "boolean" },
+    "versionProbe": {
+      "type": "object", "additionalProperties": false, "required": ["file", "pattern"],
+      "properties": { "file": { "type": "string", "minLength": 1 }, "pattern": { "type": "string", "minLength": 1 } }
+    },
+    "epicManifestMirror": { "type": "string", "pattern": "^https://" },
     "storeAliases": { "type": "object", "additionalProperties": { "type": "array", "items": { "type": "string", "minLength": 1 } } },
     "loaders": {
       "type": "array",

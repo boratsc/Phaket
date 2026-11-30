@@ -124,6 +124,24 @@ public sealed class ModpackCatalogTests
         finally { if (Directory.Exists(root)) Directory.Delete(root, true); }
     }
 
+    // PAK-154 Epic: an Epic pin names the manifest file(s) and, when known, their SHA-256.
+    [Fact]
+    public async Task Api_client_reads_an_epic_manifest_pin()
+    {
+        var root = TestAccounts.TempPath();
+        try
+        {
+            var sha = new string('a', 64);
+            var body = """{"slug":"e","gameId":"among-us","name":"E","author":"A","description":"","version":1,"snapshot":{"schemaVersion":2,"game":{"store":"epic","manifests":["963137e4c29d4c79a81323b8fab03a40_2024.11.26.manifest"],"manifestSha256":["SHA"]},"items":[{"modName":"T","modVersion":"1","source":"thunderstore","modId":"11111111-1111-4111-8111-111111111111"}]}}""".Replace("SHA", sha);
+            var handler = new StubHandler(_ => new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(body, Encoding.UTF8, "application/json") });
+            using var http = new HttpClient(handler) { BaseAddress = new Uri("https://catalog.test") };
+            var pin = (await new ModpackApiClient(http, root).GetAsync("e", TestContext.Current.CancellationToken))!.Game!;
+            Assert.Equal("epic", pin.Store);
+            Assert.Equal(sha, pin.ManifestHashes["963137e4c29d4c79a81323b8fab03a40_2024.11.26.manifest"]);
+        }
+        finally { if (Directory.Exists(root)) Directory.Delete(root, true); }
+    }
+
     [Fact]
     public async Task Api_client_parses_and_offline_uses_last_search_response()
     {

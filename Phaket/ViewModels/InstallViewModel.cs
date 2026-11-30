@@ -306,7 +306,7 @@ public partial class InstallViewModel : ViewModelBase
                     new ToolBaseGameSource(steamCredentials: new SteamCredentialStore(),
                         steamPrompt: (p, ct) => SteamPromptViewModel.Shared.RequestAsync(p, ct, promptContext),
                         mobileConfirmation: SteamPromptViewModel.MobileConfirmationSink(),
-                        steamAppId: definition.StoreIds?.GetValueOrDefault("steam"), steamDepotId: definition.StoreDepots?.GetValueOrDefault("steam"), epicAppId: definition.StoreIds?.GetValueOrDefault("epic")),
+                        steamAppId: definition.StoreIds?.GetValueOrDefault("steam"), steamDepotId: definition.StoreDepots?.GetValueOrDefault("steam"), epicAppId: definition.StoreIds?.GetValueOrDefault("epic"), epicManifestMirror: definition.EpicManifestMirror),
                     InstallationId: installationId));
                 var reporter = new Progress<InstallProgress>(p => Dispatcher.UIThread.Post(() =>
                 {
