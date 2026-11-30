@@ -1,221 +1,190 @@
-# Phaket Desktop
+<p align="center">
+  <img src="Phaket/Assets/brand/phaket-sygnet-512.png" alt="Phaket" width="128">
+</p>
 
-Aplikacja desktopowa **Phaket** (.NET 10 + Avalonia 12.1.6) na Windows i Linux.
-**Wydanie 0.1.0 „Czeladzki Saturn”** — lokalny, bezpieczny silnik modowania z wizualnym
-edytorem przepisów (Recipe Studio) oraz elementami MVP: katalog buildów, graf
-zależności, współdzielenie profili, zgłaszanie kompatybilności, wiedza ProtonDB
-i logowanie Discord.
+<h1 align="center">Phaket</h1>
 
-> PoC potwierdza *uniwersalność i bezpieczeństwo* lokalnego modowania, nie liczbę
-> obsługiwanych gier. Zestaw testowy: Among Us (Unity IL2CPP) i Valheim (Unity Mono).
-> Czat i konta online to MVP 0.1 — poza zakresem PoC.
+<p align="center">
+  <strong>Mody do gier bez grzebania w plikach gry.</strong><br>
+  Paczki modów w osobnej piaskownicy, czysta gra zawsze obok, wersja gry dobrana do moda.
+</p>
 
-## Zakres PoC
+<p align="center">
+  <a href="https://github.com/boratsc/Phaket/releases">⬇️ Pobierz</a> ·
+  <a href="https://discord.com/channels/1325448057017466930/1518306984468680824">💬 Zgłoś błąd (Discord)</a> ·
+  <a href="docs/DEVELOPMENT.md">🛠️ Dla deweloperów</a>
+</p>
 
-**Silnik przepisów OMRL** (`Phaket.Core`):
-- parser YAML/JSON + JSON Schema + walidator semantyczny (zamknięty katalog operacji),
-- deterministyczny planner (dry-run, `OperationPlan` bez mutacji),
-- transakcyjny executor: journal przed mutacjami, atomowe zapisy, staging, rollback,
-  wznowienie po awarii z detekcją rozbieżności,
-- model własności zasobów (odinstalowanie moda A nie niszczy zmian moda B),
-- bezpieczeństwo: granice ścieżek (także symlinki), zip-slip, bomby dekompresyjne,
-  weryfikacja SHA-256, allowlista źródeł.
+> ⚠️ **Wczesna alpha (0.1.0-beta.1).** Phaket jest świeży i będzie się zmieniał. Spodziewaj się błędów
+> i braków; nic z Twojej gry nie jest zmieniane bez planu i zgody (patrz niżej), ale to wciąż wczesna wersja.
 
-**UI (zgodny z makietami `phaket_makiety_v1`):**
-- Biblioteka gier (karty z okładkami, „Graj" 1 klik przez `steam://rungameid`),
-- Widok gry (hero, status, Graj/Instaluj/Mody/Kopia/Szczegóły),
-- Mody, Profile, Kopie zapasowe, Kompatybilność (ProtonDB), Instalacja (stepper),
-- Recipe Studio (round-trip YAML ↔ model, walidacja, podgląd planu),
-- Ustawienia (język pl-PL/en), Pomoc, Konto (logowanie Discord).
+---
 
-Okładki i hero gier: oficjalne grafiki Steam CDN (`library_600x900_2x`, `library_hero`),
-prawa autorskie wydawców (Innersloth / Iron Gate Studio), wyświetlanie w launcherze.
-Na przyszłość: SteamGridDB / IGDB / RAWG (klucze API) dla gier spoza Steam.
+## Czym jest Phaket?
 
-**Elementy MVP:**
-- katalog buildów z backendu (offline-honest, tylko metadane),
-- graf zależności (przechodniość, cykle, konflikty),
-- współdzielenie profili (export/import z podglądem diff; import tworzy szkic),
-- zgłaszanie kompatybilności (zaufane/niezaufane rozdzielone),
-- import zrzutu ProtonDB (ODbL), bezpieczne opcje uruchomienia (plan → zgoda → backup → cofnij),
-- logowanie Discord (OAuth2 + PKCE, publiczny klient bez sekretu w aplikacji; client_id
-  z publicznego config Clair; tokeny szyfrowane: Windows DPAPI / Linux AES-GCM).
+Phaket to aplikacja desktopowa dla graczy, którzy chcą grać z modami, a nie naprawiać grę.
+Widzi Twoją bibliotekę **Steam** i **Epic Games**, składa z modów **paczkę** i uruchamia ją
+**obok** oryginalnej gry. Katalog gry zostaje nietknięty, więc czysta wersja zawsze działa
+tak jak dotąd, a gdy coś pójdzie nie tak, wystarczy wybrać „Czysta gra".
 
-## Wymagania
+<p align="center">
+  <img src="docs/images/gry.webp" alt="Biblioteka gier w Phaket" width="760"><br>
+  <em>Biblioteka: Twoje gry w jednym miejscu</em>
+</p>
 
-- [.NET SDK 10](https://dotnet.microsoft.com/download/dotnet/10.0)
-- Windows 10/11 albo Linux z sesją X11/XWayland (natywny Wayland opt-in, niżej).
-- Opcjonalnie: backend `PhaketServer` (osobne repo) dla katalogu buildów; aplikacja
-  działa offline na lokalnym cache.
+---
 
-## Uruchomienie lokalne
+## Co potrafi?
+
+- **📚 Biblioteka Steam i Epic** — wykrywa zainstalowane gry i pokazuje, które da się modować
+- **📦 Paczki modów w piaskownicy** — mody trafiają do osobnej kopii gry, nie do katalogu instalacji
+- **🛡️ Czysta gra zawsze obok** — „Czysta gra" i paczki z modami uruchamiasz osobno, jednym kliknięciem
+- **🎯 Wersja gry dobrana do moda** — mod wymaga konkretnej wersji gry? Phaket pobiera właśnie ją
+  (Steam przez DepotDownloader, Epic przez legendary) do wspólnej pamięci podręcznej
+- **🗂️ Katalog modów** — Thunderstore i SusModder w jednym miejscu, z informacją, z którą wersją gry dany mod działa
+- **🐧 Windows i Linux** — na Linuksie gry z Windowsa startują przez Proton, z osobnym prefiksem dla każdej paczki
+- **💾 Kopie zapisów** — przed zmianami w grze Phaket kopiuje Twoje zapisy, możesz do nich wrócić
+- **🔄 Automatyczne aktualizacje** — Velopack, kanały **stabilny** i **beta** do wyboru w Ustawieniach
+- **🌍 Polski i angielski** — język przełączasz od razu, bez restartu
+
+<p align="center">
+  <img src="docs/images/paczki.webp" alt="Strona gry z paczkami" width="370">
+  &nbsp;
+  <img src="docs/images/katalog-modow.webp" alt="Katalog modów" width="370"><br>
+  <em>Paczki gry i katalog modów</em>
+</p>
+
+<p align="center">
+  <img src="docs/images/ustawienia.webp" alt="Ustawienia" width="760"><br>
+  <em>Ustawienia: język, motyw (ciemny albo jasny), kanał aktualizacji</em>
+</p>
+
+---
+
+## Obsługiwane gry
+
+| Gra | Sklepy | Mody |
+|---|---|---|
+| **Among Us** | Steam, Epic Games | m.in. Town of Us: Mira (BepInEx) |
+| **Valheim** | Steam | m.in. mody Thunderstore (BepInEx) |
+
+Kolejne gry dojdą w następnych wydaniach.
+
+---
+
+## Instalacja
+
+Pobierz pliki z [GitHub Releases](https://github.com/boratsc/Phaket/releases).
+
+### Windows 10/11
+
+1. Pobierz **`Phaket-Setup.exe`** (instalator) albo **`Phaket-win-Portable.zip`** (bez instalacji).
+2. Uruchom. Phaket nie jest jeszcze podpisany certyfikatem, więc **Windows SmartScreen** może
+   pokazać ostrzeżenie „Windows ochronił ten komputer". Kliknij **Więcej informacji → Uruchom mimo to**.
+   Pliki wydania możesz sprawdzić sumami SHA-256 z `SHA256SUMS.txt` dołączonego do wydania.
+3. Phaket aktualizuje się sam; kanał (stabilny lub beta) zmienisz w **Ustawienia → Aktualizacje**.
+
+### Linux (x64)
+
+1. Pobierz **`Phaket.AppImage`**.
+2. Nadaj uprawnienia i uruchom z katalogu użytkownika:
+   ```bash
+   chmod +x Phaket.AppImage
+   ./Phaket.AppImage
+   ```
+3. Do gier z Windowsa potrzebny jest Proton (np. **Proton Experimental** ze Steam); Phaket go wykrywa.
+   Domyślnie używa X11/XWayland; natywny Wayland włączysz zmienną `PHAKET_NATIVE_WAYLAND=1`
+   (eksperymentalnie, bez czytników ekranu).
+
+---
+
+## Status i zgłaszanie błędów
+
+Phaket jest we **wczesnej alphie**: część rzeczy jeszcze nie działa, a Windows ma za sobą mniej testów
+niż Linux. Znalazłeś błąd albo masz pomysł? Napisz na Discordzie w
+[kanale zgłoszeń](https://discord.com/channels/1325448057017466930/1518306984468680824).
+Dołącz wersję Phaket (Ustawienia → Aktualizacje), system i krótki opis, co kliknąłeś.
+
+---
+
+## Budowanie ze źródeł
+
+Potrzebujesz [.NET SDK 10](https://dotnet.microsoft.com/download/dotnet/10.0).
 
 ```bash
-dotnet run --project Phaket          # uruchomienie aplikacji
-dotnet build Phaket.slnx             # build całej solucji
-dotnet test Phaket.slnx              # testy (Core + headless UI, bez sesji graficznej)
+dotnet run --project Phaket     # uruchomienie
+dotnet test Phaket.slnx         # testy
 ```
 
-Build PoC (self-contained):
+Architektura, testy, wydawanie i ograniczenia: [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md),
+[docs/RELEASE_RUNBOOK.md](docs/RELEASE_RUNBOOK.md).
 
-```bash
-dotnet publish Phaket/Phaket.csproj -c Release -r linux-x64 --self-contained true
-dotnet publish Phaket/Phaket.csproj -c Release -r win-x64  --self-contained true
-```
+---
 
-## Architektura
+## Licencja
 
-```
-Phaket.Core/       logika lokalna (bez zależności UI):
-  Domain/          model domeny (Game/GameEdition/Installation/Profile/OperationPlan/Journal)
-  Omrl/            parser, schema, walidator, planner, katalog operacji, URI, i18n błędów
-  Execution/       executor, journal, ledger własności, SafeArchive, InstallOrchestrator
-  Platforms/       Steam (VDF/ACF), Legendary, ProtonDB cache, CompatibilityReportStore
-  Catalog/         CatalogClient + CatalogStore (SQLite, snapshot/delty/ETag/offline)
-  Profiles/        ProfileLockfile, ProfileShareService, DependencyGraph
-Phaket/            aplikacja Avalonia (MVVM, CommunityToolkit.Mvvm):
-  ViewModels/      MainWindow, Library, Game, Mods, Profiles, Backup, Compatibility,
-                   Install, Builds, Share, Graph, Report, RecipeStudio, Settings, Help
-  Views/           widoki XAML (design: grafit + bursztyn, Material.Icons)
-  Services/        LocalizationService (pl-PL/en), ProfileStore, LaunchService, SteamLaunchOptions
-  Assets/          okładki/hero gier, lwica (branding), zasoby i18n
-Phaket.Core.Tests/ testy jednostkowe silnika (xUnit v3)
-Phaket.Tests/      testy headless UI (Avalonia.Headless.XUnit) + rendery Skia
-```
+**LGPL-3.0-or-later** — szczegóły w [`LICENSE`](LICENSE) i [`NOTICE`](NOTICE).
+Serwer katalogu (PhaketServer) jest osobnym, zamkniętym projektem.
 
-Zasada: **jedno źródło prawdy** — edytor wizualny i YAML operują na tym samym typowanym
-modelu; plan jest deterministyczny i niezależny od locale; backend jest źródłem prawdy
-dla katalogu, graf jest odbudowywalną projekcją.
+---
 
-## Linux: Wayland vs XWayland
+<h1 align="center">Phaket</h1>
 
-Domyślnie aplikacja używa backendu **X11** — w sesji Wayland działa przez **XWayland**.
-Świadomy wybór: backend X11 ma pełną dostępność (AT-SPI2, czytniki ekranu, np. Orca),
-a natywny backend Wayland w Avalonia 12.1 jest **eksperymentalny i nie ma jeszcze
-backendu AT-SPI**.
+<p align="center">
+  <strong>Game mods without touching your game files.</strong><br>
+  Modpacks in their own sandbox, the vanilla game always next to them, the game version matched to the mod.
+</p>
 
-Natywny Wayland można włączyć warunkowo (opt-in):
+> ⚠️ **Early alpha (0.1.0-beta.1).** Expect bugs and missing pieces. Phaket never changes your game
+> folder without a plan and your consent, but this is still an early release.
 
-```bash
-PHAKET_NATIVE_WAYLAND=1 dotnet run --project Phaket
-```
+## What is Phaket?
 
-`UseWaylandWithFallback()` łączy się bezpośrednio z kompozytorem Wayland, a gdy jest
-niedostępny — wraca do X11. Na Windows zmienna nie ma efektu.
+Phaket is a desktop app for players who want to play with mods instead of repairing their game. It sees
+your **Steam** and **Epic Games** library, builds a **modpack** from mods and launches it **next to** the
+original game. Your game folder stays untouched, so the vanilla game keeps working, and "Vanilla" is one
+click away when something breaks.
 
-Ograniczenia natywnego Wayland (Avalonia 12.1): brak AT-SPI (czytniki ekranu), brak
-integracji KDE (globalne menu, ikony okien, blur-behind), renderowanie przez EGL.
+## Features
 
-Weryfikacja backendu (gniazda procesu):
+- **Steam and Epic library** — detects installed games and which of them can be modded
+- **Modpacks in a sandbox** — mods go into a separate copy of the game, never into your install
+- **Vanilla always available** — launch "Vanilla" or any modpack separately with one click
+- **Game version matched to the mod** — if a mod needs a specific game build, Phaket fetches exactly that
+  one (Steam via DepotDownloader, Epic via legendary) into a shared cache
+- **Mod catalog** — Thunderstore and SusModder in one place, showing which game version a mod works with
+- **Windows and Linux** — on Linux, Windows games run through Proton with a separate prefix per modpack
+- **Save backups** — Phaket copies your saves before changing anything
+- **Automatic updates** — Velopack, **stable** and **beta** channels selectable in Settings
+- **Polish and English** — switch language instantly
 
-```bash
-lsof -p <PID> | grep -E 'wayland|X11'
-# natywny Wayland: socket do $XDG_RUNTIME_DIR/wayland-*
-# X11/XWayland:    socket do /tmp/.X11-unix/X*
-```
+## Supported games
 
-## Dostępność
+Among Us (Steam, Epic Games) and Valheim (Steam). More games will follow.
 
-- Avalonia tworzy *automation peers*: Windows → UI Automation, Linux (X11/XWayland) →
-  AT-SPI2 po D-Bus. Teksty kontrolek są udostępniane automatycznie; ikony i niejednoznaczne
-  kontrolki mają `AutomationProperties.Name`.
-- Motyw ciemny (grafit) z bursztynowym akcentem; wskaźnik fokusu widoczny; kontrast zgodny
-  z tokenami `phaket_makiety_v1/spec/tokens.json`.
-- Testy headless sprawdzają nazwy dostępne (WindowAutomationPeer, nawigacja). Zweryfikowano
-  AT-SPI na XWayland (KDE); **rzeczywisty Windows i słyszalny test Orca — do wykonania**.
+## Installation
 
-## Lokalizacja (pl-PL / en)
+Download from [GitHub Releases](https://github.com/boratsc/Phaket/releases).
 
-Wszystkie teksty UI pochodzą z zasobów `Phaket/Assets/i18n/{pl-PL,en}.json`
-(`LocalizationService`, przełączanie bez przebudowy). Polski pierwszy, angielski pełny.
-Identyfikatory, klucze, kody błędów i formaty danych pozostają niezależne od języka.
-Błędy silnika: stabilny kod + parametry + komunikat pl/en; ten sam przepis w pl/en daje
-identyczny `OperationPlan`. Testy sprawdzają pary kluczy i placeholdery.
+- **Windows 10/11:** `Phaket-Setup.exe` (installer) or `Phaket-win-Portable.zip`. The app is not yet
+  code-signed, so **Windows SmartScreen** may warn you: click **More info → Run anyway**. Verify files with
+  `SHA256SUMS.txt` from the release.
+- **Linux (x64):** `Phaket.AppImage` — `chmod +x Phaket.AppImage && ./Phaket.AppImage`. Windows games need
+  Proton (e.g. Proton Experimental from Steam). X11/XWayland by default; native Wayland is experimental
+  (`PHAKET_NATIVE_WAYLAND=1`).
 
-## Testy i weryfikacja
+## Status and bug reports
 
-- `Phaket.Core.Tests`: silnik (walidator, planner, executor, rollback, własność,
-  bezpieczeństwo, katalog, graf, współdzielenie, raporty) — ~192 testy.
-- `Phaket.Tests`: headless UI (nawigacja, lokalizacja, dostępność, round-trip Studio)
-  + `RenderTests` (zrzuty Skia 1280×800 do `/tmp/opencode/phaket-render`).
-- CI (GitHub Actions): build + testy na `ubuntu-26.04` i `windows-latest`.
-- Realne artefakty testów integracyjnych (sandbox install/verify, loadery, TOU x64):
-  `./scripts/fetch-test-fixtures.sh` pobiera je do `/tmp/opencode/phaket-research/artifacts`
-  — idempotentnie, z weryfikacją SHA-256 i `unzip -t`; poprawne istniejące pliki są pomijane,
-  a niezgodny plik nie jest kasowany. Bez nich część testów kończy się `Assert.Skip`.
-  Run `./scripts/fetch-test-fixtures.sh` before the integration tests; it is idempotent and checks pinned digests.
-- E2E: install→verify→uninstall (sandbox), katalog desktop→backend, share round-trip.
-- **Pierwszy realny przepis** (`Phaket.Core.Tests/fixtures/recipes/among-us-betterpolus.yaml`):
-  BetterPolus 1.2.2 + loader BepInEx 6.0.700 z Thunderstore — prawdziwe URL-e pobierania
-  i SHA-256 paczek (zweryfikowane 2026-11-13), `stripComponents: 1` dla folderu-wrapper
-  paczki loadera, opcje uruchomienia Linux/Proton (`WINEDLLOVERRIDES="winhttp.dll=n,b"
-  %command%`) jako dane definicji gry z proweniencją (docs.bepinex.dev). Testy planują
-  i wykonują przepis na fixture o strukturze identycznej z realnymi paczkami.
-- **Macierz wersji Town of Us Mira** (`among-us-tou-mira-1.7.3.yaml`,
-  `among-us-tou-mira-1.6.3-beta2.yaml`): wydanie moda ↔ dokładna wersja gry
-  (1.7.3 → 2026.8.18, 1.6.3-beta2 → 2026.6.5) jak `ModVersion`/`AmongVersion` w SUSModderze,
-  ale vanilla provisionuje operacja `game.provision` przez oficjalne narzędzia
-  (DepotDownloader `-app 945360 -depot 945361 -manifest <pin>` / legendary dla Epic),
-  z cache per wersja i markerem — nigdy z biblioteki Steam użytkownika i nigdy
-  z prywatnego serwera. Warianty paczek per sklep (x86 Steam / x64 Epic) wybierane
-  warunkami `store:`; uninstall przepisu zostawia provisionowaną bazę gry.
-- **Pętla wersji gry w UI**: widok Instalacji wybiera przepis z `Phaket.Core/recipes`
-  i wersję gry — „Najnowsza" albo konkretna z datą wydania z katalogu buildów
-  (`releasedAt` z backendu, odkrywane automatycznie z publicznych źródeł); wybór
-  resolwuje się raz przy planowaniu, więc plan pozostaje deterministyczny.
-  Widok Buildów pokazuje datę wydania obok statusu. Vanilla pobiera host przez
-  `ToolBaseGameSource` (DepotDownloader/legendary, ścieżki z `PHAKET_DEPOTDOWNLOADER`
-  /`PHAKET_LEGENDARY`); bez skonfigurowanych narzędzi plan kończy się czytelnym
-  błędem, nigdy cichym pobraniem z niezaufanego źródła.
+Early alpha; Windows has seen less testing than Linux. Report bugs in the Discord
+[reports channel](https://discord.com/channels/1325448057017466930/1518306984468680824) with your Phaket
+version (Settings → Updates), OS and what you clicked.
 
-## Wydawanie
+## Building from source
 
-Runbook operacyjny (beta, promocja beta→prod, test e2e aktualizacji, rollback):
-[`docs/RELEASE_RUNBOOK.md`](docs/RELEASE_RUNBOOK.md).
+Requires [.NET SDK 10](https://dotnet.microsoft.com/download/dotnet/10.0): `dotnet run --project Phaket`,
+`dotnet test Phaket.slnx`. More in [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md).
 
-## Znane ograniczenia PoC
+## License
 
-- Instalacja w UI działa na **sandbox fixture** (nie na prawdziwej grze); E2E na realnej
-  instalacji wymaga zgody i zasobów użytkownika.
-- Silnik **nie pobiera** artefaktów ani gry vanilla: host przygotowuje pliki w katalogu
-  pakietów (pobranie z Thunderstore/GitHub po weryfikacji SHA-256; gra Steam wyłącznie
-  przez narzędzia typu DepotDownloader, Epic przez legendary — jak w SUSModderze).
-  Plan z brakującym artefaktem zgłasza `requires-download` i czytelny błąd przy wykonaniu.
-- Dane grafu/współdzielenia/ProtonDB w demo są przykładowe; import zrzutu ODbL pozwala
-  wczytać realne dane.
-- Natywny Wayland bez AT-SPI; rzeczywisty Windows GUI i czytnik Orca niezweryfikowane.
-- Zatwierdzenie specyfikacji OMRL/ADR-038 — otwarte, blokuje publiczne wydanie.
-  Licencja zdecydowana: LGPL-3.0-or-later (plik `LICENSE`, szczegóły w `NOTICE`).
-
-## English summary
-
-Phaket desktop 0.1.0 "Czeladzki Saturn": a local, safe modding engine (OMRL
-parser/validator, deterministic dry-run planner, transactional executor with journal +
-rollback + ownership) with a mockup-matching UI (library, game hub, mods, profiles,
-backups, compatibility, install stepper, Recipe Studio, settings, help) and MVP bridges
-(build catalog, dependency graph, profile sharing, compatibility reporting, ProtonDB
-ODbL import, safe launch options). .NET 10 + Avalonia 12.1.6, Windows + Linux (XWayland
-default, native Wayland opt-in without AT-SPI). pl-PL/en localization. ~210 tests +
-headless UI + Skia renders; CI on ubuntu-26.04 + windows-latest. Chat is MVP 0.1 (out of
-PoC scope); Discord sign-in (OAuth2+PKCE, SUSModder/Clair pattern) is implemented.
-The first real recipe (BetterPolus + BepInEx pack from Thunderstore, real digests and
-Linux/Proton launch options as definition data) is planned and executed in tests; the
-engine itself never downloads artifacts or the base game (host responsibility).
-A Town of Us Mira version matrix (mod release pinned to an exact game build) shows
-`game.provision`: vanilla fetched per store via DepotDownloader/legendary with a
-per-version cache, platform/arch pack variants per store, and uninstall that keeps
-the provisioned base game.
-Licensed LGPL-3.0-or-later; OMRL/ADR-038 approval pending
-(blocks public release only).
-
-## Licencja / License
-
-**LGPL-3.0-or-later** — GNU Lesser General Public License v3 lub późniejsza.
-Pełny tekst: `LICENSE` (LGPL-3.0) + `COPYING` (GPL-3.0, włączony przez odniesienie).
-Prawa autorskie, zakres i zależności stron trzecich: `NOTICE`. Backend
-PhaketServer pozostaje zamknięty (all rights reserved).
-
-**LGPL-3.0-or-later** — GNU Lesser General Public License v3 or later.
-Full text: `LICENSE` (LGPL-3.0) + `COPYING` (GPL-3.0, incorporated by reference).
-Copyright, scope and third-party dependencies: `NOTICE`. The PhaketServer
-backend remains proprietary (all rights reserved).
+**LGPL-3.0-or-later** — see [`LICENSE`](LICENSE) and [`NOTICE`](NOTICE). The catalog server (PhaketServer)
+is a separate proprietary project.
