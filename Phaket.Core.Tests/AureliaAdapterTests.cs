@@ -407,6 +407,7 @@ public sealed class AureliaAdapterTests : IDisposable
     [Fact]
     public async Task LocalServiceIsTheRealSteamFallback()
     {
+        if (!OperatingSystem.IsLinux()) Assert.Skip("This test requires the Linux Steam directory layout.");
         // The same composition the UI will use: SteamLibraryService answers when Aurelia is absent.
         var home = Directory.CreateTempSubdirectory("phaket-aurelia-home-").FullName;
         try
@@ -418,7 +419,6 @@ public sealed class AureliaAdapterTests : IDisposable
 
             var games = await service.GetOwnedGamesAsync(TestContext.Current.CancellationToken);
 
-            if (!OperatingSystem.IsLinux()) return;
             Assert.Equal("local", Assert.Single(games).Source);
         }
         finally { Directory.Delete(home, true); }

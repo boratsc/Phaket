@@ -387,7 +387,7 @@ public sealed class Pak143ProcessTrackerTests
     [Fact]
     public void AHandleWithoutSynchronizeCannotBeWaitedOnWhichIsWhyTheStopAsksForIt()
     {
-        if (!OperatingSystem.IsWindows()) return;
+        if (!OperatingSystem.IsWindows()) Assert.Skip("This test requires Windows-specific behavior.");
         var pid = Environment.ProcessId;
         var withoutSynchronize = ProcessTracker.StopAccessRights & ~0x00100000u;
 

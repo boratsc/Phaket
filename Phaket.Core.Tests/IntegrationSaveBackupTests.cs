@@ -155,7 +155,7 @@ public sealed class IntegrationSaveBackupTests : IDisposable
     [Fact]
     public void SaveLocationsOfTheGameAreBackedUpToo()
     {
-        if (OperatingSystem.IsWindows()) return; // the fixture names a home-relative Linux folder
+        if (OperatingSystem.IsWindows()) Assert.Skip("This test requires Linux-specific paths or behavior.");
         var real = Directory.CreateTempSubdirectory("phaket-real-saves-").FullName;
         var game = Directory.CreateTempSubdirectory("phaket-real-game-").FullName;
         try
@@ -185,7 +185,7 @@ public sealed class IntegrationSaveBackupTests : IDisposable
     [Fact]
     public void SandboxBackupRequestKeepsTheThrowawayProfileButNotTheRealSaves()
     {
-        if (OperatingSystem.IsWindows()) return; // the fixture names a home-relative Linux folder
+        if (OperatingSystem.IsWindows()) Assert.Skip("This test requires Linux-specific paths or behavior.");
         var real = Directory.CreateTempSubdirectory("phaket-real-saves-").FullName;
         var sandbox = Directory.CreateTempSubdirectory("phaket-sandbox-").FullName;
         try
@@ -219,7 +219,7 @@ public sealed class IntegrationSaveBackupTests : IDisposable
     [Fact]
     public async Task SandboxInstallNeverCopiesTheRealSaveFiles()
     {
-        if (OperatingSystem.IsWindows()) return; // the fixture names a home-relative Linux folder
+        if (OperatingSystem.IsWindows()) Assert.Skip("This test requires Linux-specific paths or behavior.");
         var sandbox = Directory.CreateTempSubdirectory("phaket-sandbox-").FullName;
         var real = Directory.CreateTempSubdirectory("phaket-real-saves-").FullName;
         try

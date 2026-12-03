@@ -2,8 +2,13 @@ using System.Net;
 using System.Net.Sockets;
 using System.Text;
 using Phaket.Core.Accounts;
+using Phaket.Core.Platforms;
 using Phaket.Core.Tests;
 
+[CollectionDefinition("Steam roots override", DisableParallelization = true)]
+public sealed class SteamRootsOverrideCollection;
+
+[Collection("Steam roots override")]
 public sealed class SteamAccountsTests
 {
     private readonly InMemorySecretStore memory = new();
@@ -80,6 +85,31 @@ public sealed class SteamAccountsTests
             Assert.Equal("steam", account.Provider);
         }
         finally { Directory.Delete(dir, true); }
+    }
+
+    [Fact]
+    public void DetectLocalUsesOverriddenSteamRoot()
+    {
+        string root = Directory.CreateTempSubdirectory("phaket-steam-root-").FullName;
+        var previous = SteamAdapter.RootsOverrideForTests;
+        try
+        {
+            string config = Directory.CreateDirectory(Path.Combine(root, "config")).FullName;
+            File.WriteAllText(Path.Combine(config, "loginusers.vdf"),
+                $"\"users\" {{ \"{Id}\" {{ \"PersonaName\" \"OverrideUser\" \"Timestamp\" \"100\" }} }}");
+            SteamAdapter.RootsOverrideForTests = (_, _) => [root];
+
+            var account = SteamAccountService.DetectLocal();
+            Assert.NotNull(account);
+            Assert.Equal(Id, account.UserId);
+            Assert.Equal("OverrideUser", account.Username);
+            Assert.Equal("steam", account.Provider);
+        }
+        finally
+        {
+            SteamAdapter.RootsOverrideForTests = previous;
+            Directory.Delete(root, true);
+        }
     }
 
     private static string Redirect()

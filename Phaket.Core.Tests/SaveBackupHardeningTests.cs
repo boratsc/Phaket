@@ -55,7 +55,7 @@ public sealed class SaveBackupHardeningTests
         var outside = Path.Combine(f.Root, "outside");
         Directory.CreateDirectory(outside);
         File.WriteAllText(Path.Combine(outside, "secret.txt"), "not a save");
-        Directory.CreateSymbolicLink(Path.Combine(f.Saves, "linked"), outside);
+        Pak146SymlinkTreeTests.TryDirectoryLink(Path.Combine(f.Saves, "linked"), outside);
 
         var service = new SaveBackupService();
         var manifest = await service.CreateBackupAsync(f.Request(), f.Backups, SaveBackupService.DefaultLimitBytes, Ct);
@@ -84,7 +84,7 @@ public sealed class SaveBackupHardeningTests
         Directory.CreateDirectory(outside);
         var profiles = Path.Combine(f.Saves, "Profiles");
         Directory.Delete(profiles, true);
-        Directory.CreateSymbolicLink(profiles, outside);
+        Pak146SymlinkTreeTests.TryDirectoryLink(profiles, outside);
 
         var error = await Assert.ThrowsAsync<PhaketException>(() => service.RestoreAsync(f.BackupDirectory(manifest.Id), f.Saves, Ct));
 
@@ -337,7 +337,7 @@ public sealed class SaveBackupHardeningTests
         File.WriteAllText(outside, "not a save");
         var slot = Path.Combine(f.Saves, "Profiles", "slot1.dat");
         File.Delete(slot);
-        File.CreateSymbolicLink(slot, outside);
+        Pak146SymlinkTreeTests.TryFileLink(slot, outside);
 
         await Assert.ThrowsAnyAsync<PhaketException>(() => service.RestoreAsync(f.BackupDirectory(manifest.Id), f.Saves, Ct));
 
@@ -357,7 +357,7 @@ public sealed class SaveBackupHardeningTests
         File.WriteAllText(outside, "outside");
         var profile = Path.Combine(f.Saves, "profile.json");
         File.Delete(profile);
-        File.CreateSymbolicLink(profile, outside);
+        Pak146SymlinkTreeTests.TryFileLink(profile, outside);
 
         var error = await Assert.ThrowsAnyAsync<PhaketException>(() => service.RestoreAsync(f.BackupDirectory(manifest.Id), f.Saves, Ct));
 
@@ -491,7 +491,7 @@ public sealed class SaveBackupHardeningTests
         var folder = f.BackupDirectory(manifest.Id);
         var outside = Path.Combine(f.Root, "outside-files");
         Directory.Move(Path.Combine(folder, "files"), outside);
-        Directory.CreateSymbolicLink(Path.Combine(folder, "files"), outside);
+        Pak146SymlinkTreeTests.TryDirectoryLink(Path.Combine(folder, "files"), outside);
 
         var error = await Assert.ThrowsAsync<PhaketException>(() => service.RestoreAsync(folder, f.Saves, Ct));
 

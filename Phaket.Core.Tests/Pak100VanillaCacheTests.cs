@@ -317,7 +317,6 @@ public sealed class Pak100VanillaCacheTests
     [Fact]
     public void CacheReachingTheGameRootThroughALinkIsRefused()
     {
-        if (OperatingSystem.IsWindows()) return; // links need privileges on Windows
         using var fixture = new Fixture();
         var game = Path.GetFullPath(Path.Combine(fixture.Root, "game-a"));
         Directory.CreateDirectory(game);
@@ -325,7 +324,7 @@ public sealed class Pak100VanillaCacheTests
         // cache -> a directory inside the game root, so the entry path resolves into the game tree.
         var realCache = Directory.CreateDirectory(Path.Combine(game, "real-cache")).FullName;
         var linkCache = Path.Combine(fixture.Root, "linked-cache");
-        Directory.CreateSymbolicLink(linkCache, realCache);
+        Pak146SymlinkTreeTests.TryDirectoryLink(linkCache, realCache);
         // A TRUSTED entry at the linked key: a missing one is refused earlier (the provision gate),
         // which would make this vector say nothing about the overlap guard.
         SeedCache(VanillaCache.DirectoryFor(linkCache, AmongUs.Slug, "steam", "2026.8.18"), "valid", "vanilla");
@@ -451,7 +450,7 @@ public sealed class Pak100VanillaCacheTests
         // The cache path walks `sub` -> `link` -> the game root, and is entirely existing.
         var cache = Directory.CreateDirectory(Path.Combine(fixture.Root, "cache")).FullName;
         Directory.CreateDirectory(Path.Combine(cache, "sub"));
-        Directory.CreateSymbolicLink(Path.Combine(cache, "sub", "link"), game);
+        Pak146SymlinkTreeTests.TryDirectoryLink(Path.Combine(cache, "sub", "link"), game);
         var cacheRoot = Path.Combine(cache, "sub", "link", "sub");
         var entry = VanillaCache.DirectoryFor(cacheRoot, AmongUs.Slug, "steam", "2026.8.18");
         // The key exists on the real path (inside the game) and through the link alike.

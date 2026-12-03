@@ -21,8 +21,18 @@ jobs:
         with:
           dotnet-version: 10.0.x
       - name: Restore
+        if: runner.os != 'Windows'
         run: dotnet restore Phaket.slnx
       - name: Build
+        if: runner.os != 'Windows'
         run: dotnet build Phaket.slnx --configuration Release --no-restore
       - name: Test
+        if: runner.os != 'Windows'
         run: dotnet test Phaket.slnx --configuration Release --no-build --no-restore
+      # Only use this opt-in on a disposable profile, such as a GitHub-hosted runner.
+      # The opt-in does not isolate or protect a real user's profile.
+      - name: Test on disposable Windows runner
+        if: runner.os == 'Windows'
+        env:
+          PHAKET_TEST_EPHEMERAL_WINDOWS: '1'
+        run: dotnet test Phaket.slnx --configuration Release

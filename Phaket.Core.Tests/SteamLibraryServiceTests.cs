@@ -24,10 +24,21 @@ public class SteamLibraryServiceTests
     }
 
     [Fact]
+    public void WindowsRootsUseIsolatedProfileAndLinuxRootsRemainAvailable()
+    {
+        if (!OperatingSystem.IsWindows()) Assert.Skip("Windows test isolation is only enabled on Windows.");
+        var home = Path.Combine(Path.GetTempPath(), "phaket-fixture-profile");
+        var windowsRoot = Assert.Single(SteamAdapter.DefaultSteamRoots("windows", home));
+        Assert.Equal(Path.Combine(home, "phaket-test-steam"), windowsRoot);
+        Assert.DoesNotContain("Program Files", windowsRoot, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains(Path.Combine(home, ".local", "share", "Steam"), SteamAdapter.DefaultSteamRoots("linux", home));
+    }
+
+    [Fact]
     public async Task MissingApiKeyDoesNotBlockOfflineLibrary()
     {
         // The fixture is a native Linux Steam layout; Windows detection reads Program Files.
-        if (!OperatingSystem.IsLinux()) return;
+        if (!OperatingSystem.IsLinux()) Assert.Skip("This test requires Linux-specific paths or behavior.");
         var home = Directory.CreateTempSubdirectory("phaket-steam-library-").FullName;
         try
         {
@@ -50,7 +61,7 @@ public class SteamLibraryServiceTests
     [Fact]
     public async Task Linked_steam_roots_are_read_once_and_steam_tools_are_not_games()
     {
-        if (!OperatingSystem.IsLinux()) return;
+        if (!OperatingSystem.IsLinux()) Assert.Skip("This test requires Linux-specific paths or behavior.");
         var home = Directory.CreateTempSubdirectory("phaket-steam-library-").FullName;
         try
         {

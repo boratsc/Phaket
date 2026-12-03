@@ -140,7 +140,6 @@ public sealed class InstallBaselineTests : IDisposable
     [Fact]
     public void CaptureRecordsALinkAsALinkAndNeverTheContentItPointsTo()
     {
-        if (OperatingSystem.IsWindows()) return; // creating and reading links differs on Windows
         var outside = Directory.CreateTempSubdirectory("phaket-baseline-outside-").FullName;
         var gameRoot = Path.Combine(root, "game");
         Directory.CreateDirectory(gameRoot);
@@ -149,8 +148,8 @@ public sealed class InstallBaselineTests : IDisposable
             var secret = Path.Combine(outside, "secret.dll");
             File.WriteAllText(secret, "content-outside-the-game-tree");
             // A file link and a directory link: neither may pull outside content into the state.
-            File.CreateSymbolicLink(Path.Combine(gameRoot, "linked.dll"), secret);
-            Directory.CreateSymbolicLink(Path.Combine(gameRoot, "linked-dir"), outside);
+            Pak146SymlinkTreeTests.TryFileLink(Path.Combine(gameRoot, "linked.dll"), secret);
+            Pak146SymlinkTreeTests.TryDirectoryLink(Path.Combine(gameRoot, "linked-dir"), outside);
             File.WriteAllText(Path.Combine(gameRoot, "own.dll"), "inside");
 
             var baseline = InstallBaseline.Capture("install-1", gameRoot);

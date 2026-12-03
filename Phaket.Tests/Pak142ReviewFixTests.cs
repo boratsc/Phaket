@@ -303,6 +303,7 @@ public sealed class Pak142ReviewFixTests
         // Every OS reads one root: the fixture under temp. Never the real Program Files (Windows)
         // or the user's ~/.local/share/Steam — the test must not touch a real installation.
         var steamHome = Path.Combine(home, "Program Files (x86)", "Steam");
+        var previousRoots = LibraryViewModel.SteamRootsOverride;
         LibraryViewModel.SteamRootsOverride = (_, _) => [steamHome];
         try
         {
@@ -343,7 +344,7 @@ public sealed class Pak142ReviewFixTests
             Assert.Contains("12345678", vm.PinUpdateMessage);
             Assert.Contains("87654321", vm.PinUpdateMessage);
         }
-        finally { LibraryViewModel.SteamRootsOverride = null; Directory.Delete(home, recursive: true); }
+        finally { LibraryViewModel.SteamRootsOverride = previousRoots; Directory.Delete(home, recursive: true); }
     }
 
     // --- (6) render helper: two names never collide, and the readable part stays first ---

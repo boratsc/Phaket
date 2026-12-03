@@ -262,6 +262,9 @@ public sealed class Pak146SymlinkTreeTests : IDisposable
         var victim = Victim();
         var cache = CacheWith(_ => { });
         var target = Path.Combine(root, "pkg");
+        var probe = Path.Combine(root, "link-probe");
+        TryFileLink(probe, victim);
+        File.Delete(probe);
         var cloner = new LinkInjectingCloner(victim);
 
         var error = await Assert.ThrowsAsync<Phaket.Core.Omrl.PhaketException>(() =>
@@ -526,7 +529,7 @@ public sealed class Pak146SymlinkTreeTests : IDisposable
         Assert.NotNull(VanillaTree.Verify(cache, "steam", "2026.8.18"));
         Assert.False(PackageMaterializer.Matches(installed, "24302054", cache, TestContext.Current.CancellationToken));
         // A cache that cannot be read as a plain tree answers "no", never a throw.
-        File.CreateSymbolicLink(Path.Combine(cache, "linked.bin"), Path.Combine(Outside, "victim.txt"));
+        TryFileLink(Path.Combine(cache, "linked.bin"), Path.Combine(Outside, "victim.txt"));
         Assert.False(PackageMaterializer.Matches(installed, cache, TestContext.Current.CancellationToken,
             store: "steam", version: "2026.8.18"));
     }

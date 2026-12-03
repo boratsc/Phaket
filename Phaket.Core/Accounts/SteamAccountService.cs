@@ -110,9 +110,8 @@ public sealed class SteamAccountService : IAccountService
 
     private static string DefaultLoginUsersPath()
     {
-        string root = OperatingSystem.IsWindows()
-            ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86), "Steam")
-            : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".local", "share", "Steam");
+        string root = SteamAdapter.DefaultSteamRoots(OperatingSystem.IsWindows() ? "windows" : "linux",
+            Environment.GetFolderPath(Environment.SpecialFolder.UserProfile))[0];
         return Path.Combine(root, "config", "loginusers.vdf");
     }
 

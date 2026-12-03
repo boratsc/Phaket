@@ -18,6 +18,19 @@ namespace Phaket.Tests;
 // provisions itself; no real install, no Steam, no network.
 public sealed class Pak146ModpackPackageTreeTests : IDisposable
 {
+    private static void CreateLink(string link, string target, bool directory = false)
+    {
+        try
+        {
+            if (directory) Directory.CreateSymbolicLink(link, target);
+            else File.CreateSymbolicLink(link, target);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or PlatformNotSupportedException)
+        {
+            Assert.Skip($"Symbolic link unavailable ({ex.GetType().Name}): {ex.Message}");
+        }
+    }
+
     private const string BuildId = "24302054";
     private const string Manifest = "1298083356997541927";
     private const string Version = "2026.8.18";
@@ -935,7 +948,7 @@ public sealed class Pak146ModpackPackageTreeTests : IDisposable
         var foreign = Path.Combine(root, "someone-elses-tree");
         Directory.CreateDirectory(foreign);
         File.WriteAllText(Path.Combine(foreign, "Among Us.exe"), "the user's game");
-        Directory.CreateSymbolicLink(Path.Combine(root, "linked-tree"), foreign);
+        CreateLink(Path.Combine(root, "linked-tree"), foreign, directory: true);
         var profiles = new ProfileStore(AppData);
 
         service.RollbackForTest(registered, profiles, profileId: "rollback-profile");
@@ -1030,7 +1043,7 @@ public sealed class Pak146ModpackPackageTreeTests : IDisposable
         Directory.CreateDirectory(elsewhere);
         File.WriteAllText(Path.Combine(elsewhere, "keep.txt"), "linked");
         Directory.CreateDirectory(Path.GetDirectoryName(plan.PackageGameRoot!)!);
-        File.CreateSymbolicLink(plan.PackageGameRoot!, elsewhere);
+        CreateLink(plan.PackageGameRoot!, elsewhere);
 
         var result = await service.InstallAsync(sharedGame, Pack(),
             plan with { PackageGameRoot = plan.PackageGameRoot }, cancellationToken: TestContext.Current.CancellationToken);
@@ -1229,7 +1242,7 @@ public sealed class Pak146ModpackPackageTreeTests : IDisposable
         Directory.CreateDirectory(elsewhere);
         File.WriteAllText(Path.Combine(elsewhere, "keep.txt"), "linked content");
         Directory.CreateDirectory(Path.GetDirectoryName(packageRoot)!);
-        File.CreateSymbolicLink(packageRoot, elsewhere);
+        CreateLink(packageRoot, elsewhere);
 
         var result = await service.InstallAsync(sharedGame, Pack(), plan, cancellationToken: TestContext.Current.CancellationToken);
 
@@ -1256,7 +1269,7 @@ public sealed class Pak146ModpackPackageTreeTests : IDisposable
         Directory.CreateDirectory(elsewhere);
         File.WriteAllText(Path.Combine(elsewhere, "keep.txt"), "linked partial content");
         Directory.CreateDirectory(Path.GetDirectoryName(foreignPartial)!);
-        File.CreateSymbolicLink(foreignPartial, elsewhere);
+        CreateLink(foreignPartial, elsewhere);
 
         var result = await service.InstallAsync(sharedGame, Pack(), plan, cancellationToken: TestContext.Current.CancellationToken);
 

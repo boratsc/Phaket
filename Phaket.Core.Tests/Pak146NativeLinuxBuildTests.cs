@@ -51,7 +51,7 @@ public sealed class Pak146NativeLinuxBuildTests : IDisposable
     [Fact]
     public void The_native_binary_of_an_owned_tree_gets_the_executable_bit()
     {
-        if (OperatingSystem.IsWindows()) return;
+        if (OperatingSystem.IsWindows()) { Assert.Skip("This test requires Linux-specific paths or behavior."); return; }
         var valheim = Valheim();
         var binary = Path.Combine(root, "valheim.x86_64");
         File.WriteAllBytes(binary, Elf(2, 0x3E));

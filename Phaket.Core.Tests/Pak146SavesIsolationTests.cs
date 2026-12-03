@@ -251,10 +251,9 @@ public sealed class Pak146SavesIsolationTests : IDisposable
     [Fact]
     public void SeedingDoesNotFollowDirectoryLinks()
     {
-        if (OperatingSystem.IsWindows()) return; // symlink creation needs privileges on Windows
         var source = SaveTree("saves", ("real/save.dat", "inside"));
         var outside = SaveTree("outside", ("secret.dat", "outside"));
-        Directory.CreateSymbolicLink(Path.Combine(source, "linked"), outside);
+        Pak146SymlinkTreeTests.TryDirectoryLink(Path.Combine(source, "linked"), outside);
         var home = Path.Combine(root, "package", ".phaket-home", "data");
 
         var result = PackageSavesSeed.Seed([home], [source], "linux");

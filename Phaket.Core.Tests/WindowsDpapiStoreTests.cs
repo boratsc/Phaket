@@ -10,7 +10,7 @@ public sealed class WindowsDpapiStoreTests
     [Fact(SkipWhen = nameof(IsNotWindows), Skip = "DPAPI wymaga Windows / DPAPI requires Windows")]
     public async Task RoundTripAndDelete()
     {
-        if (!OperatingSystem.IsWindows()) return;
+        if (!OperatingSystem.IsWindows()) { Assert.Skip("This test requires Windows-specific behavior."); return; }
         if (Environment.GetEnvironmentVariable("PHAKET_KEYRING_PROBE") != "1") Assert.Skip("Set PHAKET_KEYRING_PROBE=1 to run the native keyring probe.");
         string directory = Path.Combine(Path.GetTempPath(), "phaket-dpapi-test-" + Guid.NewGuid().ToString("N"));
         string key = "probe-" + Guid.NewGuid().ToString("N");
@@ -29,7 +29,7 @@ public sealed class WindowsDpapiStoreTests
     [Fact(SkipWhen = nameof(IsNotWindows), Skip = "DPAPI wymaga Windows / DPAPI requires Windows")]
     public async Task DoesNotReadOrOverwriteLegacyBlob()
     {
-        if (!OperatingSystem.IsWindows()) return;
+        if (!OperatingSystem.IsWindows()) { Assert.Skip("This test requires Windows-specific behavior."); return; }
         if (Environment.GetEnvironmentVariable("PHAKET_KEYRING_PROBE") != "1") Assert.Skip("Set PHAKET_KEYRING_PROBE=1 to run the native keyring probe.");
         string directory = Path.Combine(Path.GetTempPath(), "phaket-dpapi-test-" + Guid.NewGuid().ToString("N"));
         string key = "probe-" + Guid.NewGuid().ToString("N");

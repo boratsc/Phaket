@@ -127,7 +127,7 @@ public sealed class DepotDownloaderInstallAdapterTests : IDisposable
     [Fact]
     public async Task RejectsExecutableLinkEscapingTarget()
     {
-        if (!OperatingSystem.IsLinux()) return;
+        if (!OperatingSystem.IsLinux()) Assert.Skip("This test requires Linux-specific paths or behavior.");
         var plan = Plan();
         runner.Action = (args, _, _, _) =>
         {

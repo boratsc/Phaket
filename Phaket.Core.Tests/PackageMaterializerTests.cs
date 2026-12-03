@@ -239,7 +239,7 @@ public sealed class PackageMaterializerTests : IDisposable
     {
         var cache = CreateCache();
         var alias = Path.Combine(root, "alias-of-cache");
-        Directory.CreateSymbolicLink(alias, cache);
+        Pak146SymlinkTreeTests.TryDirectoryLink(alias, cache);
         var before = TreeBytes(cache);
 
         await Assert.ThrowsAsync<PhaketException>(() => PackageMaterializer.MaterializeAsync(cache, Path.Combine(alias, "pkg"), null, new FakeCloner(probe: true), CT));
@@ -278,7 +278,7 @@ public sealed class PackageMaterializerTests : IDisposable
         var outside = Path.Combine(root, "outside.bin");
         File.WriteAllText(outside, "keep");
         var link = Path.Combine(root, "tree", "link.bin");
-        File.CreateSymbolicLink(link, outside);
+        Pak146SymlinkTreeTests.TryFileLink(link, outside);
         Assert.Throws<PhaketException>(() => PackageMaterializer.CopyOne(source, link));
         Assert.Equal("keep", File.ReadAllText(outside));
     }

@@ -116,6 +116,8 @@ jobs:
 
       # Build+test PRZED pakowaniem: wydanie nie może powstać z kodu, który nie przechodzi testów.
       - name: Build and test
+        env:
+          PHAKET_TEST_EPHEMERAL_WINDOWS: '1'
         run: |
           dotnet restore Phaket.slnx
           dotnet build Phaket.slnx -c Release --no-restore

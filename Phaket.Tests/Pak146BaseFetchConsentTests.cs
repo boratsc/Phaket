@@ -442,7 +442,11 @@ public sealed class Pak146BaseFetchConsentTests : IDisposable
         // Some platforms cannot create symlinks without privilege: the assertion below only fires
         // when the link exists, so the test is skipped (not silently green) when it cannot.
         try { Directory.CreateSymbolicLink(CacheEntry, foreign); }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return; }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or PlatformNotSupportedException)
+        {
+            Assert.Skip($"Directory links unavailable ({ex.GetType().Name}): {ex.Message}");
+            return;
+        }
 
         var foreignBefore = Snapshot(foreign);
         var service = Service(new Provisioner());

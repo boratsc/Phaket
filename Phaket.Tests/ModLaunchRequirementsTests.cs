@@ -12,7 +12,7 @@ public class ModLaunchRequirementsTests
     [Fact]
     public void SteamTranslationIncludesCommandAndRejectsExpansionInPath()
     {
-        if (!OperatingSystem.IsLinux()) return;
+        if (!OperatingSystem.IsLinux()) Assert.Skip("This test requires Linux-specific paths or behavior.");
         var result = ModLaunchRequirements.Create(Entry());
         Assert.Contains("%command%", result);
         Assert.Contains("DOORSTOP_TARGET_ASSEMBLY", result);
@@ -22,7 +22,7 @@ public class ModLaunchRequirementsTests
     [Fact]
     public void HeroicTranslationDoesNotIncludeSteamCommand()
     {
-        if (!OperatingSystem.IsLinux()) return;
+        if (!OperatingSystem.IsLinux()) Assert.Skip("This test requires Linux-specific paths or behavior.");
         var result = ModLaunchRequirements.Create(Entry(store: "epic"));
         Assert.Contains("DOORSTOP_TARGET_ASSEMBLY", result);
         Assert.DoesNotContain("%command%", result);
@@ -34,7 +34,7 @@ public class ModLaunchViewModelTests
     [Avalonia.Headless.XUnit.AvaloniaFact]
     public void LaunchShowsPlanWithoutStartingSteam()
     {
-        if (!OperatingSystem.IsLinux()) return;
+        if (!OperatingSystem.IsLinux()) Assert.Skip("This test requires Linux-specific paths or behavior.");
         var root = Directory.CreateTempSubdirectory("phaket-launch-vm-").FullName;
         try
         {

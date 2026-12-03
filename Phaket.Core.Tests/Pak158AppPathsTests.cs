@@ -12,7 +12,7 @@ public sealed class Pak158AppPathsTests
     [Fact]
     public void A_missing_xdg_config_home_still_gives_an_absolute_created_folder()
     {
-        if (OperatingSystem.IsWindows()) return;
+        if (OperatingSystem.IsWindows()) Assert.Skip("This test requires Linux-specific paths or behavior.");
         var saved = Environment.GetEnvironmentVariable("XDG_CONFIG_HOME");
         var fresh = Path.Combine(Path.GetTempPath(), "phaket-fresh-" + Guid.NewGuid().ToString("N"), ".config");
         try
@@ -31,7 +31,7 @@ public sealed class Pak158AppPathsTests
     [Fact]
     public void Large_trees_live_under_data_and_earlier_places_stay_readable()
     {
-        if (OperatingSystem.IsWindows()) return; // XDG redirect is the Linux contract under test
+        if (OperatingSystem.IsWindows()) Assert.Skip("This test requires Linux-specific paths or behavior.");
         var config = Environment.GetEnvironmentVariable("XDG_CONFIG_HOME")!;
         var data = Environment.GetEnvironmentVariable("XDG_DATA_HOME")!;
         Assert.Equal(Path.Combine(config, "phaket"), AppPaths.Config);

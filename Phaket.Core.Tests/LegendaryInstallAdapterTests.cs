@@ -215,7 +215,7 @@ public sealed class LegendaryInstallAdapterTests
     public async Task ExistingTargetRequiresOverwriteConsent()
     {
         var root = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N")); Directory.CreateDirectory(root);
-        var bin = Path.Combine(root, "legendary"); File.WriteAllText(bin, "fake");
+        var bin = Path.Combine(root, OperatingSystem.IsWindows() ? "legendary.exe" : "legendary"); File.WriteAllText(bin, "fake");
         try
         {
             string targetDir = Path.Combine(root, "games");
@@ -236,7 +236,7 @@ public sealed class LegendaryInstallAdapterTests
     public async Task FailureCleansConfigAndIncludesBoundedOutputTail()
     {
         var root = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N")); Directory.CreateDirectory(root);
-        var bin = Path.Combine(root, "legendary"); File.WriteAllText(bin, "fake");
+        var bin = Path.Combine(root, OperatingSystem.IsWindows() ? "legendary.exe" : "legendary"); File.WriteAllText(bin, "fake");
         try
         {
             var runner = new FakeRunner { OnRun = (_, _) => { throw new InvalidOperationException("must supply exit code"); } };
@@ -255,7 +255,7 @@ public sealed class LegendaryInstallAdapterTests
     public async Task ConsentRequiredAndUnverifiedInstallAreRejected()
     {
         var root = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N")); Directory.CreateDirectory(root);
-        var bin = Path.Combine(root, "legendary"); File.WriteAllText(bin, "fake");
+        var bin = Path.Combine(root, OperatingSystem.IsWindows() ? "legendary.exe" : "legendary"); File.WriteAllText(bin, "fake");
         try
         {
             var adapter = new LegendaryInstallAdapter(_ => Task.FromResult(new LegendaryTokens("a", "r", DateTimeOffset.UtcNow, "id", "name")), new FakeRunner(), Path.Combine(root, "config"), binaryPath: Path.Combine(root, OperatingSystem.IsWindows() ? "legendary.exe" : "legendary"));
