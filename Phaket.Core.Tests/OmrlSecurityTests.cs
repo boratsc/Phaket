@@ -80,6 +80,62 @@ public class UriBoundaryTests
         }
     }
 
+    // .NET has no junction API; CreateSymbolicLink passes SYMBOLIC_LINK_FLAG_ALLOW_UNPRIVILEGED_CREATE
+    // on Windows 10 14972+, so a link can be made with Developer Mode on, and fails without it. The
+    // caller then skips with that real reason instead of the suite quietly reporting coverage.
+    // Note ResolveLinkTarget also resolves junctions/mount points, so a junction made by hand
+    // (mklink /J) is caught by the gate even though no test here can create one.
+    internal static bool TryLinkDirectory(string link, string target)
+    {
+        try { Directory.CreateSymbolicLink(link, target); return true; }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return false; }
+    }
+
+    internal const string NoLinkReason =
+        "Creating a directory link needs Developer Mode or an elevated process on this system.";
+
+    // PAK-156: the physical boundary is a contract of its own. It resolves BOTH sides, so a root
+    // reached through a link is not "foreign"; a path equal to the root is not "within" it; and a
+    // child that does not exist yet is still inside. Without this, simplifying the helper to
+    // resolve only the target would leave the whole suite green while every install whose app data
+    // lives behind a link started failing with PATH_OUT_OF_BOUNDS.
+    [Fact]
+    public void IsPhysicallyWithinResolvesBothSidesAndRefusesTheRootItself()
+    {
+        var root = Directory.CreateTempSubdirectory("phaket-phys-").FullName;
+        var outside = Directory.CreateTempSubdirectory("phaket-phys-out-").FullName;
+        try
+        {
+            Directory.CreateDirectory(Path.Combine(root, "packages"));
+            // A child that does not exist yet is inside: the package tree is created later.
+            Assert.True(PathBoundary.IsPhysicallyWithin(root,
+                Path.Combine(root, "packages", "game", "BepInEx", "plugins", "mod.dll")));
+            // The root itself is not within the root, with or without a trailing separator.
+            Assert.False(PathBoundary.IsPhysicallyWithin(root, root));
+            Assert.False(PathBoundary.IsPhysicallyWithin(root, root + Path.DirectorySeparatorChar));
+            // An empty side never passes.
+            Assert.False(PathBoundary.IsPhysicallyWithin(root, ""));
+            Assert.False(PathBoundary.IsPhysicallyWithin("", root));
+
+            // A root addressed through a link to itself still holds its own children
+            // (TMPDIR under /tmp -> /private/tmp, ~/.local/share moved to another disk).
+            var alias = Path.Combine(outside, "alias-to-root");
+            if (!TryLinkDirectory(alias, root)) Assert.Skip(NoLinkReason);
+            Assert.True(PathBoundary.IsPhysicallyWithin(alias, Path.Combine(root, "packages", "x.dll")));
+
+            // A link inside the root that points outside it is refused, link itself included.
+            var escape = Path.Combine(root, "packages", "escape");
+            Assert.True(TryLinkDirectory(escape, outside), NoLinkReason);
+            Assert.False(PathBoundary.IsPhysicallyWithin(root, Path.Combine(escape, "payload.dll")));
+            Assert.False(PathBoundary.IsPhysicallyWithin(root, escape));
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+            Directory.Delete(outside, recursive: true);
+        }
+    }
+
     [Theory]
     [InlineData("BepInEx/**", "BepInEx/plugins/mod.dll", true)]
     [InlineData("BepInEx/**", "BepInEx/core/BepInEx.dll", true)]

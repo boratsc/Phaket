@@ -259,13 +259,25 @@ public sealed class ModInstallServiceTests
         finally { Directory.Delete(root, true); }
     }
 
+    // .NET has no junction API; CreateSymbolicLink passes SYMBOLIC_LINK_FLAG_ALLOW_UNPRIVILEGED_CREATE
+    // on Windows 10 14972+, so a link can be made with Developer Mode on, and fails without it. The test
+    // then skips with that real reason instead of silently reporting the gate as covered on Windows.
+    // PAK-156: ResolveLinkTarget also resolves junctions/mount points, so a junction made by hand
+    // (mklink /J) is caught by the gate even though no test here can create one.
+    private static bool TryLinkDirectory(string link, string target)
+    {
+        try { Directory.CreateSymbolicLink(link, target); return true; }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return false; }
+    }
+
+    private const string NoLinkReason =
+        "Creating a directory link needs Developer Mode or an elevated process on this system.";
+
     // PAK-156 regression: a package folder that is only a link to a game outside the package tree
     // is refused by the service in PrepareAsync, with PathOutOfBounds, before a single write.
     [Fact]
     public async Task A_linked_package_target_is_refused_before_it_is_written_to()
     {
-        // Creating a directory link on Windows needs extra privileges; the gate itself is the same.
-        if (OperatingSystem.IsWindows()) return;
         var root = Directory.CreateTempSubdirectory("phaket-pak156-link-").FullName;
         try
         {
@@ -274,7 +286,7 @@ public sealed class ModInstallServiceTests
             File.WriteAllText(Path.Combine(outside, "Among Us.exe"), "the user's game");
             var target = Path.Combine(root, "state", "packages", "among-us", "linked");
             Directory.CreateDirectory(Path.GetDirectoryName(target)!);
-            Directory.CreateSymbolicLink(target, outside);
+            if (!TryLinkDirectory(target, outside)) Assert.Skip(NoLinkReason);
             var loader = Version(LoaderName, "1.0.0", LoaderUrl, []);
             using var lease = await CreateService(root, new Dictionary<string, byte[]>(), (LoaderName, [loader]));
             var (service, _) = lease;
@@ -303,14 +315,13 @@ public sealed class ModInstallServiceTests
     [Fact]
     public async Task A_linked_profile_root_is_refused()
     {
-        if (OperatingSystem.IsWindows()) return;
         var root = Directory.CreateTempSubdirectory("phaket-pak156-profile-").FullName;
         var outside = Directory.CreateTempSubdirectory("phaket-pak156-outside-").FullName;
         try
         {
             Directory.CreateDirectory(Path.Combine(outside, "profile"));
             var link = Path.Combine(root, "profile-link");
-            Directory.CreateSymbolicLink(link, Path.Combine(outside, "profile"));
+            if (!TryLinkDirectory(link, Path.Combine(outside, "profile"))) Assert.Skip(NoLinkReason);
             var loader = Version(LoaderName, "1.0.0", LoaderUrl, []);
             using var lease = await CreateService(root, new Dictionary<string, byte[]>(), (LoaderName, [loader]));
             var (service, _) = lease;
