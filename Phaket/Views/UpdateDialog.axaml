@@ -15,6 +15,12 @@
     <TextBlock Text="{Binding [Update.Dialog.Title], Source={x:Static services:LocalizationService.Instance}}"
                FontSize="20" FontWeight="Bold" TextWrapping="Wrap" />
     <TextBlock x:Name="Versions" TextWrapping="Wrap" Foreground="{DynamicResource MutedBrush}" />
+    <!-- PAK-108: ile trzeba pobrać; wiersza nie widać, gdy manifest nie podaje rozmiaru. -->
+    <StackPanel Orientation="Horizontal" Spacing="6" IsVisible="{Binding HasUpdateSize}">
+      <TextBlock Foreground="{DynamicResource MutedBrush}"
+                 Text="{Binding [Settings.Updates.Size], Source={x:Static services:LocalizationService.Instance}}" />
+      <TextBlock Text="{Binding UpdateSizeText}" />
+    </StackPanel>
     <TextBlock Text="{Binding UpdateStatusText}" IsVisible="{Binding HasUpdateStatus}" TextWrapping="Wrap" />
     <ProgressBar Minimum="0" Maximum="100" Value="{Binding UpdateProgress}" IsVisible="{Binding HasUpdateProgress}" />
     <StackPanel Orientation="Horizontal" Spacing="10" HorizontalAlignment="Right">

@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Globalization;
 using System.Text.Json;
 using Velopack;
 using Velopack.Exceptions;
@@ -30,7 +31,10 @@ public enum UpdateError
     Download
 }
 
-public sealed record UpdateCheckResult(UpdateOutcome Outcome, string? Version, UpdateError Error = UpdateError.None);
+// Size: ile bajtów trzeba pobrać (pełny pakiet z manifestu); 0, gdy manifest nie niesie pola
+// Size albo nic nie jest dostępne (PAK-108).
+public sealed record UpdateCheckResult(UpdateOutcome Outcome, string? Version, UpdateError Error = UpdateError.None,
+    long Size = 0);
 
 public sealed record UpdateDownloadResult(bool Success, UpdateError Error = UpdateError.None);
 
@@ -40,6 +44,9 @@ public interface IUpdateSource
     bool IsInstalled { get; }
     string? CurrentVersion { get; }
     Task<string?> CheckAsync(CancellationToken cancellationToken);
+
+    // PAK-108: rozmiar pełnego pakietu, czytany po CheckAsync (0 = manifest nie podaje rozmiaru).
+    long PackageSize { get; }
     Task DownloadAsync(string version, Action<int> progress, CancellationToken cancellationToken);
     void ApplyAndRestart(string version);
 }
@@ -59,6 +66,7 @@ public sealed class UpdateService
     private readonly Func<UpdateChannel, IUpdateSource> sourceFactory;
     private IUpdateSource? source;
     private string? availableVersion;
+    private long availableSize;
 
     public UpdateService(string settingsPath, Func<UpdateChannel, IUpdateSource>? sourceFactory = null,
         Func<string?>? installedVersion = null)
@@ -146,13 +154,31 @@ public sealed class UpdateService
     // A channel switch must be explicit and may move to a lower version on the new channel.
     // Choosing the already active channel still records the preference: that is what turns
     // the inherited channel into a fixed one.
+    // PAK-107: the switch happens only after settings.json accepted it, so a failed write leaves
+    // this instance and the file agreeing instead of diverging until the next start.
     public bool SetChannel(UpdateChannel channel)
     {
+        if (!SettingsFile.TryUpdate(settingsPath, node => node["updateChannel"] = ChannelName(channel)))
+            return false;
         var rebuild = Channel != channel || !ChannelExplicit;
         Channel = channel;
         ChannelExplicit = true;
-        if (rebuild) { availableVersion = null; source = null; }
-        return SettingsFile.TryUpdate(settingsPath, node => node["updateChannel"] = ChannelName(channel));
+        if (rebuild) { availableVersion = null; availableSize = 0; source = null; }
+        return true;
+    }
+
+    // PAK-108: rozmiar pakietu po ludzku. 0 (manifest bez pola Size) = pusty tekst, żeby UI
+    // nie pokazywał "0 MB".
+    public static string FormatSize(long bytes)
+    {
+        if (bytes <= 0) return "";
+        var (value, unit) = bytes switch
+        {
+            >= 1024L * 1024 * 1024 => (bytes / (1024d * 1024 * 1024), "GB"),
+            >= 1024L * 1024 => (bytes / (1024d * 1024), "MB"),
+            _ => (Math.Max(1d, bytes / 1024d), "KB"),
+        };
+        return string.Create(CultureInfo.CurrentCulture, $"{value:0.#} {unit}");
     }
 
     public async Task<UpdateCheckResult> CheckAsync(CancellationToken cancellationToken = default)
@@ -164,9 +190,10 @@ public sealed class UpdateService
         try
         {
             availableVersion = await current.CheckAsync(cancellationToken).ConfigureAwait(false);
+            availableSize = availableVersion is null ? 0 : current.PackageSize;
             return availableVersion is null
                 ? new UpdateCheckResult(UpdateOutcome.UpToDate, CurrentVersion)
-                : new UpdateCheckResult(UpdateOutcome.Available, availableVersion);
+                : new UpdateCheckResult(UpdateOutcome.Available, availableVersion, Size: availableSize);
         }
         catch (Exception ex) when (ex is NotInstalledException)
         {
@@ -265,6 +292,8 @@ internal sealed class VelopackUpdateSource : IUpdateSource
     public bool IsInstalled => manager.IsInstalled;
 
     public string? CurrentVersion => manager.CurrentVersion?.ToString();
+
+    public long PackageSize => pending?.TargetFullRelease.Size ?? 0;
 
     public async Task<string?> CheckAsync(CancellationToken cancellationToken)
     {

@@ -106,6 +106,7 @@ public partial class SettingsViewModel : ViewModelBase, IDisposable
     [ObservableProperty] private bool updateBetaChannel;
     [ObservableProperty] private string updateCurrentVersion = "";
     [ObservableProperty] private string updateStatusText = "";
+    [ObservableProperty] private string updateSizeText = "";
     [ObservableProperty] private int updateProgress;
 
     [ObservableProperty, NotifyCanExecuteChangedFor(nameof(DownloadAndInstallUpdateCommand))]
@@ -506,26 +507,39 @@ public partial class SettingsViewModel : ViewModelBase, IDisposable
     [RelayCommand]
     private void CancelChannelSwitch() => PendingChannel = null;
 
+    // Guards the radio: ApplyChannel writes the value back and must not save it a second time.
+    private bool applyingChannel;
+
+    // PAK-107: nothing moves in memory before settings.json accepts the choice. A write that failed
+    // leaves the service on the saved channel, so the radio returns there and the page says why
+    // instead of diverging from the file until the next start.
     private void ApplyChannel(bool beta)
     {
-        updates.SetChannel(beta ? UpdateChannel.Beta : UpdateChannel.Stable);
-        UpdateBetaChannel = beta;
+        var wanted = beta ? UpdateChannel.Beta : UpdateChannel.Stable;
+        // Already the saved, explicit choice: nothing to write, the short circuit keeps it that way.
+        bool saved = updates.Channel == wanted && updates.ChannelExplicit || updates.SetChannel(wanted);
+        applyingChannel = true;
+        UpdateBetaChannel = updates.Channel == UpdateChannel.Beta;
+        applyingChannel = false;
+        UpdateStatusText = saved ? "" : Loc("Settings.Updates.Error.ChannelSave");
         UpdateAvailable = false;
-        UpdateStatusText = "";
-    }
-
-    partial void OnUpdateBetaChannelChanged(bool value)
-    {
-        var wanted = value ? UpdateChannel.Beta : UpdateChannel.Stable;
-        if (updates.Channel != wanted || !updates.ChannelExplicit) updates.SetChannel(wanted);
-        UpdateAvailable = false;
-        UpdateStatusText = "";
+        UpdateSizeText = "";
         OnPropertyChanged(nameof(IsStableChannel));
         OnPropertyChanged(nameof(IsBetaChannel));
     }
 
+    // An IsChecked write (a binding, not the radio's command) takes the same path as the command.
+    partial void OnUpdateBetaChannelChanged(bool value)
+    {
+        if (!applyingChannel) ApplyChannel(value);
+    }
+
     public bool HasUpdateStatus => !string.IsNullOrEmpty(UpdateStatusText);
     partial void OnUpdateStatusTextChanged(string value) => OnPropertyChanged(nameof(HasUpdateStatus));
+
+    // PAK-108: rozmiar pobierania widoczny w sekcji i w dialogu; pusty, gdy manifest go nie podaje.
+    public bool HasUpdateSize => !string.IsNullOrEmpty(UpdateSizeText);
+    partial void OnUpdateSizeTextChanged(string value) => OnPropertyChanged(nameof(HasUpdateSize));
 
     public bool HasUpdateProgress => UpdateBusy && UpdateProgress > 0;
     partial void OnUpdateProgressChanged(int value) => OnPropertyChanged(nameof(HasUpdateProgress));
@@ -536,10 +550,28 @@ public partial class SettingsViewModel : ViewModelBase, IDisposable
     private bool CanRunUpdate => !UpdateBusy;
     private bool CanInstallUpdate => UpdateAvailable && !UpdateBusy;
 
+    [ObservableProperty] private string updateNewVersion = "";
+
+    // PAK-108: the shell owns windows, so a manual check only asks for the dialog; MainWindow opens
+    // it modally, the same way the startup check does. Same seam as Onboarding.VisibilityChanged.
+    public event Action? UpdateDialogRequested;
+
+    // What the update section and the dialog show after a check found a version: the package size,
+    // empty when the manifest carries no Size (never "0 MB").
+    private void ShowUpdate(UpdateCheckResult result)
+    {
+        UpdateCurrentVersion = updates.CurrentVersion;
+        UpdateAvailable = true;
+        UpdateNewVersion = result.Version ?? "";
+        UpdateSizeText = UpdateService.FormatSize(result.Size);
+        UpdateStatusText = string.Format(CultureInfo.CurrentCulture, Loc("Settings.Updates.Available"), UpdateNewVersion);
+    }
+
     [RelayCommand(CanExecute = nameof(CanRunUpdate))]
     private async Task CheckForAppUpdatesAsync()
     {
         UpdateBusy = true;
+        UpdateSizeText = "";
         UpdateStatusText = Loc("Settings.Updates.Checking");
         try
         {
@@ -547,15 +579,20 @@ public partial class SettingsViewModel : ViewModelBase, IDisposable
             // A closed page is not relabelled by an answer that arrived after its Dispose.
             if (disposed) return;
             UpdateCurrentVersion = updates.CurrentVersion;
-            UpdateAvailable = result.Outcome == UpdateOutcome.Available;
+            if (result.Outcome == UpdateOutcome.Available)
+            {
+                ShowUpdate(result);
+                // PAK-108: a manual check shows the same dialog the start-up check does.
+                UpdateDialogRequested?.Invoke();
+                return;
+            }
+            UpdateAvailable = false;
             UpdateStatusText = result.Outcome switch
             {
                 UpdateOutcome.DevelopmentMode => string.Format(CultureInfo.CurrentCulture,
                     Loc("Settings.Updates.DevMode"), UpdateCurrentVersion),
                 UpdateOutcome.UpToDate => string.Format(CultureInfo.CurrentCulture,
                     Loc("Settings.Updates.UpToDate"), UpdateCurrentVersion),
-                UpdateOutcome.Available => string.Format(CultureInfo.CurrentCulture,
-                    Loc("Settings.Updates.Available"), result.Version ?? ""),
                 _ => UpdateErrorText(result.Error)
             };
         }
@@ -569,14 +606,9 @@ public partial class SettingsViewModel : ViewModelBase, IDisposable
         if (UpdateBusy) return false;
         UpdateCheckResult result = await updates.CheckAsync(cancellationToken);
         if (disposed || result.Outcome != UpdateOutcome.Available) return false;
-        UpdateCurrentVersion = updates.CurrentVersion;
-        UpdateAvailable = true;
-        UpdateNewVersion = result.Version ?? "";
-        UpdateStatusText = string.Format(CultureInfo.CurrentCulture, Loc("Settings.Updates.Available"), UpdateNewVersion);
+        ShowUpdate(result);
         return true;
     }
-
-    [ObservableProperty] private string updateNewVersion = "";
 
     [RelayCommand(CanExecute = nameof(CanInstallUpdate))]
     private async Task DownloadAndInstallUpdateAsync()

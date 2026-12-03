@@ -18,9 +18,12 @@ public partial class MainWindow : Window
         DataContext = viewModel;
         onboardingWindow = new Views.OnboardingWindowManager(() => viewModel.Onboarding);
         viewModel.Onboarding.VisibilityChanged += OnOnboardingVisibilityChanged;
+        // PAK-108: the updates section asks the shell to show the same dialog the startup check does.
+        viewModel.Settings.UpdateDialogRequested += OnUpdateDialogRequested;
         Closed += (_, _) =>
         {
             viewModel.Onboarding.VisibilityChanged -= OnOnboardingVisibilityChanged;
+            viewModel.Settings.UpdateDialogRequested -= OnUpdateDialogRequested;
             onboardingWindow.Close();
             (DataContext as IDisposable)?.Dispose();
         };
@@ -29,7 +32,7 @@ public partial class MainWindow : Window
         {
             try
             {
-                if (await viewModel.Settings.CheckAtStartupAsync()) await new Views.UpdateDialog(viewModel.Settings).ShowDialog(this);
+                if (await viewModel.Settings.CheckAtStartupAsync()) ShowUpdateDialog();
             }
             catch (Exception ex) when (ex is not OutOfMemoryException) { System.Diagnostics.Trace.TraceWarning("Startup update check failed: {0}", ex.Message); }
         };
@@ -59,6 +62,24 @@ public partial class MainWindow : Window
     private void OnOnboardingVisibilityChanged(object? sender, bool open)
     {
         if (open) onboardingWindow.Show();
+    }
+
+    // PAK-108: the updates section has no window of its own, so the shell opens the dialog modally.
+    private void OnUpdateDialogRequested() => ShowUpdateDialog();
+
+    // Modal to the shell, the same dialog the startup check shows. Fire and forget: the update
+    // downloads inside it, and a failure is logged, never thrown at a UI event.
+    private async void ShowUpdateDialog()
+    {
+        if (DataContext is not ViewModels.MainWindowViewModel shell) return;
+        try
+        {
+            await new Views.UpdateDialog(shell.Settings).ShowDialog(this);
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            System.Diagnostics.Trace.TraceWarning("Update dialog failed: {0}", ex.Message);
+        }
     }
 
     private void OnDragRegionPointerPressed(object? sender, PointerPressedEventArgs e)

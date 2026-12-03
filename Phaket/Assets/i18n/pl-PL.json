@@ -542,6 +542,7 @@
   "Onboarding.Next": "Dalej",
   "Onboarding.Skip": "Pomiń",
   "Onboarding.Finish": "Zakończ",
+  "Onboarding.Save.Error": "Nie udało się zapisać ustawień kreatora, więc konfiguracja nie została ukończona. Twoje wybory pozostały na ekranie — sprawdź, czy plik ustawień jest dostępny do zapisu, i spróbuj ponownie.",
   "Onboarding.Language.Title": "Cześć! Zagrajmy z modami.",
   "Onboarding.Language.Description": "Phaket sam znajdzie Twoje gry, zainstaluje mody i odpali grę jednym kliknięciem. Bez grzebania w folderach.",
   "Onboarding.Platforms.Title": "Połącz swoje konta",

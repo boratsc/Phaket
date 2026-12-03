@@ -542,6 +542,7 @@
   "Onboarding.Next": "Next",
   "Onboarding.Skip": "Skip",
   "Onboarding.Finish": "Finish",
+  "Onboarding.Save.Error": "The setup settings could not be saved, so the wizard is not finished. Your choices are still here — check that the settings file is writable and try again.",
   "Onboarding.Language.Title": "Hi! Let's play with mods.",
   "Onboarding.Language.Description": "Phaket finds your games, installs mods and starts the game in one click. No digging through folders.",
   "Onboarding.Platforms.Title": "Connect your accounts",

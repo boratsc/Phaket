@@ -96,6 +96,61 @@ public class OnboardingTests : IDisposable
         Assert.True(Marker());
     }
 
+    // PAK-149: Finish is only success when the marker reached settings.json. A file that will not
+    // take the write keeps the wizard open with a reason, so nothing is pretended to the user.
+    [AvaloniaFact]
+    public void A_failed_marker_write_keeps_the_wizard_open_with_a_message()
+    {
+        File.WriteAllText(settings, "not-json");
+        var vm = new OnboardingViewModel(new OnboardingService(settings));
+        var window = new OnboardingWindow(vm);
+        windows.Add(window);
+        window.Show();
+        Dispatcher.UIThread.RunJobs();
+        bool? opened = null;
+        vm.VisibilityChanged += (_, open) => opened = open;
+
+        vm.FinishCommand.Execute(null);
+        Dispatcher.UIThread.RunJobs();
+
+        Assert.Null(opened);
+        Assert.True(window.IsVisible);
+        Assert.True(vm.HasStatus);
+        Assert.Equal(LocalizationService.Instance["Onboarding.Save.Error"], vm.StatusText);
+        Assert.Equal("not-json", File.ReadAllText(settings));
+        Assert.True(vm.IsFirstRun());
+
+        // The message the user sees: rendered, not only in the view model.
+        Directory.CreateDirectory(RenderArtifacts.Directory);
+        using var frame = window.CaptureRenderedFrame();
+        frame!.Save(RenderArtifacts.Path("63-onboarding-save-error.png"), PngBitmapEncoderOptions.Default);
+
+        // Retrying after the file is writable ends the flow normally: one close, marker written.
+        File.WriteAllText(settings, "{}");
+        vm.FinishCommand.Execute(null);
+        Dispatcher.UIThread.RunJobs();
+        Assert.False(opened);
+        Assert.False(vm.HasStatus);
+        Assert.False(window.IsVisible);
+        Assert.False(vm.IsFirstRun());
+    }
+
+    // Leaving on purpose (Cancel, the window's X) is not a save: it still closes the wizard.
+    [AvaloniaFact]
+    public void A_cancelled_wizard_closes_even_when_settings_cannot_be_written()
+    {
+        File.WriteAllText(settings, "not-json");
+        var vm = new OnboardingViewModel(new OnboardingService(settings));
+        bool? opened = null;
+        vm.VisibilityChanged += (_, open) => opened = open;
+
+        vm.CancelCommand.Execute(null);
+
+        Assert.False(opened);
+        Assert.False(vm.HasStatus);
+        Assert.Equal("not-json", File.ReadAllText(settings));
+    }
+
     [AvaloniaFact]
     public void Settings_entry_resets_the_marker_and_opens_the_wizard()
     {

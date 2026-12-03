@@ -182,6 +182,34 @@ public sealed class OnboardingBasicsTests : IDisposable
         Assert.Null(SavedChannel());
     }
 
+    // PAK-107/149: a channel settings.json rejected is not remembered as saved — the radio goes
+    // back to the saved channel and the wizard stays open with a message instead of pretending.
+    [AvaloniaFact]
+    public async Task A_channel_the_disk_rejected_is_not_recorded_as_saved()
+    {
+        File.WriteAllText(settings, "not-json");
+        var (wizard, basics) = Wizard(_ => Task.FromResult<IReadOnlyList<DetectedGame>>([]));
+        ToBasics(wizard);
+        await WaitForScanAsync(basics);
+        bool? opened = null;
+        wizard.VisibilityChanged += (_, open) => opened = open;
+        basics.SelectChannelCommand.Execute("beta");
+        Assert.True(basics.IsBetaChannel);
+
+        wizard.FinishCommand.Execute(null);
+
+        Assert.Equal("not-json", File.ReadAllText(settings));
+        Assert.True(basics.IsStableChannel);
+        Assert.False(basics.IsBetaChannel);
+        Assert.Null(opened);
+        Assert.Equal(LocalizationService.Instance["Onboarding.Save.Error"], wizard.StatusText);
+        Assert.True(wizard.IsFirstRun());
+
+        // The step still offers the choice again: nothing was recorded as saved.
+        basics.SelectChannelCommand.Execute("beta");
+        Assert.True(basics.IsBetaChannel);
+    }
+
     [AvaloniaFact]
     public async Task Skip_never_saves_the_channel()
     {

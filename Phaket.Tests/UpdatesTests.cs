@@ -24,6 +24,9 @@ public sealed class UpdatesTests
         public bool IsInstalled { get; set; } = true;
         public string? CurrentVersion { get; set; } = "0.1.0";
         public string? Available { get; set; }
+
+        // PAK-108: ile waży pakiet w manifeście; 0 = manifest nie podaje pola Size.
+        public long PackageSize { get; set; }
         public Exception? CheckError { get; set; }
         public Exception? DownloadError { get; set; }
         public bool Applied { get; private set; }
@@ -467,14 +470,15 @@ public sealed class UpdatesTests
         string[] keys =
         [
             "Settings.Updates.Tab", "Settings.Updates.Title", "Settings.Updates.Hint",
-            "Settings.Updates.CurrentVersion", "Settings.Updates.Channel",
+            "Settings.Updates.CurrentVersion", "Settings.Updates.Channel", "Settings.Updates.Size",
             "Settings.Updates.Channel.Stable", "Settings.Updates.Channel.Beta",
             "Settings.Updates.ChannelHint", "Settings.Updates.Check", "Settings.Updates.Install",
             "Settings.Updates.Checking", "Settings.Updates.UpToDate", "Settings.Updates.Available",
             "Settings.Updates.Downloading", "Settings.Updates.DownloadingProgress",
             "Settings.Updates.Installing", "Settings.Updates.DevMode",
             "Settings.Updates.Error.Checksum", "Settings.Updates.Error.Network",
-            "Settings.Updates.Error.Download"
+            "Settings.Updates.Error.Download", "Settings.Updates.Error.ChannelSave",
+            "Update.Dialog.Title", "Update.Dialog.Versions", "Update.Dialog.Install", "Update.Dialog.Later"
         ];
         string language = LocalizationService.Instance.CurrentLanguage;
         try
@@ -546,6 +550,250 @@ public sealed class UpdatesTests
                         frame!.Save(RenderArtifacts.Path($"55-settings-updates-{locale}.png"), PngBitmapEncoderOptions.Default);
                     }
                     finally { window.Close(); }
+                }
+                finally { Directory.Delete(root, true); }
+            }
+        }
+        finally { LocalizationService.Instance.CurrentLanguage = language; }
+    }
+
+    // PAK-108: the manifest's Size reaches the result and the page; no field means no size line.
+    [Fact]
+    public async Task The_check_result_carries_the_package_size()
+    {
+        string root = TempRoot();
+        try
+        {
+            long megabytes = 38L * 1024 * 1024;
+            var service = new UpdateService(Path.Combine(root, "settings.json"),
+                _ => new FakeSource { Available = "0.2.0", PackageSize = megabytes });
+
+            UpdateCheckResult result = await service.CheckAsync(cancellationToken: TestContext.Current.CancellationToken);
+
+            Assert.Equal(UpdateOutcome.Available, result.Outcome);
+            Assert.Equal(megabytes, result.Size);
+            Assert.Equal("38 MB", UpdateService.FormatSize(result.Size));
+            Assert.Equal("1 GB", UpdateService.FormatSize(1024L * 1024 * 1024));
+            Assert.Equal("1 KB", UpdateService.FormatSize(600));
+            // Manifest bez pola Size (ServerFeedSource.Parse daje 0) i bledna wartosc: brak tekstu.
+            Assert.Equal("", UpdateService.FormatSize(0));
+            Assert.Equal("", UpdateService.FormatSize(-5));
+
+            var unknown = new UpdateService(Path.Combine(root, "settings.json"), _ => new FakeSource { Available = "0.2.0" });
+            Assert.Equal(0, (await unknown.CheckAsync(cancellationToken: TestContext.Current.CancellationToken)).Size);
+        }
+        finally { Directory.Delete(root, true); }
+    }
+
+    // PAK-107: a settings.json that will not take the write must not change the running service:
+    // the page and the next start have to agree on one channel.
+    [Fact]
+    public void A_failed_channel_write_leaves_memory_and_disk_agreed()
+    {
+        string root = TempRoot();
+        try
+        {
+            string path = Path.Combine(root, "settings.json");
+            File.WriteAllText(path, "not-json");
+            var service = new UpdateService(path, _ => new FakeSource());
+
+            Assert.False(service.SetChannel(UpdateChannel.Beta));
+
+            Assert.Equal("not-json", File.ReadAllText(path));
+            Assert.Equal(UpdateChannel.Stable, service.Channel);
+            Assert.False(service.ChannelExplicit);
+            Assert.Equal(UpdateChannel.Stable, new UpdateService(path, _ => new FakeSource()).Channel);
+
+            // The same service recovers once the file is writable again.
+            File.WriteAllText(path, """{"language":"en"}""");
+            Assert.True(service.SetChannel(UpdateChannel.Beta));
+            Assert.Equal(UpdateChannel.Beta, service.Channel);
+            Assert.Equal(UpdateChannel.Beta, UpdateService.LoadChannel(path));
+        }
+        finally { Directory.Delete(root, true); }
+    }
+
+    // PAK-107: the page reports a channel it could not save instead of showing one the file denies.
+    [AvaloniaFact]
+    public void The_settings_page_reports_a_channel_that_was_not_saved()
+    {
+        string root = TempRoot();
+        string language = LocalizationService.Instance.CurrentLanguage;
+        try
+        {
+            LocalizationService.Instance.CurrentLanguage = "pl-PL";
+            string path = Path.Combine(root, "settings.json");
+            File.WriteAllText(path, "not-json");
+            var vm = CreateSettings(root, new FakeSource());
+
+            // The way the radios reach the service: a click, then the full-download confirmation.
+            vm.SelectChannelCommand.Execute("beta");
+            Assert.True(vm.ChannelSwitchPending);
+            vm.ConfirmChannelSwitchCommand.Execute(null);
+
+            Assert.Equal("not-json", File.ReadAllText(path));
+            Assert.False(vm.IsBetaChannel);
+            Assert.True(vm.IsStableChannel);
+            Assert.Equal(LocalizationService.Instance["Settings.Updates.Error.ChannelSave"], vm.UpdateStatusText);
+            Assert.Equal(UpdateChannel.Stable, vm.Updates.Channel);
+
+            // Choosing the channel that really is saved goes the same way: nothing is pretended.
+            vm.SelectChannelCommand.Execute("stable");
+            Assert.Equal(LocalizationService.Instance["Settings.Updates.Error.ChannelSave"], vm.UpdateStatusText);
+            Assert.Equal("not-json", File.ReadAllText(path));
+        }
+        finally
+        {
+            LocalizationService.Instance.CurrentLanguage = language;
+            Directory.Delete(root, true);
+        }
+    }
+
+    // PAK-108: a manual check shows the size and asks the shell for the dialog; the dialog itself
+    // carries the same line in both languages.
+    [AvaloniaFact]
+    public async Task A_manual_check_shows_the_size_and_asks_for_the_dialog()
+    {
+        string root = TempRoot();
+        string language = LocalizationService.Instance.CurrentLanguage;
+        try
+        {
+            LocalizationService.Instance.CurrentLanguage = "pl-PL";
+            var source = new FakeSource { Available = "0.2.0", PackageSize = 64L * 1024 * 1024 };
+            var vm = CreateSettings(root, source);
+            int asked = 0;
+            vm.UpdateDialogRequested += () => asked++;
+
+            await vm.CheckForAppUpdatesCommand.ExecuteAsync(null);
+
+            Assert.Equal(1, asked);
+            Assert.True(vm.UpdateAvailable);
+            Assert.Equal("64 MB", vm.UpdateSizeText);
+            Assert.True(vm.HasUpdateSize);
+
+            // The dialog repeats it next to the versions.
+            var dialog = new Phaket.Views.UpdateDialog(vm);
+            dialog.Show();
+            Dispatcher.UIThread.RunJobs();
+            Assert.Contains(dialog.GetVisualDescendants().OfType<TextBlock>(), text => text.Text == "64 MB");
+            Assert.Contains(dialog.GetVisualDescendants().OfType<TextBlock>(),
+                text => text.Text == LocalizationService.Instance["Settings.Updates.Size"]);
+            dialog.Close();
+        }
+        finally
+        {
+            LocalizationService.Instance.CurrentLanguage = language;
+            Directory.Delete(root, true);
+        }
+    }
+
+    // PAK-108: a manifest without a Size leaves the line out instead of claiming "0 MB".
+    [AvaloniaFact]
+    public async Task A_check_without_a_size_shows_no_size()
+    {
+        string root = TempRoot();
+        try
+        {
+            var vm = CreateSettings(root, new FakeSource { Available = "0.2.0" });
+            await vm.CheckForAppUpdatesCommand.ExecuteAsync(null);
+
+            Assert.True(vm.UpdateAvailable);
+            Assert.Equal("", vm.UpdateSizeText);
+            Assert.False(vm.HasUpdateSize);
+        }
+        finally { Directory.Delete(root, true); }
+    }
+
+    // PAK-108: the shell owns the window, so the request lands as a modal dialog over it.
+    [AvaloniaFact]
+    public async Task The_shell_shows_the_update_dialog_for_the_settings_page()
+    {
+        string root = TempRoot();
+        try
+        {
+            var vm = CreateSettings(root, new FakeSource { Available = "0.2.0", PackageSize = 12L * 1024 * 1024 });
+            var shell = new MainWindow(new MainWindowViewModel(TestAccounts.Create(), vm)) { Width = 1280, Height = 800 };
+            shell.Show();
+            Dispatcher.UIThread.RunJobs();
+            // The startup check still opens its own dialog (PAK-107); it is not what this test is about.
+            foreach (var open in shell.OwnedWindows.ToArray()) open.Close();
+            Dispatcher.UIThread.RunJobs();
+            Assert.Empty(shell.OwnedWindows);
+
+            await vm.CheckForAppUpdatesCommand.ExecuteAsync(null);
+            Dispatcher.UIThread.RunJobs();
+
+            var dialog = Assert.Single(shell.OwnedWindows, window => window is Phaket.Views.UpdateDialog);
+            Assert.Same(shell, dialog.Owner);
+            Assert.True(dialog.IsVisible);
+            dialog.Close();
+            shell.Close();
+        }
+        finally { Directory.Delete(root, true); }
+    }
+
+    // Render: the updates section itself with the size line, in both languages (PAK-108).
+    [AvaloniaFact]
+    public async Task Render_updates_section_with_a_size_in_both_languages()
+    {
+        string language = LocalizationService.Instance.CurrentLanguage;
+        Directory.CreateDirectory(RenderArtifacts.Directory);
+        try
+        {
+            foreach (string locale in new[] { "pl-PL", "en" })
+            {
+                LocalizationService.Instance.CurrentLanguage = locale;
+                string root = TempRoot();
+                try
+                {
+                    var vm = CreateSettings(root, new FakeSource { Available = "0.2.0", PackageSize = 96L * 1024 * 1024 });
+                    var shell = new MainWindow(new MainWindowViewModel(TestAccounts.Create(), vm))
+                    {
+                        Width = 1280,
+                        Height = 800
+                    };
+                    shell.Show();
+                    Dispatcher.UIThread.RunJobs();
+                    ((MainWindowViewModel)shell.DataContext!).NavigateCommand.Execute("settings");
+                    vm.SelectSectionCommand.Execute("updates");
+                    await vm.CheckForAppUpdatesCommand.ExecuteAsync(null);
+                    // The check opens the dialog modally (PAK-108); the page underneath is what renders here.
+                    foreach (var open in shell.OwnedWindows.ToArray()) open.Close();
+                    Dispatcher.UIThread.RunJobs();
+
+                    Assert.Contains("96 MB", shell.GetVisualDescendants().OfType<TextBlock>().Select(text => text.Text));
+                    using var frame = shell.CaptureRenderedFrame();
+                    frame!.Save(RenderArtifacts.Path($"57-settings-updates-size-{locale}.png"), PngBitmapEncoderOptions.Default);
+                    shell.Close();
+                }
+                finally { Directory.Delete(root, true); }
+            }
+        }
+        finally { LocalizationService.Instance.CurrentLanguage = language; }
+    }
+
+    // Render: the dialog with a size, in both languages (PAK-108).
+    [AvaloniaFact]
+    public async Task Render_update_dialog_with_a_size_in_both_languages()
+    {
+        string language = LocalizationService.Instance.CurrentLanguage;
+        Directory.CreateDirectory(RenderArtifacts.Directory);
+        try
+        {
+            foreach (string locale in new[] { "pl-PL", "en" })
+            {
+                LocalizationService.Instance.CurrentLanguage = locale;
+                string root = TempRoot();
+                try
+                {
+                    var vm = CreateSettings(root, new FakeSource { Available = "0.2.0", PackageSize = 96L * 1024 * 1024 });
+                    Assert.True(await vm.CheckAtStartupAsync());
+                    var dialog = new Phaket.Views.UpdateDialog(vm);
+                    dialog.Show();
+                    Dispatcher.UIThread.RunJobs();
+                    using var frame = dialog.CaptureRenderedFrame();
+                    frame!.Save(RenderArtifacts.Path($"56-update-dialog-{locale}.png"), PngBitmapEncoderOptions.Default);
+                    dialog.Close();
                 }
                 finally { Directory.Delete(root, true); }
             }

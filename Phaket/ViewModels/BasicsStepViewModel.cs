@@ -153,7 +153,15 @@ public sealed partial class BasicsStepViewModel : ObservableObject, IOnboardingS
     {
         var chosen = betaSelected ? UpdateChannel.Beta : UpdateChannel.Stable;
         if (chosen == preset) return;
-        updates.SetChannel(chosen);
+        // PAK-107: preset only follows the disk, so a write that failed stays retryable, and the
+        // radio goes back to the channel settings.json really holds.
+        if (!updates.SetChannel(chosen))
+        {
+            betaSelected = updates.Channel == UpdateChannel.Beta;
+            OnPropertyChanged(nameof(IsStableChannel));
+            OnPropertyChanged(nameof(IsBetaChannel));
+            return;
+        }
         preset = chosen;
     }
 

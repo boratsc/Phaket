@@ -79,12 +79,34 @@ public sealed partial class OnboardingViewModel : ViewModelBase, IDisposable
     // confirm: Next/Finish, which keeps the current step's choice; skipping and closing do not.
     private void LeaveFlow(bool confirm)
     {
-        if (confirm && flow.Steps.Count > 0) _ = flow.LeaveAsync(CurrentStep!);
-        // Re-arming every step's preset, so a restarting wizard shows the new saved state.
-        if (confirm) flow.Reset();
-        service.Complete();
+        if (confirm)
+        {
+            if (flow.Steps.Count > 0) _ = flow.LeaveAsync(CurrentStep!);
+            if (!service.Complete())
+            {
+                // PAK-149: the wizard is finished only when settings.json carries the marker. A write
+                // that failed must not close the window and pretend success: the next start would show
+                // the wizard again. The choices stay on screen, so the user can try again.
+                StatusText = LocalizationService.Instance["Onboarding.Save.Error"];
+                return;
+            }
+            // Re-arming every step's preset, so a restarting wizard shows the new saved state.
+            flow.Reset();
+        }
+        else
+        {
+            // Skipping and closing are leaving on purpose: the marker is wanted all the same, but
+            // the exit is never blocked on it (PAK-133, PAK-149 only guards the Finish path).
+            service.Complete();
+        }
+        StatusText = "";
         VisibilityChanged?.Invoke(this, false);
     }
+
+    // PAK-149: the wizard's own status line (same mechanism as the steps' statuses).
+    [ObservableProperty] private string statusText = "";
+    public bool HasStatus => StatusText.Length > 0;
+    partial void OnStatusTextChanged(string value) => OnPropertyChanged(nameof(HasStatus));
 
     // Raised by the settings entry and when the flow ends; the window layer subscribes once.
     public event EventHandler<bool>? VisibilityChanged;

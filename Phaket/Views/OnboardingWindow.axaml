@@ -202,7 +202,7 @@
     </DataTemplate>
   </Window.DataTemplates>
 
-  <Grid RowDefinitions="Auto,*,Auto" Margin="40,28,40,28">
+  <Grid RowDefinitions="Auto,*,Auto,Auto" Margin="40,28,40,28">
     <StackPanel Grid.Row="0" Orientation="Horizontal" Spacing="10">
       <Image Source="avares://Phaket/Assets/brand/phaket-sygnet-56.png" Width="30" Height="30" />
       <TextBlock Text="Phaket" FontFamily="{StaticResource DisplayFont}" FontWeight="ExtraBold" FontSize="22" VerticalAlignment="Center" />
@@ -212,7 +212,15 @@
 
     <ContentControl Grid.Row="1" Margin="0,16" Content="{Binding CurrentStep}" Focusable="False" />
 
-    <Grid Grid.Row="2" ColumnDefinitions="*,Auto,*" ColumnSpacing="12">
+    <!-- PAK-149: finishing writes the first-run marker; when settings.json refuses the write the
+         wizard stays open and says why, so the choices can be retried. -->
+    <TextBlock Grid.Row="2" HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap"
+               Margin="0,0,0,10" Foreground="{DynamicResource ErrorBrush}"
+               Text="{Binding StatusText}" IsVisible="{Binding HasStatus}"
+               AutomationProperties.LiveSetting="Assertive"
+               AutomationProperties.AutomationId="onboarding.status" />
+
+    <Grid Grid.Row="3" ColumnDefinitions="*,Auto,*" ColumnSpacing="12">
       <Button Classes="secondary lg" HorizontalAlignment="Left" Command="{Binding BackCommand}" IsVisible="{Binding CanGoBack}"
               Content="{Binding [Onboarding.Back], Source={x:Static services:LocalizationService.Instance}}"
               AutomationProperties.Name="{Binding [Onboarding.Back], Source={x:Static services:LocalizationService.Instance}}" />
