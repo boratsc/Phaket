@@ -406,6 +406,49 @@ public sealed class Pak146ModpackPackageTreeTests : IDisposable
         Assert.NotEqual("Catalog.InstallBuildMismatch", planned.BlockReason);
     }
 
+    // PAK-154 regression: a pack that pins its author's build is refused when the installation
+    // cannot name its own build. A ready cache entry is not proof of the pin: the plan must say so
+    // instead of being handed over, and the game, the cache and the registry stay as they were.
+    [Fact]
+    public async Task A_pack_pinned_to_a_build_the_installation_cannot_name_is_refused_with_a_cache()
+    {
+        var cache = ProvisionCache();
+        var cacheBefore = Snapshot(cache);
+        var vanillaBefore = Snapshot(VanillaRoot);
+        // A depot entry that is not a store id: the appmanifest no longer names an exact pin.
+        File.WriteAllText(Path.Combine(SteamApps, "appmanifest_945360.acf"), $$"""
+            "AppState"
+            {
+                "appid"		"945360"
+                "name"		"Among Us"
+                "buildid"		"{{BuildId}}"
+                "branch"		"public"
+                "manifest"		"1"
+                "installdir"	"Among Us"
+                "InstalledDepots"
+                {
+                    "945361-dlc"
+                    {
+                        "manifest"		"{{Manifest}}"
+                    }
+                }
+            }
+            """);
+        Assert.Null(ModpackInstallService.GamePinOf(GameId, Game().SelectedInstallation, AppData));
+        var pack = Pack();
+        pack.Game = new ModpackGamePin("steam", "999999", [new ModpackDepotPin("945361", "999999")]);
+
+        var plan = await Service().PrepareAsync(Game(), pack, TestContext.Current.CancellationToken);
+
+        Assert.False(plan.CanInstall);
+        // Not "another build": the local build is the one that stayed unknown.
+        Assert.Equal("Catalog.InstallBaseUnverified", plan.BlockReason);
+        Assert.Null(plan.PackageGameRoot);
+        Assert.Equal(vanillaBefore, Snapshot(VanillaRoot));
+        Assert.Equal(cacheBefore, Snapshot(cache));
+        Assert.Empty(new InstallRegistry(RegistryPath).ForGame(GameId));
+    }
+
     // PAK-154: a public pack without the author's build is planned on the user's build, and the plan
     // says so; the user's own local pack needs no such note.
     [Fact]

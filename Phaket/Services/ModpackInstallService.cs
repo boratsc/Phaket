@@ -182,8 +182,15 @@ public sealed class ModpackInstallService : IModpackInstallService
         if (installed is null) return Block("Catalog.InstallBaseUnverified");
         // PAK-154: a pack pinned to its author's build installs only onto that build. Another
         // build is said plainly instead of silently building the pack on the user's own one.
-        if (pack.Game is { } pinned && GamePinOf(pack.GameId, selected, appDataRoot) is { } own && !pinned.SameBuild(own))
-            return Block("Catalog.InstallBuildMismatch");
+        // A build this installation cannot name is the same refusal: a ready cache is not proof
+        // of the pin, so a pinned pack never plans on an unverified base (fail closed).
+        if (pack.Game is { } pinned)
+        {
+            if (GamePinOf(pack.GameId, selected, appDataRoot) is not { } own)
+                return Block("Catalog.InstallBaseUnverified");
+            if (!pinned.SameBuild(own))
+                return Block("Catalog.InstallBuildMismatch");
+        }
         // A cached base continues into the full plan below (it re-verifies the entry against this
         // installation's build first); a missing one is a preview whose acceptance fetches it.
         packageId = NewPackageId();

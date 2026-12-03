@@ -62,6 +62,19 @@ public static class PathBoundary
         return targetReal;
     }
 
+    // PAK-156: the same boundary AFTER symlinks, for a caller that must decide before its first
+    // write. BOTH sides are resolved: a root that itself lives behind a linked mount (a temp
+    // directory under /tmp -> /private/tmp) must not make an ordinary path look foreign.
+    // Unlike Resolve this never throws, and a path equal to the root is not "within" it.
+    public static bool IsPhysicallyWithin(string root, string path)
+    {
+        if (string.IsNullOrWhiteSpace(root) || string.IsNullOrWhiteSpace(path)) return false;
+        var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+        var rootReal = ResolveLinks(Normalize(root));
+        var targetReal = ResolveLinks(Normalize(path));
+        return !string.Equals(rootReal, targetReal, comparison) && IsWithin(rootReal, targetReal);
+    }
+
     public static bool IsWithin(string root, string path)
     {
         var comparison = OperatingSystem.IsWindows()

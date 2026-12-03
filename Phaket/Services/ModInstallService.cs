@@ -113,7 +113,11 @@ public sealed class ModInstallService
         var full = Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
         var parent = Path.TrimEndingDirectorySeparator(Path.GetFullPath(root));
         return !string.Equals(full, parent, OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal)
-            && PathBoundary.IsWithin(parent, full);
+            && PathBoundary.IsWithin(parent, full)
+            // PAK-156: the text of a path says nothing about where it is written. A link at the
+            // target or anywhere inside it would move the write outside the allowed root, so the
+            // boundary is checked again after the links on both sides are resolved.
+            && PathBoundary.IsPhysicallyWithin(parent, full);
     }
 
     public async Task<InstallPreparation> PrepareAsync(string gameId, string modFullName, string version,

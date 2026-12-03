@@ -259,6 +259,45 @@ public sealed class ModInstallServiceTests
         finally { Directory.Delete(root, true); }
     }
 
+    // PAK-156 regression: a package folder that is only a link to a game outside the package tree
+    // is refused by the service in PrepareAsync, with PathOutOfBounds, before a single write.
+    [Fact]
+    public async Task A_linked_package_target_is_refused_before_it_is_written_to()
+    {
+        // Creating a directory link on Windows needs extra privileges; the gate itself is the same.
+        if (OperatingSystem.IsWindows()) return;
+        var root = Directory.CreateTempSubdirectory("phaket-pak156-link-").FullName;
+        try
+        {
+            var outside = Path.Combine(root, "game-folder");
+            Directory.CreateDirectory(outside);
+            File.WriteAllText(Path.Combine(outside, "Among Us.exe"), "the user's game");
+            var target = Path.Combine(root, "state", "packages", "among-us", "linked");
+            Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+            Directory.CreateSymbolicLink(target, outside);
+            var loader = Version(LoaderName, "1.0.0", LoaderUrl, []);
+            using var lease = await CreateService(root, new Dictionary<string, byte[]>(), (LoaderName, [loader]));
+            var (service, _) = lease;
+
+            var refused = await Assert.ThrowsAsync<PhaketException>(() => service.PrepareAsync("among-us", LoaderName,
+                "1.0.0", "", new(target, "steam", false), ct: TestContext.Current.CancellationToken));
+
+            Assert.Equal(ErrorCodes.PathOutOfBounds, refused.Error.Code);
+            // The run checks the same boundary: a plan whose target was swapped for the link is
+            // refused before its first write, whatever it was planned against.
+            var swapped = new InstallPreparation("among-us", LoaderName, "1.0.0", "", new(target, "steam", false),
+                [], [], [], [], "", "", "", "", "");
+            var refusedRun = await Assert.ThrowsAsync<PhaketException>(() => service.ExecuteAsync(swapped, true,
+                ct: TestContext.Current.CancellationToken));
+            Assert.Equal(ErrorCodes.PathOutOfBounds, refusedRun.Error.Code);
+            // Nothing of this install appeared through the link: the folder holds only the game.
+            Assert.Equal(["Among Us.exe"], Directory.GetFileSystemEntries(outside, "*", SearchOption.AllDirectories)
+                .Select(Path.GetFileName));
+            Assert.False(Directory.Exists(Path.Combine(target, "BepInEx")));
+        }
+        finally { Directory.Delete(root, true); }
+    }
+
     [Fact]
     public async Task PrepareDownloadsModArchiveOnlyOnce()
     {
