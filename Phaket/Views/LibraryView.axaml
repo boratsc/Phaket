@@ -20,6 +20,10 @@
       <Setter Property="BorderBrush" Value="{DynamicResource GoldBrush}" />
     </Style>
     <Style Selector="Button.chip.active TextBlock"><Setter Property="Foreground" Value="{DynamicResource AppBackgroundBrush}" /></Style>
+    <!-- The hero surface is dark in both themes, so plain and classed text inside it resolves the
+         palette shadowed on the Border below instead of the theme's (light ink vanished on it). -->
+    <Style Selector="Border.hero TextBlock"><Setter Property="Foreground" Value="{DynamicResource InkBrush}" /></Style>
+    <Style Selector="Border.hero TextBlock.muted, Border.hero TextBlock.small"><Setter Property="Foreground" Value="{DynamicResource MutedBrush}" /></Style>
     <Style Selector="ListBox.covers ListBoxItem Button.coverPlay"><Setter Property="IsVisible" Value="False" /></Style>
     <Style Selector="ListBox.covers ListBoxItem:pointerover Button.coverPlay"><Setter Property="IsVisible" Value="True" /></Style>
   </UserControl.Styles>
@@ -28,7 +32,18 @@
     <TextBlock Classes="muted" Text="{Binding Status}" TextWrapping="Wrap" IsVisible="{Binding EpicError}" />
 
     <!-- PAK-150 hero: the game in front, one amber "Play", the active package in one tile. -->
-    <Border Classes="detailPane" CornerRadius="20" Height="300" ClipToBounds="True" Background="{DynamicResource SurfaceBrush}" BorderThickness="0">
+    <!-- PAK-165: the surface is dark in both themes (fixed gradient over the cover), so it carries
+         its own palette: every DynamicResource inside resolves to the dark token values here,
+         and the two style rules in UserControl.Styles cover the text that only inherits. -->
+    <Border Classes="detailPane hero" CornerRadius="20" Height="300" ClipToBounds="True" Background="{DynamicResource SurfaceBrush}" BorderThickness="0">
+      <Border.Resources>
+        <SolidColorBrush x:Key="SurfaceBrush" Color="#1A1B1F" />
+        <SolidColorBrush x:Key="RaisedBrush" Color="#222328" />
+        <SolidColorBrush x:Key="InkBrush" Color="#F5F3EF" />
+        <SolidColorBrush x:Key="MutedBrush" Color="#A9A6A1" />
+        <SolidColorBrush x:Key="AppBackgroundBrush" Color="#0E0F11" />
+        <SolidColorBrush x:Key="WarningBrush" Color="#FFC94D" />
+      </Border.Resources>
       <Grid>
         <Image Source="{Binding SelectedGame.Hero, Converter={x:Static services:AssetImageConverter.Instance}, ConverterParameter=1600}" Stretch="UniformToFill"
                IsVisible="{Binding SelectedGame.HasCover, FallbackValue=False}" />

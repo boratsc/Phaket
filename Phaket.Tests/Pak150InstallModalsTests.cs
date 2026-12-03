@@ -1,6 +1,7 @@
 using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
+using Avalonia.Media.Imaging;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Phaket.Services;
@@ -67,6 +68,6 @@ public class Pak150InstallModalsTests
     {
         Directory.CreateDirectory(RenderArtifacts.Directory);
         using var frame = window.CaptureRenderedFrame();
-        frame!.Save(RenderArtifacts.Path(name + ".png"));
+        frame!.Save(RenderArtifacts.Path(name + ".png"), PngBitmapEncoderOptions.Default);
     }
 }

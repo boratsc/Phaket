@@ -2,6 +2,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
+using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Styling;
 using Avalonia.Input;
@@ -178,6 +179,42 @@ public class RenderTests
         }
         finally { window.Close(); }
     }
+
+    // PAK-165: the library hero is a dark surface in both themes, so its ink must not follow the
+    // theme — light-theme text vanished on the fixed gradient. Asserts the resolved brushes in
+    // both themes and saves a render of each for the owner's eye.
+    [AvaloniaFact]
+    public void Library_hero_keeps_its_dark_palette_in_both_themes()
+    {
+        var variant = Application.Current!.RequestedThemeVariant;
+        try
+        {
+            foreach (var theme in new[] { ThemeVariant.Dark, ThemeVariant.Light })
+            {
+                Application.Current.RequestedThemeVariant = theme;
+                var vm = new LibraryViewModel(_ => { }, TestAccounts.Create(), null);
+                var window = new Window { Width = 1280, Height = 800, Content = new Phaket.Views.LibraryView { DataContext = vm } };
+                window.Show();
+                try
+                {
+                    Dispatcher.UIThread.RunJobs();
+                    var hero = window.GetVisualDescendants().OfType<Border>().First(b => b.Classes.Contains("hero"));
+                    // No game chosen yet: the prompt sits on the same always-dark gradient.
+                    var prompt = hero.GetVisualDescendants().OfType<TextBlock>().First(t => t.Classes.Contains("muted"));
+                    Assert.Equal(Color.Parse("#A9A6A1"), InkOf(prompt.Foreground));
+                    vm.SelectedGame = vm.Games.First();
+                    Dispatcher.UIThread.RunJobs();
+                    var title = hero.GetVisualDescendants().OfType<TextBlock>().First(t => t.Classes.Contains("h1"));
+                    Assert.Equal(Color.Parse("#F5F3EF"), InkOf(title.Foreground));
+                    Save(window, $"60-library-hero-{theme}.png");
+                }
+                finally { window.Close(); }
+            }
+        }
+        finally { Application.Current!.RequestedThemeVariant = variant; }
+    }
+
+    private static Color InkOf(IBrush? brush) => Assert.IsType<SolidColorBrush>(brush).Color;
 
     private sealed class LockedNative : Phaket.Core.Accounts.ILibsecretNative
     {

@@ -26,7 +26,7 @@ public class CoverArtTests
     {
         var path = Path.Combine(dir, $"art-{width}x{height}.png");
         using var bitmap = new WriteableBitmap(new PixelSize(width, height), new Vector(96, 96), PixelFormat.Bgra8888, AlphaFormat.Premul);
-        bitmap.Save(path);
+        bitmap.Save(path, PngBitmapEncoderOptions.Default);
         return path;
     }
 

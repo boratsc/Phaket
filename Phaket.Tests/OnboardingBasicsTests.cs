@@ -261,7 +261,7 @@ public sealed class OnboardingBasicsTests : IDisposable
         using (var doc = JsonDocument.Parse(File.ReadAllText(settings)))
             Assert.True(doc.RootElement.GetProperty("onboardingCompleted").GetBoolean());
         // The flow ended exactly once: the follow-up its window layer runs is a false, nothing else.
-        Assert.Equal([false], notifications);
+        Assert.Equal([false], notifications ?? []);
     }
 
     [AvaloniaFact]
@@ -318,7 +318,7 @@ public sealed class OnboardingBasicsTests : IDisposable
             // The swap unsubscribed the external handler, so the detached wizard never fired here.
             Assert.Equal(0, oldNotifications);
             // Finish is the only event the rebuilt wizard raises: the close it triggers is not a cancel.
-            Assert.Equal([false], rebuiltNotifications);
+            Assert.Equal([false], rebuiltNotifications ?? []);
             Assert.False(window.IsVisible);
             Assert.Equal(1, VisibilitySubscriberCount(vm));
             Assert.Equal(1, VisibilitySubscriberCount(rebuilt));
