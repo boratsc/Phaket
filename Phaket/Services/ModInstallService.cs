@@ -161,7 +161,9 @@ public sealed class ModInstallService
         var profileRoot = profileRootOverride is null
             ? Path.Combine(root.Length == 0 ? appDataRoot : root, "profile")
             : Path.GetFullPath(profileRootOverride);
-        if (profileRootOverride is not null && !PathBoundary.IsWithin(Path.GetFullPath(appDataRoot), profileRoot))
+        // PAK-156: the same physical boundary as the install target — a link under the app data
+        // root would otherwise move the journal and profile writes outside it.
+        if (profileRootOverride is not null && !PathBoundary.IsPhysicallyWithin(Path.GetFullPath(appDataRoot), profileRoot))
             throw new PhaketException(ErrorCodes.PathOutOfBounds, ("path", profileRootOverride));
         var stagingRoot = Path.Combine(root.Length == 0 ? appDataRoot : root, "staging");
         var packages = Path.Combine(appDataRoot, "packages");

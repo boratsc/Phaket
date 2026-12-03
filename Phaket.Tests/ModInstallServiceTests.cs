@@ -298,6 +298,33 @@ public sealed class ModInstallServiceTests
         finally { Directory.Delete(root, true); }
     }
 
+    // PAK-156: the profile/journal root is held to the same physical boundary as the install
+    // target, so a link under the app data root cannot move those writes outside it.
+    [Fact]
+    public async Task A_linked_profile_root_is_refused()
+    {
+        if (OperatingSystem.IsWindows()) return;
+        var root = Directory.CreateTempSubdirectory("phaket-pak156-profile-").FullName;
+        var outside = Directory.CreateTempSubdirectory("phaket-pak156-outside-").FullName;
+        try
+        {
+            Directory.CreateDirectory(Path.Combine(outside, "profile"));
+            var link = Path.Combine(root, "profile-link");
+            Directory.CreateSymbolicLink(link, Path.Combine(outside, "profile"));
+            var loader = Version(LoaderName, "1.0.0", LoaderUrl, []);
+            using var lease = await CreateService(root, new Dictionary<string, byte[]>(), (LoaderName, [loader]));
+            var (service, _) = lease;
+
+            var refused = await Assert.ThrowsAsync<PhaketException>(() => service.PrepareAsync("among-us", LoaderName,
+                "1.0.0", "", new("", "steam", true, "x86"), ct: TestContext.Current.CancellationToken,
+                profileRootOverride: link));
+
+            Assert.Equal(ErrorCodes.PathOutOfBounds, refused.Error.Code);
+            Assert.Empty(Directory.GetFileSystemEntries(Path.Combine(outside, "profile")));
+        }
+        finally { Directory.Delete(root, true); Directory.Delete(outside, true); }
+    }
+
     [Fact]
     public async Task PrepareDownloadsModArchiveOnlyOnce()
     {
