@@ -601,13 +601,20 @@ public partial class SettingsViewModel : ViewModelBase, IDisposable
 
     // PAK-107/108: the one check after the shell opens. Silent unless an update exists (dev run,
     // offline and "up to date" show nothing); it only reports, the download waits for the user.
+    // UpdateBusy is held for the whole check: the feed may take minutes, and without it the
+    // Settings button stayed enabled, so a second CheckAsync could run against the same source.
     internal async Task<bool> CheckAtStartupAsync(CancellationToken cancellationToken = default)
     {
         if (UpdateBusy) return false;
-        UpdateCheckResult result = await updates.CheckAsync(cancellationToken);
-        if (disposed || result.Outcome != UpdateOutcome.Available) return false;
-        ShowUpdate(result);
-        return true;
+        UpdateBusy = true;
+        try
+        {
+            UpdateCheckResult result = await updates.CheckAsync(cancellationToken);
+            if (disposed || result.Outcome != UpdateOutcome.Available) return false;
+            ShowUpdate(result);
+            return true;
+        }
+        finally { if (!disposed) UpdateBusy = false; }
     }
 
     [RelayCommand(CanExecute = nameof(CanInstallUpdate))]

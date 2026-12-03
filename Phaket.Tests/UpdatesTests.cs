@@ -12,6 +12,7 @@ using Phaket.ViewModels;
 using Velopack.Exceptions;
 using Velopack;
 using Avalonia.Media.Imaging;
+using Avalonia.Styling;
 
 namespace Phaket.Tests;
 
@@ -799,6 +800,121 @@ public sealed class UpdatesTests
             }
         }
         finally { LocalizationService.Instance.CurrentLanguage = language; }
+    }
+
+    // PAK-108 acceptance asks for the dialog and the settings section in BOTH themes; the two
+    // tests above cover both languages in the current theme only. The theme is orthogonal to the
+    // locale, so one locale is enough here.
+    [AvaloniaFact]
+    public async Task Render_update_dialog_and_updates_section_in_both_themes()
+    {
+        var variant = Application.Current!.RequestedThemeVariant;
+        Directory.CreateDirectory(RenderArtifacts.Directory);
+        try
+        {
+            foreach (string theme in new[] { "dark", "light" })
+            {
+                Application.Current.RequestedThemeVariant = theme == "dark" ? ThemeVariant.Dark : ThemeVariant.Light;
+                string root = TempRoot();
+                try
+                {
+                    var vm = CreateSettings(root, new FakeSource { Available = "0.2.0", PackageSize = 96L * 1024 * 1024 });
+                    Assert.True(await vm.CheckAtStartupAsync());
+
+                    var dialog = new Phaket.Views.UpdateDialog(vm);
+                    dialog.Show();
+                    Dispatcher.UIThread.RunJobs();
+                    Assert.Contains("96 MB", dialog.GetVisualDescendants().OfType<TextBlock>().Select(text => text.Text));
+                    RenderArtifacts.Save(dialog, $"58-update-dialog-{theme}.png");
+                    dialog.Close();
+
+                    var shell = new MainWindow(new MainWindowViewModel(TestAccounts.Create(), vm)) { Width = 1280, Height = 800 };
+                    shell.Show();
+                    Dispatcher.UIThread.RunJobs();
+                    ((MainWindowViewModel)shell.DataContext!).NavigateCommand.Execute("settings");
+                    vm.SelectSectionCommand.Execute("updates");
+                    // The shell's own startup check may open a dialog; the page underneath is what renders.
+                    foreach (var open in shell.OwnedWindows.ToArray()) open.Close();
+                    Dispatcher.UIThread.RunJobs();
+                    Assert.Contains("96 MB", shell.GetVisualDescendants().OfType<TextBlock>().Select(text => text.Text));
+                    RenderArtifacts.Save(shell, $"59-settings-updates-{theme}.png");
+                    shell.Close();
+                }
+                finally { Directory.Delete(root, true); }
+            }
+        }
+        finally { Application.Current!.RequestedThemeVariant = variant; }
+    }
+
+    // PAK-108 (review): the startup check and the Settings button must not stack two modal dialogs,
+    // and the check itself holds UpdateBusy so the Settings button cannot start a second one.
+    [AvaloniaFact]
+    public async Task A_check_in_flight_blocks_the_manual_check()
+    {
+        string root = TempRoot();
+        try
+        {
+            // No shell here on purpose: the gate releases on the thread pool, and the shell's
+            // Opened handler would carry that continuation into UI-bound property writes.
+            var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var vm = CreateSettings(root, new SlowSource(gate.Task) { Available = "0.2.0" });
+
+            var startup = vm.CheckAtStartupAsync();
+            Assert.False(vm.CheckForAppUpdatesCommand.CanExecute(null));
+            gate.SetResult();
+            Assert.True(await startup);
+            Assert.True(vm.CheckForAppUpdatesCommand.CanExecute(null));
+        }
+        finally { Directory.Delete(root, true); }
+    }
+
+    // The startup path and the Settings button can both ask for the dialog; a second modal over the
+    // first would trap the user behind a window nothing can close.
+    [AvaloniaFact]
+    public async Task The_shell_does_not_stack_a_second_update_dialog()
+    {
+        string root = TempRoot();
+        try
+        {
+            var vm = CreateSettings(root, new FakeSource { Available = "0.2.0" });
+            var shell = new MainWindow(new MainWindowViewModel(TestAccounts.Create(), vm)) { Width = 1280, Height = 800 };
+            shell.Show();
+            PumpUntil(() => shell.OwnedWindows.Any(window => window is Phaket.Views.UpdateDialog));
+            var first = Assert.Single(shell.OwnedWindows, window => window is Phaket.Views.UpdateDialog);
+
+            await vm.CheckForAppUpdatesCommand.ExecuteAsync(null);
+            // Give a second dialog every chance to appear, then insist there is still only one.
+            for (int i = 0; i < 20; i++) Dispatcher.UIThread.RunJobs();
+            Assert.Same(first, Assert.Single(shell.OwnedWindows, window => window is Phaket.Views.UpdateDialog));
+
+            first.Close();
+            shell.Close();
+        }
+        finally { Directory.Delete(root, true); }
+    }
+
+    // The shell opens the dialog from an async void Opened handler, so the window shows up one or
+    // more dispatcher turns later; a single RunJobs is a race on a loaded machine.
+    private static void PumpUntil(Func<bool> condition)
+    {
+        for (int i = 0; i < 50 && !condition(); i++) Dispatcher.UIThread.RunJobs();
+        Dispatcher.UIThread.RunJobs();
+    }
+
+    // Answers CheckAsync only when the test releases it, so the busy state can be observed.
+    private sealed class SlowSource(Task answer) : IUpdateSource
+    {
+        public bool IsInstalled => true;
+        public string? CurrentVersion => "0.1.0";
+        public string? Available { get; set; }
+        public long PackageSize => 0;
+        public async Task<string?> CheckAsync(CancellationToken cancellationToken)
+        {
+            await answer.WaitAsync(cancellationToken);
+            return Available;
+        }
+        public Task DownloadAsync(string version, Action<int> progress, CancellationToken cancellationToken) => Task.CompletedTask;
+        public void ApplyAndRestart(string version) { }
     }
 
     private static SettingsViewModel CreateSettings(string root, IUpdateSource source) =>

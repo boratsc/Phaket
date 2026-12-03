@@ -72,6 +72,10 @@ public partial class MainWindow : Window
     private async void ShowUpdateDialog()
     {
         if (DataContext is not ViewModels.MainWindowViewModel shell) return;
+        // One dialog at a time: the startup check and the Settings button can both ask, and a
+        // second modal over the first would trap the user behind a window nothing can close.
+        foreach (var window in OwnedWindows)
+            if (window is Views.UpdateDialog) return;
         try
         {
             await new Views.UpdateDialog(shell.Settings).ShowDialog(this);
