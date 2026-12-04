@@ -92,7 +92,7 @@ public class ModCatalogClientTests
         {
             transport.Responses.Enqueue(new(200, null, Page(Mod("a"))));
             await client.SyncAsync("among-us", TestContext.Current.CancellationToken);
-            using (var db = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={Path.Combine(dir, "db.sqlite")}"))
+            using (var db = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={Path.Combine(dir, "db.sqlite")};Pooling=False"))
             {
                 db.Open();
                 using var command = db.CreateCommand();
