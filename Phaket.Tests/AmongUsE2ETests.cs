@@ -194,7 +194,7 @@ public sealed class AmongUsE2ETests
                 [ModUrl("1.0.0")] = ModV1Bytes,
                 [ModUrl("2.0.0")] = ModV2Bytes,
             });
-            store = new ModCatalogStore(Path.Combine(Root, "catalog.db"));
+            store = new ModCatalogStore(ModCatalogStore.PathForEndpoint(Root, new Uri(CatalogSettings.DefaultEndpoint)));
             Service = new ModInstallService(Root, new ModCatalogClient(new Catalog([mod, loaderMod],
                 new Dictionary<string, ThunderstoreVersion[]> { [ModId] = [v1, v2], [LoaderName] = [loader] }), store),
                 Packages, Receipts, new ProfileStore(Path.Combine(Root, "profiles")))
@@ -222,7 +222,7 @@ public sealed class AmongUsE2ETests
             Source: "susmodder", ExternalId: ModId);
 
         public Task<InstallPreparation> PrepareAsync(string version = "1.0.0") => Service.PrepareAsync(
-            "among-us", ModName, version, "", new(GameRoot, "steam", false), ct: Ct);
+            "among-us", ModName, version, CatalogSettings.DefaultEndpoint, new(GameRoot, "steam", false), ct: Ct);
 
         public PlanExecutionContext Context(InstallPreparation preparation, int index)
         {

@@ -86,7 +86,7 @@ public sealed class E2ECatalogLiveTests
         var ct = TestContext.Current.CancellationToken;
         var root = Directory.CreateTempSubdirectory("phaket-e2e-valheim-").FullName;
         using var http = Http();
-        using var store = new ModCatalogStore(Path.Combine(root, "catalog.db"));
+        using var store = new ModCatalogStore(ModCatalogStore.PathForEndpoint(root, new Uri(Stage)));
         var catalog = new ModCatalogClient(new HttpCatalogTransport(http), store);
 
         var clock = Stopwatch.StartNew();
@@ -162,7 +162,7 @@ public sealed class E2ECatalogLiveTests
         var ct = TestContext.Current.CancellationToken;
         var root = Directory.CreateTempSubdirectory("phaket-e2e-amongus-").FullName;
         using var http = Http();
-        using var store = new ModCatalogStore(Path.Combine(root, "catalog.db"));
+        using var store = new ModCatalogStore(ModCatalogStore.PathForEndpoint(root, new Uri(Stage)));
         var catalog = new ModCatalogClient(new HttpCatalogTransport(http), store);
 
         await catalog.SyncAsync("among-us", ct);

@@ -11,11 +11,178 @@ public class ModCatalogClientTests
         public Task<CatalogResponse> GetAsync(string path,string? ifNoneMatch,CancellationToken cancellationToken)
         { Requests.Add((path,ifNoneMatch)); return Task.FromResult(Responses.Dequeue()); }
     }
+    private sealed class BlockingTransport : ICatalogTransport
+    {
+        public TaskCompletionSource Entered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource Release { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public async Task<CatalogResponse> GetAsync(string path, string? ifNoneMatch, CancellationToken cancellationToken)
+        {
+            Entered.TrySetResult();
+            await Release.Task.WaitAsync(cancellationToken);
+            return new(200, null, Page(Mod("a")));
+        }
+    }
+
+    [Fact]
+    public async Task ConcurrentStoresWaitAndReuseOnlyFreshGameSnapshot()
+    {
+        var dir = Directory.CreateTempSubdirectory("catalog-lock-").FullName;
+        try
+        {
+            var path = Path.Combine(dir, "db.sqlite");
+            using var first = new ModCatalogStore(path);
+            using var second = new ModCatalogStore(Path.Combine(dir, ".", "db.sqlite"));
+            var slow = new BlockingTransport();
+            var other = new FakeTransport();
+            var a = new ModCatalogClient(slow, first);
+            var b = new ModCatalogClient(other, second);
+            var running = a.SyncAsync("among-us");
+            await slow.Entered.Task.WaitAsync(TestContext.Current.CancellationToken);
+            var waiting = b.SyncAsync("among-us", true, TestContext.Current.CancellationToken);
+            await Task.Delay(150, TestContext.Current.CancellationToken);
+            Assert.False(waiting.IsCompleted);
+            slow.Release.SetResult();
+            await running;
+            await waiting;
+            Assert.Empty(other.Requests);
+            other.Responses.Enqueue(new(200, null, Page(Mod("v", "valheim"), revision: 2)));
+            await b.SyncAsync("valheim", true, TestContext.Current.CancellationToken);
+            Assert.Single(other.Requests);
+            other.Responses.Enqueue(new(200, null, "{\"reset\":false,\"revision\":2,\"changes\":[]}"));
+            await b.SyncAsync("valheim", TestContext.Current.CancellationToken);
+            Assert.Equal(2, other.Requests.Count);
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [Fact]
+    public async Task LockWaitCanBeCancelledAndExceptionReleasesLock()
+    {
+        var dir = Directory.CreateTempSubdirectory("catalog-lock-").FullName;
+        try
+        {
+            var path = Path.Combine(dir, "db.sqlite");
+            using var first = new ModCatalogStore(path);
+            using var second = new ModCatalogStore(path);
+            var slow = new BlockingTransport();
+            var running = new ModCatalogClient(slow, first).SyncAsync("among-us");
+            await slow.Entered.Task.WaitAsync(TestContext.Current.CancellationToken);
+            using var cancel = new CancellationTokenSource(200);
+            var other = new FakeTransport();
+            var client = new ModCatalogClient(other, second);
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => client.SyncAsync("among-us", cancel.Token));
+            slow.Release.SetResult();
+            await running;
+            other.Responses.Enqueue(new(500, null, null));
+            await Assert.ThrowsAsync<HttpRequestException>(() => client.SyncAsync("among-us"));
+            other.Responses.Enqueue(new(200, null, "{\"reset\":false,\"revision\":1,\"changes\":[]}"));
+            await client.SyncAsync("among-us");
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [Theory]
+    [InlineData("2099-01-01T00:00:00Z")]
+    [InlineData("2000-01-01T00:00:00Z")]
+    [InlineData("invalid")]
+    public async Task InvalidOrStaleTimestampDoesNotSkipSync(string timestamp)
+    {
+        var (transport, store, client, dir) = Setup();
+        try
+        {
+            transport.Responses.Enqueue(new(200, null, Page(Mod("a"))));
+            await client.SyncAsync("among-us", TestContext.Current.CancellationToken);
+            using (var db = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={Path.Combine(dir, "db.sqlite")}"))
+            {
+                db.Open();
+                using var command = db.CreateCommand();
+                command.CommandText = "UPDATE mod_meta SET value=$value WHERE key='lastSync:among-us'";
+                command.Parameters.AddWithValue("$value", timestamp);
+                command.ExecuteNonQuery();
+            }
+            transport.Responses.Enqueue(new(200, null, "{\"reset\":false,\"revision\":1,\"changes\":[]}"));
+            await client.SyncAsync("among-us", true, TestContext.Current.CancellationToken);
+            Assert.Equal(2, transport.Requests.Count);
+        }
+        finally { Clean(store, dir); }
+    }
+
     private static string Mod(string id,string game="among-us") => System.Text.Json.JsonSerializer.Serialize(new ThunderstoreMod(id,game,"ns",id,$"ns-{id}","","owner","https://example.test",null,false,DateTimeOffset.Parse("2026-01-01T00:00:00Z"),new ThunderstoreVersion("1.0.0",$"ns-{id}-1.0.0","https://example.test/mod",1,DateTimeOffset.Parse("2026-01-01T00:00:00Z"),[])));
     private static string Page(string mod,string? cursor=null,long revision=1) => "{\"revision\":"+revision+",\"mods\":["+mod+"],\"nextCursor\":"+(cursor is null?"null":System.Text.Json.JsonSerializer.Serialize(cursor))+"}";
     private static (FakeTransport T,ModCatalogStore S,ModCatalogClient C,string Dir) Setup()
     { var dir=Directory.CreateTempSubdirectory("mod-catalog-").FullName; var t=new FakeTransport(); var s=new ModCatalogStore(Path.Combine(dir,"db.sqlite")); return(t,s,new(t,s),dir); }
     private static void Clean(ModCatalogStore s,string d) { s.Dispose(); Directory.Delete(d,true); }
+
+    [Fact]
+    public void EndpointPathsAreStableIsolatedAndRejectCredentials()
+    {
+        var dir = Directory.CreateTempSubdirectory("endpoint-cache-").FullName;
+        try
+        {
+            string PathFor(string url) => ModCatalogStore.PathForEndpoint(dir, new Uri(url));
+            var first = PathFor("https://EXAMPLE.test:443/base");
+            Assert.Equal(first, PathFor("https://example.test/base"));
+            foreach (var url in new[] { "http://example.test/base", "https://example.test:444/base", "https://example.test/other", "https://other.test/base" })
+                Assert.NotEqual(first, PathFor(url));
+            Assert.Throws<ArgumentException>(() => PathFor("https://user:password@example.test/base"));
+            using var a = new ModCatalogStore(first);
+            using var b = new ModCatalogStore(PathFor("https://other.test/base"));
+            a.MarkSynced("among-us");
+            Assert.Null(b.GameLastSync("among-us"));
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [Fact]
+    public void ValidateEndpointRejectsMismatchedStoreAndHttpTransport()
+    {
+        var dir = Directory.CreateTempSubdirectory("endpoint-validation-").FullName;
+        try
+        {
+            const string a = "https://a.example.test/";
+            const string b = "https://b.example.test/";
+            using var store = new ModCatalogStore(ModCatalogStore.PathForEndpoint(dir, new Uri(a)));
+            using var http = new HttpClient { BaseAddress = new Uri(b) };
+            var client = new ModCatalogClient(new HttpCatalogTransport(http), store);
+            Assert.Throws<ArgumentException>(() => client.ValidateEndpoint(b, dir));
+            Assert.Throws<ArgumentException>(() => client.ValidateEndpoint(a, dir));
+            http.BaseAddress = new Uri(a);
+            client.ValidateEndpoint(a, dir);
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [Fact]
+    public async Task GameSyncTimesChangeOnlyAfterSuccessfulSync()
+    {
+        var (t, s, c, d) = Setup();
+        try
+        {
+            t.Responses.Enqueue(new(200, "au", Page(Mod("a"))));
+            await c.SyncAsync("among-us", TestContext.Current.CancellationToken);
+            var first = s.GameLastSync("among-us");
+            Assert.NotNull(first);
+            Assert.Null(s.GameLastSync("valheim"));
+            t.Responses.Enqueue(new(200, "vh", Page(Mod("v", "valheim"), revision: 2)));
+            await c.SyncAsync("valheim", TestContext.Current.CancellationToken);
+            var other = s.GameLastSync("valheim");
+            Assert.NotNull(other);
+            t.Responses.Enqueue(new(200, null, "{\"reset\":false,\"revision\":3,\"changes\":[]}"));
+            await c.SyncAsync("among-us", TestContext.Current.CancellationToken);
+            Assert.True(s.GameLastSync("among-us") >= first);
+            Assert.Equal(other, s.GameLastSync("valheim"));
+            var afterDelta = s.GameLastSync("among-us");
+            t.Responses.Enqueue(new(500, null, null));
+            await Assert.ThrowsAsync<HttpRequestException>(() => c.SyncAsync("among-us", TestContext.Current.CancellationToken));
+            Assert.Equal(afterDelta, s.GameLastSync("among-us"));
+            t.Responses.Enqueue(new(410, null, null));
+            t.Responses.Enqueue(new(304, null, null));
+            await c.SyncAsync("among-us", TestContext.Current.CancellationToken);
+            Assert.True(s.GameLastSync("among-us") >= afterDelta);
+            Assert.Equal(other, s.GameLastSync("valheim"));
+        }
+        finally { Clean(s, d); }
+    }
 
     [Fact] public async Task SnapshotPaginatesAndRetainsOtherGames()
     { var(t,s,c,d)=Setup(); try { t.Responses.Enqueue(new(200,"e1",Page(Mod("a"),"next"))); t.Responses.Enqueue(new(200,"e2",Page(Mod("b"),null,2))); await c.SyncAsync("among-us", cancellationToken: TestContext.Current.CancellationToken); Assert.Equal(2,s.GetMods("among-us").Count); Assert.Null(t.Requests[1].ETag); t.Responses.Enqueue(new(200,null,Page(Mod("v","valheim")))); await c.SyncAsync("valheim", cancellationToken: TestContext.Current.CancellationToken); Assert.Equal(2,s.GetMods("among-us").Count); Assert.Single(s.GetMods("valheim")); } finally { Clean(s,d); } }

@@ -84,6 +84,26 @@ public sealed class ProfileShareTests
     }
 
     [AvaloniaFact]
+    public async Task Publishing_with_credentials_in_catalog_endpoint_reports_failure()
+    {
+        var root = TestAccounts.TempPath();
+        Directory.CreateDirectory(root);
+        try
+        {
+            File.WriteAllText(CatalogSettings.SettingsFile(root), "{\"catalogEndpoint\":\"https://user:password@example.test/\"}");
+            var profile = new ProfileStore(root).AddProfile("fixture-game", "Shared pack", [new ModEntry { Name = "Shared mod", Version = "1", Enabled = true }]);
+            var publisher = new RecordingPublisher();
+            var game = new GameCatalogItem(new GameDefinition("fixture-game", []), "", "");
+            var vm = new ProfilesViewModel(game, () => { }, root, publisher: publisher);
+            vm.SelectCommand.Execute(vm.Profiles.Single(item => item.Id == profile.Id));
+            await vm.PublishProfileCommand.ExecuteAsync(null);
+            Assert.Equal(LocalizationService.Instance["Profiles.PublishFailed"], vm.ShareStatus);
+            Assert.Empty(publisher.Requests);
+        }
+        finally { Directory.Delete(root, true); }
+    }
+
+    [AvaloniaFact]
     public void Import_preview_validates_server_payload_and_does_not_save_until_confirmed()
     {
         var root = TestAccounts.TempPath();

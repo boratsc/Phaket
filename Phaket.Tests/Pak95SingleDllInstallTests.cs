@@ -72,7 +72,7 @@ public sealed class Pak95SingleDllInstallTests
             var mod = new ThunderstoreMod(ModName, "among-us", "Sus", ModName, ModName, "desc", "sus",
                 "https://example.test", null, false, DateTimeOffset.UnixEpoch, version);
             Packages = new Packages(url, bytes);
-            store = new ModCatalogStore(Path.Combine(Root, "catalog.db"));
+            store = new ModCatalogStore(ModCatalogStore.PathForEndpoint(Root, new Uri(CatalogSettings.DefaultEndpoint)));
             Service = new ModInstallService(Root, new ModCatalogClient(new Catalog(mod, version), store),
                 Packages, new Receipts());
         }
@@ -88,7 +88,7 @@ public sealed class Pak95SingleDllInstallTests
     public async Task SingleDllArtifactIsCachedAsFileAndCopiedIntoPlugins()
     {
         using var fixture = new Fixture(DllBytes, DllUrl, "LevelImposter.dll");
-        var preparation = await fixture.Service.PrepareAsync("among-us", ModName, "1.0.0", "",
+        var preparation = await fixture.Service.PrepareAsync("among-us", ModName, "1.0.0", CatalogSettings.DefaultEndpoint,
             new("", "steam", true, "x64"), ct: TestContext.Current.CancellationToken);
 
         var gameRoot = Path.Combine(preparation.SandboxRoot, "game");
@@ -116,7 +116,7 @@ public sealed class Pak95SingleDllInstallTests
     {
         using var fixture = new Fixture(DllBytes, DllUrl, "../../evil.dll");
         var error = await Assert.ThrowsAsync<PhaketException>(() => fixture.Service.PrepareAsync("among-us",
-            ModName, "1.0.0", "", new("", "steam", true, "x64"), ct: TestContext.Current.CancellationToken));
+            ModName, "1.0.0", CatalogSettings.DefaultEndpoint, new("", "steam", true, "x64"), ct: TestContext.Current.CancellationToken));
         Assert.Equal(ErrorCodes.ModSourceInvalid, error.Error.Code);
         Assert.Contains("unsafe dll file name", error.Error.Parameters["detail"]);
         Assert.Empty(fixture.Packages.Requested);
@@ -134,7 +134,7 @@ public sealed class Pak95SingleDllInstallTests
             zip = buffer.ToArray();
         }
         using var fixture = new Fixture(zip, ZipUrl, "submerged.zip");
-        var preparation = await fixture.Service.PrepareAsync("among-us", ModName, "1.0.0", "",
+        var preparation = await fixture.Service.PrepareAsync("among-us", ModName, "1.0.0", CatalogSettings.DefaultEndpoint,
             new("", "steam", true, "x64"), ct: TestContext.Current.CancellationToken);
         Assert.True(File.Exists(Path.Combine(preparation.PackageRoots[0], "package.zip")));
         Assert.Equal("archive.extract", Assert.Single(Assert.Single(preparation.Plans).Operations).Kind);

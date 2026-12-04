@@ -76,6 +76,14 @@ public sealed class ModCatalogStore : IDisposable
 {
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
     private readonly SqliteConnection db;
+    public static string PathForEndpoint(string directory, Uri endpoint)
+    {
+        ArgumentNullException.ThrowIfNull(endpoint);
+        if (!endpoint.IsAbsoluteUri || (endpoint.Scheme != Uri.UriSchemeHttp && endpoint.Scheme != Uri.UriSchemeHttps) || !string.IsNullOrEmpty(endpoint.UserInfo))
+            throw new ArgumentException("An absolute HTTP endpoint without credentials is required.", nameof(endpoint));
+        var hash = System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(endpoint.AbsoluteUri));
+        return Path.Combine(directory, "mods-" + Convert.ToHexStringLower(hash) + ".sqlite");
+    }
     public ModCatalogStore(string path)
     {
         var dir = Path.GetDirectoryName(Path.GetFullPath(path))!;
@@ -90,6 +98,16 @@ public sealed class ModCatalogStore : IDisposable
         cmd.CommandText = "CREATE TABLE IF NOT EXISTS mods(id TEXT PRIMARY KEY, game_id TEXT NOT NULL, full_name TEXT NOT NULL, data TEXT NOT NULL); CREATE TABLE IF NOT EXISTS mod_meta(key TEXT PRIMARY KEY,value TEXT NOT NULL); CREATE TABLE IF NOT EXISTS mod_details(id TEXT PRIMARY KEY,data TEXT NOT NULL,fetched_at TEXT NOT NULL); CREATE TABLE IF NOT EXISTS mod_compat(game_id TEXT NOT NULL, full_id TEXT NOT NULL, dll_id TEXT NOT NULL, status TEXT NOT NULL, PRIMARY KEY(game_id, full_id, dll_id));";
         cmd.ExecuteNonQuery();
     }
+    internal string LockPath
+    {
+        get
+        {
+            var source = db.DataSource;
+            if (string.IsNullOrWhiteSpace(source) || source == ":memory:" || source.StartsWith("file:", StringComparison.OrdinalIgnoreCase))
+                throw new InvalidOperationException("Catalog synchronization requires a file-backed database.");
+            return Path.GetFullPath(source) + ".lock";
+        }
+    }
     public long Revision => long.TryParse(Meta("revision"), out var n) ? n : 0;
     internal long GameRevision(string gameId) => long.TryParse(Meta($"rev:{gameId}"), out var n) ? n : 0;
     // PAK-157: the games with a mod catalog come from the definitions, not from literals.
@@ -99,10 +117,12 @@ public sealed class ModCatalogStore : IDisposable
     // The newest revision this cache has seen; a server cannot honestly answer below it.
     internal long NewestRevision => CatalogGames.Select(GameRevision).DefaultIfEmpty(0).Max();
     public DateTimeOffset? LastSync => DateTimeOffset.TryParse(Meta("lastSync"), out var d) ? d : null;
+    public DateTimeOffset? GameLastSync(string gameId) => DateTimeOffset.TryParse(Meta($"lastSync:{gameId}"), out var d) ? d : null;
     public string? ETag => Meta("etag");
     internal bool HasSnapshot(string gameId) => Meta($"snapshotted:{gameId}") == "true";
     internal string? GameETag(string gameId) => Meta($"etag:{gameId}");
-    internal void MarkSynced() { using var tx=db.BeginTransaction(); Set(db,tx,"lastSync",DateTimeOffset.UtcNow.ToString("O")); tx.Commit(); }
+    private static void SetSynced(SqliteConnection db, SqliteTransaction tx, string gameId) { var now=DateTimeOffset.UtcNow.ToString("O"); Set(db,tx,"lastSync",now); Set(db,tx,$"lastSync:{gameId}",now); }
+    internal void MarkSynced(string gameId) { using var tx=db.BeginTransaction(); SetSynced(db,tx,gameId); tx.Commit(); }
     private string? Meta(string key) { using var c=db.CreateCommand(); c.CommandText="SELECT value FROM mod_meta WHERE key=$k"; c.Parameters.AddWithValue("$k",key); return c.ExecuteScalar() as string; }
     private static void Set(SqliteConnection db, SqliteTransaction tx, string key, string value) { using var c=db.CreateCommand(); c.Transaction=tx; c.CommandText="INSERT INTO mod_meta VALUES($k,$v) ON CONFLICT(key) DO UPDATE SET value=excluded.value"; c.Parameters.AddWithValue("$k",key); c.Parameters.AddWithValue("$v",value); c.ExecuteNonQuery(); }
     public IReadOnlyList<ThunderstoreMod> GetMods(string gameId) { using var c=db.CreateCommand(); c.CommandText="SELECT data FROM mods WHERE game_id=$g ORDER BY full_name"; c.Parameters.AddWithValue("$g",gameId); using var r=c.ExecuteReader(); var items=new List<ThunderstoreMod>(); while(r.Read()) items.Add(JsonSerializer.Deserialize<ThunderstoreMod>(r.GetString(0), JsonOptions)!); return items; }
@@ -113,8 +133,8 @@ public sealed class ModCatalogStore : IDisposable
         // carried no matrix clears the game's pairs rather than serving stale ones.
         using(var c=db.CreateCommand()){c.Transaction=tx;c.CommandText="DELETE FROM mod_compat WHERE game_id=$game";c.Parameters.AddWithValue("$game",gameId);c.ExecuteNonQuery();}
         foreach(var pair in compatibility ?? []) using(var c=db.CreateCommand()){c.Transaction=tx;c.CommandText="INSERT OR REPLACE INTO mod_compat VALUES($game,$full,$dll,$status)";c.Parameters.AddWithValue("$game",gameId);c.Parameters.AddWithValue("$full",pair.FullId);c.Parameters.AddWithValue("$dll",pair.DllId);c.Parameters.AddWithValue("$status",pair.Status);c.ExecuteNonQuery();}
-        foreach(var m in mods) Upsert(m,tx); Set(db,tx,"revision",revision.ToString()); Set(db,tx,$"rev:{gameId}",revision.ToString()); if(etag is not null) { Set(db,tx,"etag",etag); Set(db,tx,$"etag:{gameId}",etag); } Set(db,tx,$"snapshotted:{gameId}","true"); Set(db,tx,"lastSync",DateTimeOffset.UtcNow.ToString("O")); tx.Commit(); }
-    internal void Apply(IEnumerable<ThunderstoreMod> mods,IEnumerable<string> tombstones,long revision) { using var tx=db.BeginTransaction(); foreach(var id in tombstones){using var c=db.CreateCommand();c.Transaction=tx;c.CommandText="DELETE FROM mods WHERE id=$id";c.Parameters.AddWithValue("$id",id);c.ExecuteNonQuery();} foreach(var m in mods) Upsert(m,tx); Set(db,tx,"revision",revision.ToString()); foreach(var game in CatalogGames) Set(db,tx,"rev:"+game,revision.ToString()); Set(db,tx,"lastSync",DateTimeOffset.UtcNow.ToString("O")); tx.Commit(); }
+        foreach(var m in mods) Upsert(m,tx); Set(db,tx,"revision",revision.ToString()); Set(db,tx,$"rev:{gameId}",revision.ToString()); if(etag is not null) { Set(db,tx,"etag",etag); Set(db,tx,$"etag:{gameId}",etag); } Set(db,tx,$"snapshotted:{gameId}","true"); SetSynced(db,tx,gameId); tx.Commit(); }
+    internal void Apply(string gameId,IEnumerable<ThunderstoreMod> mods,IEnumerable<string> tombstones,long revision) { using var tx=db.BeginTransaction(); foreach(var id in tombstones){using var c=db.CreateCommand();c.Transaction=tx;c.CommandText="DELETE FROM mods WHERE id=$id";c.Parameters.AddWithValue("$id",id);c.ExecuteNonQuery();} foreach(var m in mods) Upsert(m,tx); Set(db,tx,"revision",revision.ToString()); foreach(var game in CatalogGames) Set(db,tx,"rev:"+game,revision.ToString()); SetSynced(db,tx,gameId); tx.Commit(); }
     private void Upsert(ThunderstoreMod m,SqliteTransaction tx) { using var c=db.CreateCommand(); c.Transaction=tx;c.CommandText="INSERT INTO mods VALUES($id,$game,$name,$data) ON CONFLICT(id) DO UPDATE SET game_id=excluded.game_id,full_name=excluded.full_name,data=excluded.data"; c.Parameters.AddWithValue("$id",m.Id);c.Parameters.AddWithValue("$game",m.GameId);c.Parameters.AddWithValue("$name",m.FullName);c.Parameters.AddWithValue("$data",JsonSerializer.Serialize(m, JsonOptions));c.ExecuteNonQuery(); }
     internal ThunderstoreModDetails? GetDetails(string id) { using var c=db.CreateCommand(); c.CommandText="SELECT data,fetched_at FROM mod_details WHERE id=$id"; c.Parameters.AddWithValue("$id",id); using var r=c.ExecuteReader(); return r.Read()? JsonSerializer.Deserialize<ThunderstoreModDetails>(r.GetString(0), JsonOptions)! with { FetchedAt=DateTimeOffset.Parse(r.GetString(1)) }:null; }
     internal void SaveDetails(string id,ThunderstoreModDetails value) { using var c=db.CreateCommand(); c.CommandText="INSERT INTO mod_details VALUES($id,$data,$at) ON CONFLICT(id) DO UPDATE SET data=excluded.data,fetched_at=excluded.fetched_at"; c.Parameters.AddWithValue("$id",id); c.Parameters.AddWithValue("$data",JsonSerializer.Serialize(value, JsonOptions)); c.Parameters.AddWithValue("$at",value.FetchedAt.ToString("O")); c.ExecuteNonQuery(); }
@@ -243,6 +263,15 @@ public static class ModCatalogSigning
 
 public sealed class ModCatalogClient(ICatalogTransport transport, ModCatalogStore store)
 {
+    public ModCatalogStore Store => store;
+    public void ValidateEndpoint(string endpoint, string directory)
+    {
+        var expected = ModCatalogStore.PathForEndpoint(directory, new Uri(endpoint, UriKind.Absolute));
+        if (!string.Equals(Path.GetFullPath(expected), Path.GetFullPath(store.LockPath[..^5]), OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal))
+            throw new ArgumentException("Catalog store does not match endpoint.", nameof(endpoint));
+        if (transport is HttpCatalogTransport http && (http.BaseAddress is null || ModCatalogStore.PathForEndpoint(directory, http.BaseAddress) != expected))
+            throw new ArgumentException("Catalog transport does not match endpoint.", nameof(endpoint));
+    }
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
 
     public CatalogSyncResult? LastResult { get; private set; }
@@ -277,7 +306,33 @@ public sealed class ModCatalogClient(ICatalogTransport transport, ModCatalogStor
         if(cached is not null) return cached;
         throw new HttpRequestException("MOD_DETAILS_UNAVAILABLE");
     }
-    public async Task SyncAsync(string gameId,CancellationToken cancellationToken=default) => LastResult = await SyncCore(gameId,cancellationToken);
+    public Task SyncAsync(string gameId, CancellationToken cancellationToken = default) => SyncAsync(gameId, false, cancellationToken);
+
+    public async Task SyncAsync(string gameId, bool useFreshSnapshot, CancellationToken cancellationToken = default)
+    {
+        if (!ModCatalogStore.CatalogGames.Contains(gameId, StringComparer.Ordinal)) throw new ArgumentException("Unsupported game id", nameof(gameId));
+        FileStream handle;
+        while (true)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            try { handle = new FileStream(store.LockPath, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None); break; }
+            catch (IOException ex) when ((ex.HResult & 0xffff) is 32 or 11)
+            {
+                await Task.Delay(TimeSpan.FromMilliseconds(100), cancellationToken);
+            }
+        }
+        using (handle)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var now = DateTimeOffset.UtcNow;
+            if (useFreshSnapshot && store.HasSnapshot(gameId) && store.GameLastSync(gameId) is { } last && last <= now && now - last <= TimeSpan.FromMinutes(5))
+            {
+                LastResult = null; // Persisted sync metadata does not preserve signature trust.
+                return;
+            }
+            LastResult = await SyncCore(gameId, cancellationToken);
+        }
+    }
 
     private async Task<CatalogSyncResult> SyncCore(string gameId,CancellationToken cancellationToken)
     {
@@ -301,14 +356,14 @@ public sealed class ModCatalogClient(ICatalogTransport transport, ModCatalogStor
             // "Nothing new since the newest revision we hold" is the normal answer for an unchanged catalog;
             // with no changes there is nothing to roll back, so it is up to date, not stale.
             if(revision==store.NewestRevision && revision==store.GameRevision(gameId) && root.GetProperty("changes").GetArrayLength()==0)
-            { store.MarkSynced(); return new(trust); }
+            { store.MarkSynced(gameId); return new(trust); }
             if(revision<=store.GameRevision(gameId))
                 throw new PhaketException(ErrorCodes.CatalogRevisionStale,("revision",revision.ToString(System.Globalization.CultureInfo.InvariantCulture)),("cached",store.GameRevision(gameId).ToString(System.Globalization.CultureInfo.InvariantCulture)));
             var upserts=new List<ThunderstoreMod>(); var deleted=new List<string>();
             foreach(var item in root.GetProperty("changes").EnumerateArray())
                 if(item.GetProperty("op").GetString()=="tombstone") deleted.Add(item.GetProperty("id").GetString()!);
                 else upserts.Add(item.GetProperty("mod").Deserialize<ThunderstoreMod>(JsonOptions)!);
-            store.Apply(upserts,deleted,revision); return new(trust);
+            store.Apply(gameId,upserts,deleted,revision); return new(trust);
         }
         throw new HttpRequestException($"mod catalog sync failed: {delta.StatusCode}");
     }
@@ -323,7 +378,7 @@ public sealed class ModCatalogClient(ICatalogTransport transport, ModCatalogStor
         // Every signed page must verify; one unsigned page makes the whole sync unverified.
         var trust=CatalogTrust.Verified;
         do { var path=$"/mods/index?game={Uri.EscapeDataString(gameId)}&limit=500"+(cursor is null?"":$"&cursor={Uri.EscapeDataString(cursor)}"); var res=await transport.GetAsync(path,cursor is null?store.GameETag(gameId):null,ct);
-            if(res.StatusCode==304) { if(cursor is null) store.MarkSynced(); return new(trust); } if(res.StatusCode!=200||res.Body is null) throw new HttpRequestException($"mod catalog snapshot failed: {res.StatusCode}");
+            if(res.StatusCode==304 && cursor is null) { store.MarkSynced(gameId); return new(trust); } if(res.StatusCode!=200||res.Body is null) throw new HttpRequestException($"mod catalog snapshot failed: {res.StatusCode}");
             if(ModCatalogSigning.Verify(res)==CatalogTrust.Unverified) trust=CatalogTrust.Unverified;
             using var doc=JsonDocument.Parse(res.Body); var root=doc.RootElement; revision=root.GetProperty("revision").GetInt64(); etag=res.ETag;
             all.AddRange(root.GetProperty("mods").EnumerateArray().Select(x=>x.Deserialize<ThunderstoreMod>(JsonOptions)!)); cursor=root.TryGetProperty("nextCursor",out var next)&&next.ValueKind!=JsonValueKind.Null?next.GetString():null;

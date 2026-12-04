@@ -239,7 +239,7 @@ public sealed class ModpackInstallService : IModpackInstallService
             {
                 var endpoint = CatalogSettings.Load(CatalogSettings.SettingsFile(appDataRoot));
                 using var http = new HttpClient { BaseAddress = new Uri(endpoint), Timeout = TimeSpan.FromSeconds(15) };
-                using var db = new ModCatalogStore(Path.Combine(appDataRoot, "catalog.db"));
+                using var db = new ModCatalogStore(ModCatalogStore.PathForEndpoint(appDataRoot, new Uri(endpoint)));
                 var client = new ModCatalogClient(catalogTransport ?? new HttpCatalogTransport(http), db);
                 await client.SyncAsync(pack.GameId, cancellationToken);
                 var mods = db.GetMods(pack.GameId);
@@ -610,7 +610,7 @@ public sealed class ModpackInstallService : IModpackInstallService
             {
                 var endpoint = CatalogSettings.Load(CatalogSettings.SettingsFile(appDataRoot));
                 using var http = new HttpClient { BaseAddress = new Uri(endpoint), Timeout = TimeSpan.FromSeconds(15) };
-                using var db = new ModCatalogStore(Path.Combine(appDataRoot, "catalog.db"));
+                using var db = new ModCatalogStore(ModCatalogStore.PathForEndpoint(appDataRoot, new Uri(endpoint)));
                 var client = new ModCatalogClient(catalogTransport ?? new HttpCatalogTransport(http), db);
                 var service = InstallServiceFactory?.Invoke(client, profiles, steamCredentials, prompt)
                     ?? new ModInstallService(appDataRoot, client, packageTransport ?? new HttpPackageTransport(), profiles: profiles,

@@ -122,11 +122,11 @@ public sealed class Pak126CatalogPreviewTests
         var root = Directory.CreateTempSubdirectory("pak127-preview-").FullName;
         try
         {
-            using var store = new ModCatalogStore(Path.Combine(root, "catalog.db"));
+            using var store = new ModCatalogStore(ModCatalogStore.PathForEndpoint(root, new Uri(CatalogSettings.DefaultEndpoint)));
             var service = new ModInstallService(root, new ModCatalogClient(new Catalog(mod), store),
                 new Packages(Url, zip), new Receipts());
 
-            var preparation = await service.PrepareAsync("among-us", "Owner-Mod", "1.0.0", "",
+            var preparation = await service.PrepareAsync("among-us", "Owner-Mod", "1.0.0", CatalogSettings.DefaultEndpoint,
                 new("", "steam", true, "x64"), ct: TestContext.Current.CancellationToken);
 
             var preview = Assert.Single(preparation.Preview);

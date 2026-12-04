@@ -12,9 +12,9 @@ internal static class TestCatalog
         string id = ModAId)
     {
         Directory.CreateDirectory(appDataRoot);
-        using var store = new ModCatalogStore(Path.Combine(appDataRoot, "catalog.db"));
+        using var store = new ModCatalogStore(ModCatalogStore.PathForEndpoint(appDataRoot, new Uri(CatalogSettings.Load(CatalogSettings.SettingsFile(appDataRoot)))));
         var version = new ThunderstoreVersion("1.2", fullName + "-1.2", "https://example.test/mod.zip", 1, DateTimeOffset.UnixEpoch, []);
-        store.Apply([new ThunderstoreMod(id, gameId, "Owner", name, fullName, "", "Owner", "https://example.test", null, false,
+        store.Apply(gameId, [new ThunderstoreMod(id, gameId, "Owner", name, fullName, "", "Owner", "https://example.test", null, false,
             DateTimeOffset.UnixEpoch, version)], [], 1);
     }
 }

@@ -151,7 +151,7 @@ public sealed class Pak96InstallVersionTests
                 packaging, amongVersion, packaging is null ? null : "x86", packaging is null ? null : "susmodder", null);
             var mod = new ThunderstoreMod(ModName, "among-us", "Sus", ModName, ModName, "desc", "sus",
                 "https://example.test", null, false, DateTimeOffset.UnixEpoch, version);
-            store = new ModCatalogStore(Path.Combine(Root, "catalog.db"));
+            store = new ModCatalogStore(ModCatalogStore.PathForEndpoint(Root, new Uri(CatalogSettings.DefaultEndpoint)));
             Service = new ModInstallService(Root, new ModCatalogClient(new Catalog(mod, version), store),
                 new Packages(new Dictionary<string, byte[]> { [modUrl] = zip, [LoaderUrl] = LoaderBytes() }), new Receipts(),
                 baseGameSource: baseGameSource, catalogTransport: buildsTransport);
@@ -191,7 +191,7 @@ public sealed class Pak96InstallVersionTests
     {
         RequireLoader();
         using var fixture = new Fixture(DllZip(), "dll", "2026-8-18", "submerged.zip", [ManifestId]);
-        var preparation = await fixture.Service.PrepareAsync("among-us", ModName, "1.0.0", "",
+        var preparation = await fixture.Service.PrepareAsync("among-us", ModName, "1.0.0", CatalogSettings.DefaultEndpoint,
             new(fixture.GameRoot, "steam", false, "x86"), ct: TestContext.Current.CancellationToken);
 
         var operation = Assert.Single(Assert.Single(preparation.Plans).Operations);
@@ -205,7 +205,7 @@ public sealed class Pak96InstallVersionTests
         RequireLoader();
         using var fixture = new Fixture(DllZip(), "dll", "2026.9.29", "submerged.zip", [ManifestId]);
         var error = await Assert.ThrowsAsync<PhaketException>(() => fixture.Service.PrepareAsync("among-us",
-            ModName, "1.0.0", "", new(fixture.GameRoot, "steam", false, "x86"),
+            ModName, "1.0.0", CatalogSettings.DefaultEndpoint, new(fixture.GameRoot, "steam", false, "x86"),
             ct: TestContext.Current.CancellationToken));
         Assert.Equal(ErrorCodes.UnsupportedGameVersion, error.Error.Code);
         Assert.Equal("2026.8.18", error.Error.Parameters["gameVersion"]);
@@ -218,7 +218,7 @@ public sealed class Pak96InstallVersionTests
         using var fixture = new Fixture(DllZip(), "dll", "2026-8-18", "submerged.zip", [ManifestId],
             installedBuildId: "11111111");
         var error = await Assert.ThrowsAsync<PhaketException>(() => fixture.Service.PrepareAsync("among-us",
-            ModName, "1.0.0", "", new(fixture.GameRoot, "steam", false, "x86"),
+            ModName, "1.0.0", CatalogSettings.DefaultEndpoint, new(fixture.GameRoot, "steam", false, "x86"),
             ct: TestContext.Current.CancellationToken));
         Assert.Equal(ErrorCodes.GameBuildUnavailable, error.Error.Code);
     }
@@ -231,7 +231,7 @@ public sealed class Pak96InstallVersionTests
     {
         RequireLoader();
         using var fixture = new Fixture(FullZip(), "full", "2026-8-18", "tou.zip", [ManifestId]);
-        var preparation = await fixture.Service.PrepareAsync("among-us", ModName, "1.0.0", "",
+        var preparation = await fixture.Service.PrepareAsync("among-us", ModName, "1.0.0", CatalogSettings.DefaultEndpoint,
             new(fixture.GameRoot, "steam", false, "x86"), ct: TestContext.Current.CancellationToken);
 
         var provision = Assert.Single(Assert.Single(preparation.Plans).Operations, op => op.Kind == "game.provision");
@@ -244,7 +244,7 @@ public sealed class Pak96InstallVersionTests
     {
         RequireLoader();
         using var fixture = new Fixture(FullZip(), "full", "2026-8-18", "tou.zip", []);
-        var preparation = await fixture.Service.PrepareAsync("among-us", ModName, "1.0.0", "",
+        var preparation = await fixture.Service.PrepareAsync("among-us", ModName, "1.0.0", CatalogSettings.DefaultEndpoint,
             new(fixture.GameRoot, "steam", false, "x86"), ct: TestContext.Current.CancellationToken);
 
         var provision = Assert.Single(Assert.Single(preparation.Plans).Operations, op => op.Kind == "game.provision");
@@ -261,7 +261,7 @@ public sealed class Pak96InstallVersionTests
         // hosted on GitHub was therefore refused with MOD_SOURCE_HOST_NOT_ALLOWED.
         const string gitHubUrl = "https://github.com/Pak96-Allowlist/Test/releases/download/v1/mod.zip";
         using var fixture = new Fixture(FullZip(), "full", "2026-8-18", "mod.zip", [ManifestId], modUrl: gitHubUrl);
-        var preparation = await fixture.Service.PrepareAsync("among-us", ModName, "1.0.0", "",
+        var preparation = await fixture.Service.PrepareAsync("among-us", ModName, "1.0.0", CatalogSettings.DefaultEndpoint,
             new(fixture.GameRoot, "steam", false, "x86"), ct: TestContext.Current.CancellationToken);
         Assert.Single(preparation.Plans);
     }
@@ -276,7 +276,7 @@ public sealed class Pak96InstallVersionTests
         // and legendary; a fake proves the executor receives it and provisions.
         var host = new HostVanilla();
         using var fixture = new Fixture(FullZip(), "full", "2026-8-18", "tou.zip", [ManifestId], baseGameSource: host);
-        var preparation = await fixture.Service.PrepareAsync("among-us", ModName, "1.0.0", "",
+        var preparation = await fixture.Service.PrepareAsync("among-us", ModName, "1.0.0", CatalogSettings.DefaultEndpoint,
             new(fixture.GameRoot, "steam", false, "x86"), ct: TestContext.Current.CancellationToken);
 
         var outcome = await fixture.Service.ExecuteAsync(preparation, true, ct: TestContext.Current.CancellationToken);
@@ -294,7 +294,7 @@ public sealed class Pak96InstallVersionTests
         RequireLoader();
         var zip = Zip(("plugins/Mod.dll", "mod"));
         using var fixture = new Fixture(zip, null, null, null, [ManifestId]);
-        var preparation = await fixture.Service.PrepareAsync("among-us", ModName, "1.0.0", "",
+        var preparation = await fixture.Service.PrepareAsync("among-us", ModName, "1.0.0", CatalogSettings.DefaultEndpoint,
             new(fixture.GameRoot, "steam", false, "x86"), ct: TestContext.Current.CancellationToken);
         Assert.NotEmpty(Assert.Single(preparation.Plans).Operations);
     }
@@ -307,7 +307,7 @@ public sealed class Pak96InstallVersionTests
         using var fixture = new Fixture(DllZip(), "dll", "2026-8-18", "submerged.zip", [ManifestId],
             seedRegistry: false, buildsTransport: registry);
 
-        var preparation = await fixture.Service.PrepareAsync("among-us", ModName, "1.0.0", "",
+        var preparation = await fixture.Service.PrepareAsync("among-us", ModName, "1.0.0", CatalogSettings.DefaultEndpoint,
             new(fixture.GameRoot, "steam", false, "x86"), ct: TestContext.Current.CancellationToken);
 
         var operation = Assert.Single(Assert.Single(preparation.Plans).Operations);
@@ -324,7 +324,7 @@ public sealed class Pak96InstallVersionTests
             seedRegistry: false, buildsTransport: registry);
 
         var error = await Assert.ThrowsAsync<PhaketException>(() => fixture.Service.PrepareAsync("among-us",
-            ModName, "1.0.0", "", new(fixture.GameRoot, "steam", false, "x86"),
+            ModName, "1.0.0", CatalogSettings.DefaultEndpoint, new(fixture.GameRoot, "steam", false, "x86"),
             ct: TestContext.Current.CancellationToken));
 
         Assert.Equal(ErrorCodes.GameBuildUnavailable, error.Error.Code);
@@ -339,7 +339,7 @@ public sealed class Pak96InstallVersionTests
         RequireLoader();
         using var fixture = new Fixture(FullZip(), "full", "2026-8-18", "tou.zip", [ManifestId]);
 
-        var preparation = await fixture.Service.PrepareAsync("among-us", ModName, "1.0.0", "",
+        var preparation = await fixture.Service.PrepareAsync("among-us", ModName, "1.0.0", CatalogSettings.DefaultEndpoint,
             new(fixture.GameRoot, "steam", false, "x86"), ct: TestContext.Current.CancellationToken);
 
         var preview = Assert.Single(preparation.Preview);
@@ -357,7 +357,7 @@ public sealed class Pak96InstallVersionTests
         const string depotManifest = "1298083356997541927";
         using var fixture = new Fixture(DllZip(), "dll", "2026-8-18", "submerged.zip", [depotManifest],
             installedBuildId: "11111111", installedDepotManifest: depotManifest);
-        var preparation = await fixture.Service.PrepareAsync("among-us", ModName, "1.0.0", "",
+        var preparation = await fixture.Service.PrepareAsync("among-us", ModName, "1.0.0", CatalogSettings.DefaultEndpoint,
             new(fixture.GameRoot, "steam", false, "x86"), ct: TestContext.Current.CancellationToken);
 
         var operation = Assert.Single(Assert.Single(preparation.Plans).Operations);
@@ -377,7 +377,7 @@ public sealed class Pak96InstallVersionTests
 
         for (var attempt = 0; attempt < 2; attempt++)
             await Assert.ThrowsAsync<PhaketException>(() => fixture.Service.PrepareAsync("among-us", ModName,
-                "1.0.0", "", new(fixture.GameRoot, "steam", false, "x86"),
+                "1.0.0", CatalogSettings.DefaultEndpoint, new(fixture.GameRoot, "steam", false, "x86"),
                 ct: TestContext.Current.CancellationToken));
 
         Assert.Equal(1, registry.Calls);

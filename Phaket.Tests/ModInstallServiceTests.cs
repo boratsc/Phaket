@@ -37,6 +37,16 @@ public sealed class ModInstallServiceTests
         }
     }
 
+    private sealed class CountingCatalog(ICatalogTransport inner) : ICatalogTransport
+    {
+        public int SyncRequests { get; private set; }
+        public Task<CatalogResponse> GetAsync(string path, string? etag, CancellationToken ct)
+        {
+            if (path.StartsWith("/mods/index?") || path.StartsWith("/mods/changes?")) SyncRequests++;
+            return inner.GetAsync(path, etag, ct);
+        }
+    }
+
     private sealed class Details(IReadOnlyDictionary<string, ThunderstoreModDetails> values) : ICatalogTransport
     {
         public Task<CatalogResponse> GetAsync(string path, string? ifNoneMatch, CancellationToken cancellationToken)
@@ -103,11 +113,35 @@ public sealed class ModInstallServiceTests
         var mods = entries.Select(e => Mod(e.Name, e.Versions[^1])).ToArray();
         var details = entries.ToDictionary(e => e.Name, e => new ThunderstoreModDetails(Mod(e.Name, e.Versions[^1]), e.Versions, DateTimeOffset.UnixEpoch), StringComparer.OrdinalIgnoreCase);
         var transport = new Catalog(new Details(details), mods);
-        var store = new ModCatalogStore(Path.Combine(root, "catalog.db"));
+        var store = new ModCatalogStore(ModCatalogStore.PathForEndpoint(root, new Uri(CatalogSettings.DefaultEndpoint)));
         var receipts = new Receipts();
         return Task.FromResult(new ServiceLease(store, new ModInstallService(root,
             new ModCatalogClient(transport, store), new Packages(packages), receipts,
             new ProfileStore(Path.Combine(root, "profiles"))), receipts));
+    }
+
+    [Fact]
+    public async Task RefreshThenPrepareReusesSnapshotButManualRefreshContactsServer()
+    {
+        var root = Directory.CreateTempSubdirectory("phaket-refresh-prepare-").FullName;
+        try
+        {
+            var zip = Zip(("plugins/Mod.dll", "plugin"));
+            var version = Version(RootName, "1.0.0", RootUrl, zip);
+            var mod = Mod(RootName, version);
+            var details = new Details(new Dictionary<string, ThunderstoreModDetails> { [RootName] = new(mod, [version], DateTimeOffset.UnixEpoch) });
+            var transport = new CountingCatalog(new Catalog(details, [mod]));
+            using var store = new ModCatalogStore(ModCatalogStore.PathForEndpoint(root, new Uri(CatalogSettings.DefaultEndpoint)));
+            var client = new ModCatalogClient(transport, store);
+            await client.SyncAsync("among-us", TestContext.Current.CancellationToken);
+            var service = new ModInstallService(root, client, new Packages(new Dictionary<string, byte[]> { [RootUrl] = zip }), new Receipts());
+            await service.PrepareAsync("among-us", RootName, "1.0.0", CatalogSettings.DefaultEndpoint,
+                new("", "steam", true, "x86"), ct: TestContext.Current.CancellationToken);
+            Assert.Equal(1, transport.SyncRequests);
+            await client.SyncAsync("among-us", TestContext.Current.CancellationToken);
+            Assert.Equal(3, transport.SyncRequests);
+        }
+        finally { Directory.Delete(root, true); }
     }
 
 // N3: the version gate belongs to the service, so every caller (catalog button,
@@ -124,7 +158,7 @@ public sealed class ModInstallServiceTests
             var (service, _) = lease;
 
             var error = await Assert.ThrowsAsync<PhaketException>(() => service.PrepareAsync("among-us", RootName,
-                "2.0", "", new("", "steam", true, "x86"), ct: TestContext.Current.CancellationToken));
+                "2.0", CatalogSettings.DefaultEndpoint, new("", "steam", true, "x86"), ct: TestContext.Current.CancellationToken));
 
             Assert.Equal(ErrorCodes.ModArtifactUnavailable, error.Error.Code);
             Assert.Equal($"{RootName} 2.0", error.Error.Parameters["artifact"]);
@@ -148,12 +182,12 @@ public sealed class ModInstallServiceTests
                 (RootName, [version]));
             var (service, _) = lease;
 
-            var preparation = await service.PrepareAsync("among-us", "test-mod", "1.0.0", "",
+            var preparation = await service.PrepareAsync("among-us", "test-mod", "1.0.0", CatalogSettings.DefaultEndpoint,
                 new("", "steam", true, "x86"), ct: TestContext.Current.CancellationToken);
             Assert.Equal("1.0.0", preparation.Version);
 
             var error = await Assert.ThrowsAsync<PhaketException>(() => service.PrepareAsync("among-us", RootName,
-                "1.0", "", new("", "steam", true, "x86"), ct: TestContext.Current.CancellationToken));
+                "1.0", CatalogSettings.DefaultEndpoint, new("", "steam", true, "x86"), ct: TestContext.Current.CancellationToken));
             Assert.Equal("DEPENDENCY_VERSION_MISSING", error.Error.Code);
         }
         finally { Directory.Delete(root, true); }
@@ -186,7 +220,7 @@ public sealed class ModInstallServiceTests
             var (service, _) = lease;
             // PAK-65: a sandbox has nothing to probe, so the current retail architecture from the
             // game definition is the plan's fact — the x64 loader pack, not a refusal.
-            var prep = await service.PrepareAsync("among-us", LoaderName, "1.0.0", "", new("", "steam", true),
+            var prep = await service.PrepareAsync("among-us", LoaderName, "1.0.0", CatalogSettings.DefaultEndpoint, new("", "steam", true),
                 ct: TestContext.Current.CancellationToken);
             var loaderStep = Assert.Single(Assert.Single(prep.Plans).Operations);
             Assert.Equal("loader.ensure", loaderStep.Kind);
@@ -205,7 +239,7 @@ public sealed class ModInstallServiceTests
             var loader = Version(LoaderName, "1.0.0", LoaderUrl, loaderZip);
             using var lease = await CreateService(root, new Dictionary<string, byte[]> { [LoaderUrl] = loaderZip }, (LoaderName, [loader]));
             var (service, _) = lease;
-            var prep = await service.PrepareAsync("among-us", LoaderName, "1.0.0", "", new("", "steam", true, "x86"),
+            var prep = await service.PrepareAsync("among-us", LoaderName, "1.0.0", CatalogSettings.DefaultEndpoint, new("", "steam", true, "x86"),
                 ct: TestContext.Current.CancellationToken);
             var loaderStep = Assert.Single(Assert.Single(prep.Plans).Operations);
             Assert.Equal("6.0.700", loaderStep.Parameters!["version"]);
@@ -228,7 +262,7 @@ public sealed class ModInstallServiceTests
             using var lease = await CreateService(root, new Dictionary<string, byte[]>(), (LoaderName, [loader]));
             var (service, _) = lease;
             var ex = await Assert.ThrowsAsync<PhaketException>(() => service.PrepareAsync("among-us", LoaderName,
-                "1.0.0", "", new(gameRoot, "steam", false), ct: TestContext.Current.CancellationToken));
+                "1.0.0", CatalogSettings.DefaultEndpoint, new(gameRoot, "steam", false), ct: TestContext.Current.CancellationToken));
             Assert.Equal("LOADER_ARCH_UNAVAILABLE", ex.Error.Code);
         }
         finally { Directory.Delete(root, true); }
@@ -249,7 +283,7 @@ public sealed class ModInstallServiceTests
             using var lease = await CreateService(root, new Dictionary<string, byte[]>(), (LoaderName, [loader]));
             var (service, _) = lease;
             var refused = await Assert.ThrowsAsync<PhaketException>(() => service.PrepareAsync("among-us", LoaderName,
-                "1.0.0", "", new(steamGame, "steam", false), ct: TestContext.Current.CancellationToken));
+                "1.0.0", CatalogSettings.DefaultEndpoint, new(steamGame, "steam", false), ct: TestContext.Current.CancellationToken));
             Assert.Equal(ErrorCodes.PathOutOfBounds, refused.Error.Code);
             Assert.Equal(["Among Us.exe"], Directory.GetFileSystemEntries(steamGame).Select(Path.GetFileName));
 
@@ -292,7 +326,7 @@ public sealed class ModInstallServiceTests
             var (service, _) = lease;
 
             var refused = await Assert.ThrowsAsync<PhaketException>(() => service.PrepareAsync("among-us", LoaderName,
-                "1.0.0", "", new(target, "steam", false), ct: TestContext.Current.CancellationToken));
+                "1.0.0", CatalogSettings.DefaultEndpoint, new(target, "steam", false), ct: TestContext.Current.CancellationToken));
 
             Assert.Equal(ErrorCodes.PathOutOfBounds, refused.Error.Code);
             // The run checks the same boundary: a plan whose target was swapped for the link is
@@ -327,7 +361,7 @@ public sealed class ModInstallServiceTests
             var (service, _) = lease;
 
             var refused = await Assert.ThrowsAsync<PhaketException>(() => service.PrepareAsync("among-us", LoaderName,
-                "1.0.0", "", new("", "steam", true, "x86"), ct: TestContext.Current.CancellationToken,
+                "1.0.0", CatalogSettings.DefaultEndpoint, new("", "steam", true, "x86"), ct: TestContext.Current.CancellationToken,
                 profileRootOverride: link));
 
             Assert.Equal(ErrorCodes.PathOutOfBounds, refused.Error.Code);
@@ -349,11 +383,11 @@ public sealed class ModInstallServiceTests
             {
                 [RootName] = new(mod, [version], DateTimeOffset.UnixEpoch)
             };
-            using var store = new ModCatalogStore(Path.Combine(root, "catalog.db"));
+            using var store = new ModCatalogStore(ModCatalogStore.PathForEndpoint(root, new Uri(CatalogSettings.DefaultEndpoint)));
             var client = new ModCatalogClient(new Catalog(new Details(details), [mod]), store);
             var transport = new CountingPackage(zip);
             var service = new ModInstallService(root, client, transport);
-            var prep = await service.PrepareAsync("among-us", RootName, "1.0.0", "", new("", "steam", true, "x86"),
+            var prep = await service.PrepareAsync("among-us", RootName, "1.0.0", CatalogSettings.DefaultEndpoint, new("", "steam", true, "x86"),
                 ct: TestContext.Current.CancellationToken);
             Assert.Equal(1, transport.Count);
             Assert.True(File.Exists(Path.Combine(prep.PackageRoots[0], "package.zip")));
@@ -462,7 +496,7 @@ public sealed class ModInstallServiceTests
             using var lease = await CreateService(root, new Dictionary<string, byte[]> { [RootUrl] = zip }, (RootName, [version]));
             var (service, _) = lease;
             var gameRoot = Path.Combine(root, "nonexistent-game");
-            await Assert.ThrowsAsync<PhaketException>(() => service.PrepareAsync("among-us", RootName, "1.0.0", "", new(gameRoot, "steam", false), ct: TestContext.Current.CancellationToken));
+            await Assert.ThrowsAsync<PhaketException>(() => service.PrepareAsync("among-us", RootName, "1.0.0", CatalogSettings.DefaultEndpoint, new(gameRoot, "steam", false), ct: TestContext.Current.CancellationToken));
             Assert.False(Directory.Exists(gameRoot));
         }
         finally { Directory.Delete(root, true); }
@@ -480,7 +514,7 @@ public sealed class ModInstallServiceTests
             using var lease = await CreateService(root, new Dictionary<string, byte[]> { [RootUrl] = modZip, [LoaderUrl] = loaderZip },
                 (LoaderName, [loader]), (RootName, [mod]));
             var (service, receipts) = lease;
-            var prep = await service.PrepareAsync("among-us", RootName, "1.0.0", "", new("", "steam", true, "x86"), ct: TestContext.Current.CancellationToken);
+            var prep = await service.PrepareAsync("among-us", RootName, "1.0.0", CatalogSettings.DefaultEndpoint, new("", "steam", true, "x86"), ct: TestContext.Current.CancellationToken);
             var outcome = await service.ExecuteAsync(prep, true, ct: TestContext.Current.CancellationToken);
             Assert.True(outcome.Success, outcome.ErrorCode);
             Assert.Equal(2, outcome.Journals.Count);
@@ -534,12 +568,12 @@ public sealed class ModInstallServiceTests
             var packages = new Dictionary<string, byte[]> { [RootUrl] = modZip, [LoaderUrl] = loaderZip, [otherUrl] = modZip };
             using var lease = await CreateService(root, packages, (LoaderName, [loader1, loader2]), (RootName, [mod]), ("Test-Other", [other]));
             var (service, _) = lease;
-            var conflictPrep = await service.PrepareAsync("among-us", RootName, "1.0.0", "", new("", "steam", true), ct: TestContext.Current.CancellationToken);
+            var conflictPrep = await service.PrepareAsync("among-us", RootName, "1.0.0", CatalogSettings.DefaultEndpoint, new("", "steam", true), ct: TestContext.Current.CancellationToken);
             var conflict = Assert.Single(conflictPrep.Conflicts);
             Assert.Equal(LoaderName, conflict.Package);
             Assert.Equal("2.0.0", conflict.SuggestedVersion);
             packages["https://thunderstore.io/package/download/Test/Loader/2.0.0/"] = loaderZip;
-            var prep = await service.PrepareAsync("among-us", RootName, "1.0.0", "", new("", "steam", true, "x86"),
+            var prep = await service.PrepareAsync("among-us", RootName, "1.0.0", CatalogSettings.DefaultEndpoint, new("", "steam", true, "x86"),
                 new Dictionary<string, string> { [LoaderName] = "2.0.0" }, ct: TestContext.Current.CancellationToken);
             Assert.Empty(prep.Conflicts);
             Assert.NotEmpty(prep.Plans);
@@ -557,7 +591,7 @@ public sealed class ModInstallServiceTests
             var mod = Version(RootName, "1.0.0", url, [1, 2, 3]);
             using var lease = await CreateService(root, new Dictionary<string, byte[]> { [url] = [1, 2, 3] }, (RootName, [mod]));
             var (service, _) = lease;
-            await Assert.ThrowsAnyAsync<Exception>(() => service.PrepareAsync("among-us", RootName, "1.0.0", "", new("", "steam", true), ct: TestContext.Current.CancellationToken));
+            await Assert.ThrowsAnyAsync<Exception>(() => service.PrepareAsync("among-us", RootName, "1.0.0", CatalogSettings.DefaultEndpoint, new("", "steam", true), ct: TestContext.Current.CancellationToken));
         }
         finally { Directory.Delete(root, true); }
     }
@@ -573,7 +607,7 @@ public sealed class ModInstallServiceTests
         {
             using var lease = await CreateService(root, new Dictionary<string, byte[]> { [RootUrl] = modZip, [LoaderUrl] = loaderZip }, (LoaderName, [loader]), (RootName, [mod]));
             var (service, _) = lease;
-            var prep = await service.PrepareAsync("among-us", RootName, "1.0.0", "", new("", "steam", true, "x86"), ct: TestContext.Current.CancellationToken);
+            var prep = await service.PrepareAsync("among-us", RootName, "1.0.0", CatalogSettings.DefaultEndpoint, new("", "steam", true, "x86"), ct: TestContext.Current.CancellationToken);
             using var cts = new CancellationTokenSource(); cts.Cancel();
             await Assert.ThrowsAnyAsync<OperationCanceledException>(() => service.ExecuteAsync(prep, true, ct: cts.Token));
             var game = Path.Combine(prep.SandboxRoot, "game");
@@ -599,7 +633,7 @@ public sealed class ModInstallServiceTests
                 new Dictionary<string, byte[]> { [RootUrl] = modZip, [LoaderUrl] = loaderZip, [corruptUrl] = modZip },
                 (LoaderName, [loader]), (RootName, [mod, corruptMod]));
             var (service, receipts) = lease;
-            var prep = await service.PrepareAsync("among-us", RootName, "2.0.0", "", new("", "steam", true, "x86"), ct: TestContext.Current.CancellationToken);
+            var prep = await service.PrepareAsync("among-us", RootName, "2.0.0", CatalogSettings.DefaultEndpoint, new("", "steam", true, "x86"), ct: TestContext.Current.CancellationToken);
             await File.WriteAllBytesAsync(Path.Combine(prep.PackageRoots[1], "package.zip"), [1, 2, 3], TestContext.Current.CancellationToken);
             var outcome = await service.ExecuteAsync(prep, true, ct: TestContext.Current.CancellationToken);
             Assert.False(outcome.Success);
@@ -635,7 +669,7 @@ public sealed class ModInstallServiceTests
             using var lease = await CreateService(root, new Dictionary<string, byte[]> { [RootUrl] = zip }, (RootName, [version]));
             var (service, _) = lease;
 
-            var prep = await service.PrepareAsync("among-us", RootName, "1.0.0", "", new("", "steam", true, "x86"),
+            var prep = await service.PrepareAsync("among-us", RootName, "1.0.0", CatalogSettings.DefaultEndpoint, new("", "steam", true, "x86"),
                 ct: TestContext.Current.CancellationToken);
 
             Assert.Contains("THUNDERSTORE_HASH_UNVERIFIED", Assert.Single(prep.Plans).Warnings);
@@ -659,13 +693,13 @@ public sealed class ModInstallServiceTests
             var zip = Zip(("plugins/Mod.dll", "plugin"));
             var version = Version(RootName, "1.0.0", RootUrl, zip);
             var mod = Mod(RootName, version);
-            using var store = new ModCatalogStore(Path.Combine(root, "catalog.db"));
+            using var store = new ModCatalogStore(ModCatalogStore.PathForEndpoint(root, new Uri(CatalogSettings.DefaultEndpoint)));
             var transport = new FlakyPackage(zip);
             var service = new ModInstallService(root,
                 new ModCatalogClient(new Catalog(new Details(new Dictionary<string, ThunderstoreModDetails>
                     { [RootName] = new(mod, [version], DateTimeOffset.UnixEpoch) }), [mod]), store), transport);
 
-            var prep = await service.PrepareAsync("among-us", RootName, "1.0.0", "", new("", "steam", true, "x86"),
+            var prep = await service.PrepareAsync("among-us", RootName, "1.0.0", CatalogSettings.DefaultEndpoint, new("", "steam", true, "x86"),
                 ct: TestContext.Current.CancellationToken);
 
             Assert.Equal(2, transport.Count);
@@ -687,7 +721,7 @@ public sealed class ModInstallServiceTests
             var (service, _) = lease;
 
             var error = await Assert.ThrowsAsync<PhaketException>(() => service.PrepareAsync("among-us", RootName,
-                "1.0.0", "", new("", "steam", true, "x86"), ct: TestContext.Current.CancellationToken));
+                "1.0.0", CatalogSettings.DefaultEndpoint, new("", "steam", true, "x86"), ct: TestContext.Current.CancellationToken));
 
             Assert.Equal(ErrorCodes.ArtifactSizeMismatch, error.Error.Code);
         }
@@ -707,7 +741,7 @@ public sealed class ModInstallServiceTests
             var (service, _) = lease;
 
             var error = await Assert.ThrowsAsync<PhaketException>(() => service.PrepareAsync("among-us", RootName,
-                "1.0.0", "", new("", "steam", true, "x86"), ct: TestContext.Current.CancellationToken));
+                "1.0.0", CatalogSettings.DefaultEndpoint, new("", "steam", true, "x86"), ct: TestContext.Current.CancellationToken));
 
             Assert.Equal(ErrorCodes.ArchiveUnsafe, error.Error.Code);
             Assert.False(File.Exists(Path.Combine(root, "evil.dll")));
@@ -729,7 +763,7 @@ public sealed class ModInstallServiceTests
             var (service, _) = lease;
 
             var error = await Assert.ThrowsAsync<PhaketException>(() => service.PrepareAsync("among-us", "Test-A",
-                "1.0.0", "", new("", "steam", true, "x86"), ct: TestContext.Current.CancellationToken));
+                "1.0.0", CatalogSettings.DefaultEndpoint, new("", "steam", true, "x86"), ct: TestContext.Current.CancellationToken));
 
             Assert.Equal("DEPENDENCY_CYCLE", error.Error.Code);
         }
@@ -761,11 +795,11 @@ public sealed class ModInstallServiceTests
             var (service, _) = lease;
             var target = new InstallTarget(gameRoot, "steam", false, "x86");
 
-            var prepFirst = await service.PrepareAsync("among-us", RootName, "1.0.0", "", target, ct: TestContext.Current.CancellationToken);
+            var prepFirst = await service.PrepareAsync("among-us", RootName, "1.0.0", CatalogSettings.DefaultEndpoint, target, ct: TestContext.Current.CancellationToken);
             Assert.Equal(2, prepFirst.Plans.Count);
             Assert.True((await service.ExecuteAsync(prepFirst, true, ct: TestContext.Current.CancellationToken)).Success);
 
-            var prepSecond = await service.PrepareAsync("among-us", "Test-Second", "1.0.0", "", target, ct: TestContext.Current.CancellationToken);
+            var prepSecond = await service.PrepareAsync("among-us", "Test-Second", "1.0.0", CatalogSettings.DefaultEndpoint, target, ct: TestContext.Current.CancellationToken);
             Assert.Equal("Test-Second", Assert.Single(prepSecond.Preview).FullName);
             Assert.Single(prepSecond.Plans);
 
@@ -804,13 +838,13 @@ public sealed class ModInstallServiceTests
             var (service, _) = lease;
             var target = new InstallTarget(gameRoot, "steam", false, "x86");
 
-            var prepFirst = await service.PrepareAsync("among-us", RootName, "1.0.0", "", target, ct: TestContext.Current.CancellationToken);
+            var prepFirst = await service.PrepareAsync("among-us", RootName, "1.0.0", CatalogSettings.DefaultEndpoint, target, ct: TestContext.Current.CancellationToken);
             Assert.True((await service.ExecuteAsync(prepFirst, true, ct: TestContext.Current.CancellationToken)).Success);
             string depFile = Path.Combine(gameRoot, "BepInEx", "plugins", "Test-Dep", "Dep.dll");
             Assert.True(File.Exists(depFile));
             File.Delete(depFile);
 
-            var prepSecond = await service.PrepareAsync("among-us", "Test-Second", "1.0.0", "", target, ct: TestContext.Current.CancellationToken);
+            var prepSecond = await service.PrepareAsync("among-us", "Test-Second", "1.0.0", CatalogSettings.DefaultEndpoint, target, ct: TestContext.Current.CancellationToken);
 
             Assert.Equal(2, prepSecond.Plans.Count);
             Assert.Contains(prepSecond.Preview, preview => preview.FullName == "Test-Dep");
@@ -830,7 +864,7 @@ public sealed class ModInstallServiceTests
         var root = Directory.CreateTempSubdirectory("mod-install-live-");
         try
         {
-            using var db = new ModCatalogStore(Path.Combine(root.FullName, "catalog.db"));
+            using var db = new ModCatalogStore(ModCatalogStore.PathForEndpoint(root.FullName, new Uri(LiveServer.Url)));
             using var http = new HttpClient { BaseAddress = new Uri(LiveServer.Url), Timeout = TimeSpan.FromMinutes(10) };
             using var packageHttp = new HttpClient { Timeout = TimeSpan.FromMinutes(10) };
             var client = new ModCatalogClient(new HttpCatalogTransport(http), db);

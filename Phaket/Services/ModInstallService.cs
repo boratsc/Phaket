@@ -131,9 +131,9 @@ public sealed class ModInstallService
         if (!target.Sandbox && (string.IsNullOrWhiteSpace(target.GameRoot) || !Path.IsPathFullyQualified(target.GameRoot)
             || !definition.HasExecutable(target.GameRoot, OperatingSystem.IsWindows() ? "windows" : "linux")))
             throw new PhaketException(ErrorCodes.ValidationFailed, ("detail", "Game executable not found in selected directory."));
-        using var db = new ModCatalogStore(Path.Combine(appDataRoot, "catalog.db"));
-        await catalog.SyncAsync(gameId, ct);
-        var mods = db.GetMods(gameId);
+        catalog.ValidateEndpoint(endpoint, appDataRoot);
+        await catalog.SyncAsync(gameId, useFreshSnapshot: true, ct);
+        var mods = catalog.Store.GetMods(gameId);
         // Two catalog sources may publish the same full name (a Thunderstore package and a
         // SusModder mod); a caller that knows the catalog id resolves through it instead.
         var byName = mods.GroupBy(m => m.FullName, StringComparer.OrdinalIgnoreCase)

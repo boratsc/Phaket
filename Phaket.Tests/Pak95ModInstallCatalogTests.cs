@@ -78,11 +78,11 @@ public sealed class Pak95ModInstallCatalogTests
             var zip = Zip(("BepInEx/plugins/Submerged/Submerged.dll", "mod"),
                 ("Among Us_Data/sharedassets0.assets", "vanilla"));
             var (mod, version) = CatalogEntry(zip, "x86", "ToU");
-            using var store = new ModCatalogStore(Path.Combine(root, "catalog.db"));
+            using var store = new ModCatalogStore(ModCatalogStore.PathForEndpoint(root, new Uri(CatalogSettings.DefaultEndpoint)));
             var service = new ModInstallService(root, new ModCatalogClient(new Catalog(mod, version), store),
                 new Packages(Url, zip), new Receipts());
 
-            var preparation = await service.PrepareAsync("among-us", ModName, "1.0.0", "",
+            var preparation = await service.PrepareAsync("among-us", ModName, "1.0.0", CatalogSettings.DefaultEndpoint,
                 new("", "steam", true, "x86"), ct: TestContext.Current.CancellationToken);
 
             var plan = Assert.Single(preparation.Plans);
@@ -108,12 +108,12 @@ public sealed class Pak95ModInstallCatalogTests
         {
             var zip = Zip(("BepInEx/plugins/Submerged/Submerged.dll", "mod"));
             var (mod, version) = CatalogEntry(zip, "x64", "ToU");
-            using var store = new ModCatalogStore(Path.Combine(root, "catalog.db"));
+            using var store = new ModCatalogStore(ModCatalogStore.PathForEndpoint(root, new Uri(CatalogSettings.DefaultEndpoint)));
             var service = new ModInstallService(root, new ModCatalogClient(new Catalog(mod, version), store),
                 new Packages(Url, zip), new Receipts());
 
             var error = await Assert.ThrowsAsync<PhaketException>(() => service.PrepareAsync("among-us", ModName,
-                "1.0.0", "", new("", "steam", true, "x86"), ct: TestContext.Current.CancellationToken));
+                "1.0.0", CatalogSettings.DefaultEndpoint, new("", "steam", true, "x86"), ct: TestContext.Current.CancellationToken));
             Assert.Equal(ErrorCodes.ModArtifactUnavailable, error.Error.Code);
             Assert.Equal("x86", error.Error.Parameters["arch"]);
         }
@@ -135,13 +135,13 @@ public sealed class Pak95ModInstallCatalogTests
                 "dll", "ToU", "x86", "susmodder", null);
             var mod = new ThunderstoreMod(ModName, "among-us", "Sus", ModName, ModName, "desc", "sus", "https://example.test",
                 null, false, DateTimeOffset.UnixEpoch, version);
-            using var store = new ModCatalogStore(Path.Combine(root, "catalog.db"));
+            using var store = new ModCatalogStore(ModCatalogStore.PathForEndpoint(root, new Uri(CatalogSettings.DefaultEndpoint)));
             var packages = new Packages(Url, zip);
             var service = new ModInstallService(root, new ModCatalogClient(new Catalog(mod, version), store),
                 packages, new Receipts());
 
             var error = await Assert.ThrowsAsync<PhaketException>(() => service.PrepareAsync("among-us", ModName,
-                "1.0.0", "", new("", "steam", true, "x86"), ct: TestContext.Current.CancellationToken));
+                "1.0.0", CatalogSettings.DefaultEndpoint, new("", "steam", true, "x86"), ct: TestContext.Current.CancellationToken));
 
             Assert.Equal(ErrorCodes.ModArtifactHashUndeclared, error.Error.Code);
             Assert.Equal(0, packages.Calls);

@@ -36,6 +36,7 @@ public sealed class HttpCatalogTransport : ICatalogTransport
 {
     private readonly HttpClient http;
     public HttpCatalogTransport(HttpClient http) => this.http = http;
+    public Uri? BaseAddress => http.BaseAddress;
 
     public async Task<CatalogResponse> GetAsync(string path, string? ifNoneMatch, CancellationToken cancellationToken)
     {

@@ -443,7 +443,7 @@ public partial class ProfilesViewModel : ViewModelBase, IDisposable
         var pack = new ModpackDefinition { Name = profile.Name, GameId = gameId, Description = "", Version = "1" };
         try
         {
-            using var catalog = new Phaket.Core.Catalog.ModCatalogStore(Path.Combine(appDataRoot, "catalog.db"));
+            using var catalog = new Phaket.Core.Catalog.ModCatalogStore(Phaket.Core.Catalog.ModCatalogStore.PathForEndpoint(appDataRoot, new Uri(CatalogSettings.Load(CatalogSettings.SettingsFile(appDataRoot)))));
             var mods = catalog.GetMods(gameId);
             foreach (var mod in enabled)
             {
@@ -463,7 +463,7 @@ public partial class ProfilesViewModel : ViewModelBase, IDisposable
                 });
             }
         }
-        catch (Exception ex) when (ex is Microsoft.Data.Sqlite.SqliteException or IOException or UnauthorizedAccessException)
+        catch (Exception ex) when (ex is Microsoft.Data.Sqlite.SqliteException or IOException or UnauthorizedAccessException or ArgumentException or UriFormatException)
         {
             System.Diagnostics.Trace.TraceWarning("The catalog could not be read for a profile publication: {0}", ex);
             ShareStatus = LocalizationService.Instance["Profiles.PublishFailed"];

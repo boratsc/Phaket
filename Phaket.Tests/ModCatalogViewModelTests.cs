@@ -77,6 +77,44 @@ public class ModCatalogViewModelTests
         }
     }
     [AvaloniaFact]
+    public async Task DisposeCancelsInstallPreparationWaitingForCatalogLock()
+    {
+        var root = Directory.CreateTempSubdirectory("phaket-install-lock-").FullName;
+        try
+        {
+            var version = new ThunderstoreVersion("1", "a-1", "https://example.test/a", 1, DateTimeOffset.UtcNow, []);
+            var mod = new ThunderstoreMod("id", "among-us", "a", "a", "a-a", "", "a", "https://example.test", null, false, DateTimeOffset.UtcNow, version);
+            var transport = new CountingTransport();
+            using var vm = new ModCatalogViewModel("among-us", root, transport, false);
+            var lockPath = ModCatalogStore.PathForEndpoint(root, new Uri(vm.Endpoint)) + ".lock";
+            using var heldLock = new FileStream(lockPath, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+
+            var prepare = vm.BeginInstallAsync(mod.FullName, version.VersionNumber, new("", "steam", true));
+            await Task.Delay(250);
+            Assert.True(vm.IsPreparing);
+            Assert.False(prepare.IsCompleted);
+            Assert.Equal(0, transport.Requests);
+
+            vm.Dispose();
+            await prepare.WaitAsync(TimeSpan.FromSeconds(2));
+            Assert.False(vm.IsPreparing);
+            Assert.Equal(0, transport.Requests);
+            Assert.False(Directory.Exists(Path.Combine(root, "packages")));
+        }
+        finally { Directory.Delete(root, true); }
+    }
+
+    private sealed class CountingTransport : ICatalogTransport
+    {
+        public int Requests;
+        public Task<CatalogResponse> GetAsync(string path, string? etag, CancellationToken cancellationToken)
+        {
+            Interlocked.Increment(ref Requests);
+            throw new InvalidOperationException("Unexpected catalog request.");
+        }
+    }
+
+    [AvaloniaFact]
     public async Task SyncSearchDetailsAndOfflineCache()
     {
         var root = Directory.CreateTempSubdirectory("phaket-catalog-test-").FullName;
@@ -99,6 +137,35 @@ public class ModCatalogViewModelTests
             Assert.NotNull(vm.Details);
         } finally { Directory.Delete(root, true); }
     }
+    [AvaloniaFact]
+    public async Task EndpointChangeIsolatesRowsAndOfflineDetails()
+    {
+        var root = Directory.CreateTempSubdirectory("phaket-endpoint-isolation-").FullName;
+        try
+        {
+            var version = new ThunderstoreVersion("1", "a-1", "https://example.test/a", 1, DateTimeOffset.UtcNow, []);
+            var mod = new ThunderstoreMod("id", "among-us", "a", "a", "a-a", "", "a", "https://example.test", null, false, DateTimeOffset.UtcNow, version);
+            var fake = new Fake { Mod = mod };
+            using var vm = new ModCatalogViewModel("among-us", root, fake, false);
+            await vm.RefreshCommand.ExecuteAsync(null);
+            vm.SelectedMod = Assert.Single(vm.Mods);
+            if (vm.PendingDetails is { } first) await first;
+            Assert.NotNull(vm.Details);
+            vm.Endpoint = "https://other.example.test";
+            Assert.Empty(vm.Mods);
+            fake.Offline = true;
+            await vm.RefreshCommand.ExecuteAsync(null);
+            Assert.Empty(vm.Mods);
+            Assert.Null(vm.Details);
+            vm.Endpoint = Phaket.Services.CatalogSettings.DefaultEndpoint;
+            await vm.RefreshCommand.ExecuteAsync(null);
+            vm.SelectedMod = Assert.Single(vm.Mods);
+            if (vm.PendingDetails is { } second) await second;
+            Assert.NotNull(vm.Details);
+        }
+        finally { Directory.Delete(root, true); }
+    }
+
     [AvaloniaFact]
     public async Task EmptyCatalog()
     {

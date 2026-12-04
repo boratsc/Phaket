@@ -21,7 +21,7 @@ namespace Phaket.ViewModels;
 
 public partial class ModCatalogViewModel : ViewModelBase, IDisposable
 {
-    private readonly string gameId, cachePath, appDataRoot;
+    private readonly string gameId, appDataRoot;
     private readonly Action? installedChanged;
     private InstallPreparation? preparation;
     private string requestedName = "", requestedVersion = "";
@@ -39,7 +39,6 @@ public partial class ModCatalogViewModel : ViewModelBase, IDisposable
     public ModCatalogViewModel(string gameId, string appDataRoot, ICatalogTransport? transport = null, bool autoSync = true, Action? installedChanged = null, GameCatalogItem? game = null)
     {
         this.gameId = gameId; this.transport = transport; this.appDataRoot = appDataRoot; this.installedChanged = installedChanged;
-        cachePath = Path.Combine(appDataRoot, "modcatalog.db");
         Endpoint = CatalogSettings.Load(CatalogSettings.SettingsFile(appDataRoot));
         // Decision 2026-11-30: a mod is never installed into the game folder; vanilla stays playable
         // beside every modded copy. The catalog therefore offers the sandbox only (packages build
@@ -66,6 +65,15 @@ public partial class ModCatalogViewModel : ViewModelBase, IDisposable
     // The selected mod's versions with the artifact variant the planner would pick (PAK-101).
     public ObservableCollection<CatalogVersionItem> Versions { get; } = [];
     [ObservableProperty] private string endpoint = CatalogSettings.DefaultEndpoint;
+    partial void OnEndpointChanged(string value)
+    {
+        selectionGeneration++;
+        all = [];
+        SelectedMod = null;
+        Details = null;
+        Filter();
+        LastSyncText = "—";
+    }
     [ObservableProperty] private string searchText = "";
     [ObservableProperty] private string statusMessage = "";
     [ObservableProperty] private string detailsStatus = "";
@@ -137,8 +145,8 @@ public partial class ModCatalogViewModel : ViewModelBase, IDisposable
         }
         catch (PhaketException) { return new(version, null, true); }
     }
-    private HttpClient CreateHttp() {
-        if (!Uri.TryCreate(Endpoint, UriKind.Absolute, out var uri) || (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps)) throw new UriFormatException();
+    private static HttpClient CreateHttp(string endpoint) {
+        if (!Uri.TryCreate(endpoint, UriKind.Absolute, out var uri) || (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps)) throw new UriFormatException();
         return new HttpClient { BaseAddress = uri, Timeout = TimeSpan.FromSeconds(15) };
     }
     [RelayCommand]
@@ -148,22 +156,24 @@ public partial class ModCatalogViewModel : ViewModelBase, IDisposable
         try
         {
             var token = lifetime.Token;
+            var endpoint = Endpoint;
             var result = await Task.Run(async () => {
                 IReadOnlyList<ThunderstoreMod> mods = []; DateTimeOffset? last = null; string? error = null; string? detail = null; bool offline = false;
                 try {
-                    using var store = new ModCatalogStore(cachePath);
+                    using var store = new ModCatalogStore(ModCatalogStore.PathForEndpoint(appDataRoot, new Uri(endpoint)));
                     try {
-                        using var http = transport is null ? CreateHttp() : null;
+                        using var http = transport is null ? CreateHttp(endpoint) : null;
                         await new ModCatalogClient(transport ?? new HttpCatalogTransport(http!), store).SyncAsync(gameId, token);
                     } catch (Exception e) when (e is HttpRequestException or SocketException or TaskCanceledException) { offline = true; error = "Catalog.Offline"; }
                     catch (UriFormatException) { error = "Builds.InvalidEndpoint"; }
                     catch (PhaketException e) { error = "Builds.SyncError"; detail = e.LocalizedMessage(LocalizationService.Instance.CurrentLanguage); }
                     catch (Exception) { error = "Builds.SyncError"; }
-                    mods = store.GetMods(gameId); last = store.LastSync;
-                } catch (Exception) { error = "Builds.CacheError"; }
+                    mods = store.GetMods(gameId); last = store.GameLastSync(gameId);
+                } catch (Exception e) when (e is UriFormatException or ArgumentException) { error = "Builds.InvalidEndpoint"; }
+                catch (Exception) { error = "Builds.CacheError"; }
                 return (mods, last, error, detail, offline);
             });
-            await Dispatcher.UIThread.InvokeAsync(() => { all = result.mods; Filter(); IsOffline = result.offline; StatusMessage = result.error is null ? ""
+            await Dispatcher.UIThread.InvokeAsync(() => { if (Endpoint != endpoint) return; all = result.mods; Filter(); IsOffline = result.offline; StatusMessage = result.error is null ? ""
                 : LocalizationService.Instance[result.error] + (result.detail is null ? "" : " " + result.detail); LastSyncText = result.last?.ToLocalTime().ToString("g", CultureInfo.CurrentCulture) ?? "—"; });
         }
         finally { gate.Release(); }
@@ -173,10 +183,11 @@ public partial class ModCatalogViewModel : ViewModelBase, IDisposable
         await gate.WaitAsync();
         try {
             var token = lifetime.Token;
+            var endpoint = Endpoint;
             var result = await Task.Run(async () => {
                 try {
-                    using var store = new ModCatalogStore(cachePath);
-                    using var http = transport is null ? CreateHttp() : null;
+                    using var store = new ModCatalogStore(ModCatalogStore.PathForEndpoint(appDataRoot, new Uri(endpoint)));
+                    using var http = transport is null ? CreateHttp(endpoint) : null;
                     return await new ModCatalogClient(transport ?? new HttpCatalogTransport(http!), store).GetModAsync(mod.Id, token);
                 } catch (Exception) { return null; }
             });
@@ -248,10 +259,11 @@ public partial class ModCatalogViewModel : ViewModelBase, IDisposable
             if (PrepareOverride is not null) result = await PrepareOverride(requestedName, requestedVersion, Endpoint, installTarget, overrides);
             else
             {
-                using var http = transport is null ? CreateHttp() : null;
-                using var db = new ModCatalogStore(Path.Combine(appDataRoot, "catalog.db"));
+                var endpoint = Endpoint;
+                using var http = transport is null ? CreateHttp(endpoint) : null;
+                using var db = new ModCatalogStore(ModCatalogStore.PathForEndpoint(appDataRoot, new Uri(endpoint)));
                 var service = new ModInstallService(appDataRoot, new ModCatalogClient(transport ?? new HttpCatalogTransport(http!), db));
-                result = await service.PrepareAsync(gameId, requestedName, requestedVersion, Endpoint, installTarget, overrides);
+                result = await service.PrepareAsync(gameId, requestedName, requestedVersion, endpoint, installTarget, overrides, ct: lifetime.Token);
             }
             foreach (var conflict in result.Conflicts) Conflicts.Add(conflict);
             HasConflicts = Conflicts.Count > 0;
@@ -377,8 +389,9 @@ public partial class ModCatalogViewModel : ViewModelBase, IDisposable
                 // captured here (UI thread) because the executor runs on a worker thread.
                 var context = SynchronizationContext.Current;
                 var prompt = SteamPromptViewModel.Shared;
-                using var http = transport is null ? CreateHttp() : null;
-                using var db = new ModCatalogStore(Path.Combine(appDataRoot, "catalog.db"));
+                var endpoint = acceptedPlan.Endpoint;
+                using var http = transport is null ? CreateHttp(endpoint) : null;
+                using var db = new ModCatalogStore(ModCatalogStore.PathForEndpoint(appDataRoot, new Uri(endpoint)));
                 // Epic provisions reuse the PAK-58 token file in a private legendary config;
                 // an unsigned account is refused with the sign-in instruction.
                 var epicTokens = LegendaryTokenProvider.From(new EpicAccountService());
