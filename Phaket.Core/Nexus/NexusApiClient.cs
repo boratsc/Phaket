@@ -18,7 +18,7 @@ public sealed class NexusApiClient(HttpClient http, INexusCredentialProvider cre
 
     public async Task<NexusUser> ValidateAsync(string? explicitKey = null, CancellationToken cancellationToken = default)
     {
-        using var document = await GetJsonAsync("/v1/user/validate.json", explicitKey, cancellationToken);
+        using var document = await GetJsonAsync("/v1/users/validate.json", explicitKey, cancellationToken);
         var root = document.RootElement;
         bool premium = TryGet(root, "is_premium", out var flag) && flag.ValueKind == JsonValueKind.True;
         return new(TryString(root, "name") ?? "", premium, TryString(root, "profile_url"));
@@ -48,11 +48,11 @@ public sealed class NexusApiClient(HttpClient http, INexusCredentialProvider cre
     {
         string domain = RequireDomain(link.GameDomain);
         string path = link.HasDownloadToken
-            ? $"/v1/games/{domain}/mods/{link.ModId}/files/{link.FileId}/download_links.json?key={Uri.EscapeDataString(link.Key!)}&expires={Uri.EscapeDataString(link.Expires!)}"
+            ? $"/v1/games/{domain}/mods/{link.ModId}/files/{link.FileId}/download_link.json?key={Uri.EscapeDataString(link.Key!)}&expires={Uri.EscapeDataString(link.Expires!)}"
             : $"/v1/games/{domain}/mods/{link.ModId}/files/{link.FileId}/download_link.json";
         try
         {
-            using var document = await GetJsonAsync(path, null, cancellationToken);
+            using var document = await GetJsonAsync(path, null, cancellationToken, downloadLink: link.HasDownloadToken);
             var links = new List<NexusDownloadLink>();
             if (document.RootElement.ValueKind == JsonValueKind.Array)
                 foreach (var element in document.RootElement.EnumerateArray())
@@ -69,7 +69,7 @@ public sealed class NexusApiClient(HttpClient http, INexusCredentialProvider cre
         }
         catch (NexusApiException ex) when (ex.Code == "NEXUS_FORBIDDEN")
         {
-            throw new NexusApiException(link.HasDownloadToken ? "NEXUS_NXM_EXPIRED" : "NEXUS_PREMIUM_REQUIRED");
+            throw new NexusApiException("NEXUS_PREMIUM_REQUIRED");
         }
     }
 
@@ -93,7 +93,7 @@ public sealed class NexusApiClient(HttpClient http, INexusCredentialProvider cre
         }
     }
 
-    private async Task<JsonDocument> GetJsonAsync(string path, string? explicitKey, CancellationToken cancellationToken)
+    private async Task<JsonDocument> GetJsonAsync(string path, string? explicitKey, CancellationToken cancellationToken, bool downloadLink = false)
     {
         NexusCredential? credential = string.IsNullOrWhiteSpace(explicitKey)
             ? await credentials.GetAsync(cancellationToken).ConfigureAwait(false)
@@ -113,6 +113,8 @@ public sealed class NexusApiClient(HttpClient http, INexusCredentialProvider cre
         using (response)
         {
             ReadLimits(response);
+            if (downloadLink && response.StatusCode is HttpStatusCode.BadRequest or HttpStatusCode.Gone)
+                throw new NexusApiException("NEXUS_NXM_EXPIRED");
             if (response.StatusCode == HttpStatusCode.TooManyRequests) throw new NexusApiException("NEXUS_RATE_LIMIT");
             if (response.StatusCode == HttpStatusCode.Unauthorized) throw new NexusApiException("NEXUS_API_KEY_INVALID");
             if (response.StatusCode == HttpStatusCode.Forbidden) throw new NexusApiException("NEXUS_FORBIDDEN");

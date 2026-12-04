@@ -177,7 +177,7 @@ public sealed class NexusServiceTests
         string? baseUrl = null;
         await using var server = new StubServer(request => request.Path switch
         {
-            "/v1/games/amongus/mods/1/files/2/download_links.json" when request.PathAndQuery.Contains("key=k&expires=1700000000", StringComparison.Ordinal) =>
+            "/v1/games/amongus/mods/1/files/2/download_link.json" when request.PathAndQuery.Contains("key=k&expires=1700000000", StringComparison.Ordinal) =>
                 StubServer.Response.Json($$"""[{ "name": "Example-1.zip", "URI": "{{baseUrl}}/cdn/Example-1.zip" }]"""),
             "/cdn/Example-1.zip" => StubServer.Response.Bytes("application/octet-stream", payload),
             _ => StubServer.Response.Json("{}", 404)
@@ -196,11 +196,22 @@ public sealed class NexusServiceTests
     }
 
     [Fact]
+    public async Task Forbidden_nxm_download_reports_premium_required()
+    {
+        await using var server = new StubServer(_ => StubServer.Response.Json("{}", 403));
+        await using var harness = Create(server);
+        await harness.Keys.SaveAsync("api-key", cancellationToken: TestContext.Current.CancellationToken);
+        NxmLink.TryParse("nxm://amongus/mods/1/files/2?key=k&expires=1", out var link);
+        var ex = await Assert.ThrowsAsync<NexusApiException>(() => harness.Service.DownloadAsync(link!, cancellationToken: TestContext.Current.CancellationToken));
+        Assert.Equal("NEXUS_PREMIUM_REQUIRED", ex.Code);
+    }
+
+    [Fact]
     public async Task Free_account_is_told_to_use_an_nxm_link_instead_of_the_premium_endpoint()
     {
         await using var server = new StubServer(request => request.Path switch
         {
-            "/v1/user/validate.json" => StubServer.Response.Json("""{ "name": "Free", "is_premium": false }"""),
+            "/v1/users/validate.json" => StubServer.Response.Json("""{ "name": "Free", "is_premium": false }"""),
             _ => StubServer.Response.Json("{}", 404)
         });
         await using var harness = Create(server);
@@ -219,7 +230,7 @@ public sealed class NexusServiceTests
         string? baseUrl = null;
         await using var server = new StubServer(request => request.Path switch
         {
-            "/v1/user/validate.json" => StubServer.Response.Json("""{ "name": "Premium", "is_premium": true }"""),
+            "/v1/users/validate.json" => StubServer.Response.Json("""{ "name": "Premium", "is_premium": true }"""),
             "/v1/games/amongus/mods/1/files/2/download_link.json" =>
                 StubServer.Response.Json($$"""[{ "name": "Premium.zip", "URI": "{{baseUrl}}/cdn/Premium.zip" }]"""),
             "/cdn/Premium.zip" => StubServer.Response.Bytes("application/octet-stream", payload),
@@ -234,10 +245,12 @@ public sealed class NexusServiceTests
         Assert.Equal(payload, await File.ReadAllBytesAsync(result.Path, TestContext.Current.CancellationToken));
     }
 
-    [Fact]
-    public async Task Expired_nxm_token_is_reported_as_expired()
+    [Theory]
+    [InlineData(400)]
+    [InlineData(410)]
+    public async Task Expired_nxm_token_is_reported_as_expired(int status)
     {
-        await using var server = new StubServer(_ => StubServer.Response.Json("""{ "message": "expired" }""", 403));
+        await using var server = new StubServer(_ => StubServer.Response.Json("""{ "message": "expired" }""", status));
         await using var harness = Create(server);
         await harness.Keys.SaveAsync("api-key", cancellationToken: TestContext.Current.CancellationToken);
         NxmLink.TryParse("nxm://amongus/mods/1/files/2?key=k&expires=1", out var link);
@@ -270,7 +283,7 @@ public sealed class NexusServiceTests
                 case "/oauth/token":
                     form = request.Body;
                     return StubServer.Response.Json("""{ "access_token": "access-1", "refresh_token": "refresh-1", "expires_in": 3600 }""");
-                case "/v1/user/validate.json":
+                case "/v1/users/validate.json":
                     bearer = request.Headers.GetValueOrDefault("Authorization");
                     return StubServer.Response.Json("""{ "name": "OAuth User", "is_premium": true }""");
                 default: return StubServer.Response.Json("{}", 404);
@@ -366,7 +379,7 @@ public sealed class NexusServiceTests
         bool sawApiKey = false;
         await using var server = new StubServer(request =>
         {
-            if (request.Path.Contains("download_links", StringComparison.Ordinal))
+            if (request.Path.Contains("download_link.json", StringComparison.Ordinal))
             {
                 authorization = request.Headers.GetValueOrDefault("Authorization");
                 sawApiKey = request.Headers.ContainsKey("apikey");
@@ -417,7 +430,7 @@ public sealed class NexusServiceTests
         string? baseUrl = null;
         await using var server = new StubServer(request => request.Path switch
         {
-            "/v1/games/amongus/mods/1/files/2/download_links.json" =>
+            "/v1/games/amongus/mods/1/files/2/download_link.json" =>
                 StubServer.Response.Json($$"""[{ "name": "Evil.zip", "URI": "{{baseUrl}}/cdn/Evil.zip" }]"""),
             _ => StubServer.Response.Json("{}", 404)
         });
@@ -436,7 +449,7 @@ public sealed class NexusServiceTests
     {
         await using var server = new StubServer(request => request.Path switch
         {
-            "/v1/games/amongus/mods/1/files/2/download_links.json" =>
+            "/v1/games/amongus/mods/1/files/2/download_link.json" =>
                 StubServer.Response.Json("""[{ "name": "Evil.zip", "URI": "https://evil.example.test/x.zip" }]"""),
             _ => StubServer.Response.Json("{}", 404)
         });
@@ -454,7 +467,7 @@ public sealed class NexusServiceTests
         string? baseUrl = null;
         await using var server = new StubServer(request => request.Path switch
         {
-            "/v1/games/amongus/mods/1/files/2/download_links.json" =>
+            "/v1/games/amongus/mods/1/files/2/download_link.json" =>
                 StubServer.Response.Json($$"""[{ "name": "Redirect.zip", "URI": "{{baseUrl}}/cdn/Start.zip" }]"""),
             "/cdn/Start.zip" => new StubServer.Response(302, "text/plain", [],
                 new Dictionary<string, string> { ["Location"] = "http://192.168.1.10/secret.zip" }),
@@ -478,7 +491,7 @@ public sealed class NexusServiceTests
         string? baseUrl = null;
         await using var server = new StubServer(request => request.Path switch
         {
-            "/v1/games/amongus/mods/1/files/2/download_links.json" =>
+            "/v1/games/amongus/mods/1/files/2/download_link.json" =>
                 StubServer.Response.Json($$"""[{ "name": "Redirect.zip", "URI": "{{baseUrl}}/cdn/Start.zip" }]"""),
             "/cdn/Start.zip" => new StubServer.Response(302, "text/plain", [],
                 new Dictionary<string, string> { ["Location"] = "/cdn/Final.zip" }),
@@ -502,7 +515,7 @@ public sealed class NexusServiceTests
         string? baseUrl = null;
         await using var server = new StubServer(request => request.Path switch
         {
-            "/v1/games/amongus/mods/1/files/2/download_links.json" =>
+            "/v1/games/amongus/mods/1/files/2/download_link.json" =>
                 StubServer.Response.Json($$"""[{ "name": "Big.zip", "URI": "{{baseUrl}}/cdn/Big.zip" }]"""),
             "/cdn/Big.zip" => new StubServer.Response(200, "application/octet-stream", payload, OmitContentLength: true),
             _ => StubServer.Response.Json("{}", 404)
@@ -523,7 +536,7 @@ public sealed class NexusServiceTests
         string? baseUrl = null;
         await using var server = new StubServer(request => request.Path switch
         {
-            "/v1/games/amongus/mods/1/files/2/download_links.json" =>
+            "/v1/games/amongus/mods/1/files/2/download_link.json" =>
                 StubServer.Response.Json($$"""[{ "name": "Big.zip", "URI": "{{baseUrl}}/cdn/Big.zip" }]"""),
             "/cdn/Big.zip" => StubServer.Response.Bytes("application/octet-stream", new byte[4096]),
             _ => StubServer.Response.Json("{}", 404)

@@ -182,8 +182,7 @@ public sealed class NexusService : INexusService
 
     public async Task<NexusDownloadResult> DownloadAsync(NxmLink link, CancellationToken cancellationToken = default)
     {
-        // download_links.json needs the nxm key/expires pair; the premium-only endpoint
-        // is called only after validate.json confirmed is_premium for the stored key.
+        // Without an nxm key/expires pair, downloading requires a premium account.
         if (!link.HasDownloadToken)
         {
             NexusUser user = await api.ValidateAsync(null, cancellationToken).ConfigureAwait(false);
